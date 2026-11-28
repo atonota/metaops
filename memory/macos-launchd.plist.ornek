@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.metaops.memory</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>__HOME__/.local/share/metamemory/run.sh</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>MEMORY_ENV_FILE</key><string>__HOME__/.local/share/metamemory/memory.local.env</string>
+<key>MEMORY_SECRET_FILE</key><string>__HOME__/.local/share/metamemory/memory.secret.env</string>
+<key>MEMORY_BIN</key><string>__HOME__/.local/bin/memory</string>
+<key>PATH</key><string>__HOME__/.local/bin:/usr/bin:/bin</string>
+</dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>StandardOutPath</key><string>__HOME__/.local/share/metamemory/server.log</string>
+<key>StandardErrorPath</key><string>__HOME__/.local/share/metamemory/server.log</string>
+</dict></plist>

@@ -1,0 +1,22 @@
+# Hetzner (Docker Engine) icin bellek servisi.
+# Gizli anahtar memory.secret.env dosyasindadir; bu dosya depoya girmez.
+# Baslatma: docker compose up -d
+services:
+  memory:
+    image: metaops/memory:13.1.0
+    build: .
+    restart: unless-stopped
+    env_file:
+      - memory.env.example
+      - memory.secret.env
+    environment:
+      MEMORY_DATA_DIR: /data
+      MEMORY_HOST: 0.0.0.0
+    volumes:
+      - memory-data:/data
+    # Port yalniz sunucunun icinden erisilir. Disariya acmayin.
+    ports:
+      - "127.0.0.1:8766:8766"
+
+volumes:
+  memory-data:

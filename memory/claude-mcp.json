@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "bellek": {
+      "type": "http",
+      "url": "${MEMORY_MCP_URL:-http://127.0.0.1:8766/mcp}",
+      "headers": { "Authorization": "Bearer ${MEMORY_API_KEY}" }
+    }
+  }
+}
