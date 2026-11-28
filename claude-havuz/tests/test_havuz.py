@@ -217,6 +217,51 @@ class Pool(unittest.TestCase):
         self.assertLess(os.path.getsize(log), 1024 * 1024)
         self.assertTrue(os.path.exists(log + ".1"))
 
+    # role-based settings (user decision 29 Nov 2026: agent skills separate from the owner's)
+    def write_roles(self, pilot="hepsi"):
+        import shutil as _sh
+        roles = os.path.join(self.root, "roller.json")
+        _sh.copy(os.path.join(HERE, "..", "roller.json"), roles)
+        mapping = os.path.join(self.root, "ajan-roller.json")
+        with open(mapping, "w") as fh:
+            json.dump({"ajan-koord": {"ad": "Team A PO", "grup": "koordinasyon"}}, fh)
+        with open(os.path.join(self.dir, "durum", "rol-pilot"), "w") as fh:
+            fh.write(pilot)
+        return {"CLAUDE_HAVUZ_ROLLER": roles, "CLAUDE_HAVUZ_AJAN_ROLLER": mapping}
+
+    def settings_of_last_run(self):
+        args = self.records()[-1]["args"]
+        if "--settings" not in args:
+            return None
+        with open(args[args.index("--settings") + 1]) as fh:
+            return json.load(fh)
+
+    def test_16_role_settings_are_passed(self):
+        extra = self.write_roles()
+        extra["PAPERCLIP_AGENT_ID"] = "ajan-koord"
+        self.run_pool("--print", "--model", "claude-fable-5-2", extra=extra)
+        st = self.settings_of_last_run()
+        self.assertIsNotNone(st)
+        self.assertFalse(st["enabledPlugins"]["design@synced"])
+        self.assertFalse(st["enabledPlugins"]["finance@synced"])
+        self.assertEqual(st["skillOverrides"]["pane"], "off")
+        self.assertEqual(st["skillOverrides"]["simplify"], "off")
+
+    def test_17_pilot_limits_role_settings_to_listed_accounts(self):
+        extra = self.write_roles(pilot="04")
+        extra.update({"PAPERCLIP_AGENT_ID": "ajan-koord", "CLAUDE_HAVUZ_HESAPLAR": "02"})
+        self.run_pool("--print", "--model", "claude-fable-5-2", extra=extra)
+        self.assertIsNone(self.settings_of_last_run())
+
+    def test_18_unknown_agent_gets_default_group(self):
+        extra = self.write_roles()
+        extra["PAPERCLIP_AGENT_ID"] = "bilinmeyen"
+        self.run_pool("--print", "--model", "claude-fable-5-2", extra=extra)
+        st = self.settings_of_last_run()
+        self.assertIsNotNone(st)
+        self.assertFalse(st["enabledPlugins"]["design@synced"])  # default group: gelistirici
+        self.assertNotIn("simplify", st["skillOverrides"])
+
 
 if __name__ == "__main__":
     unittest.main()

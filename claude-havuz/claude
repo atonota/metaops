@@ -53,6 +53,8 @@ BELLEK_MCP = os.environ.get("MEMORY_MCP_CONFIG", os.path.join(BELLEK_DIR, "claud
 BELLEK_GIZLI = os.environ.get("MEMORY_SECRET_FILE", os.path.join(BELLEK_DIR, "memory.secret.env"))
 
 DURUM = os.path.join(D, "durum")
+ROLLER = os.environ.get("CLAUDE_HAVUZ_ROLLER", os.path.join(D, "roller.json"))
+AJAN_ROLLER = os.environ.get("CLAUDE_HAVUZ_AJAN_ROLLER", os.path.join(D, "ajan-roller.json"))
 LOG = os.path.join(D, "havuz.log")
 LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
@@ -249,6 +251,57 @@ def bellek_ayari():
     return yol
 
 
+def rol_ayari(n):
+    """Settings file for the agent's role group, or None.
+
+    The pilot list in durum/rol-pilot limits which accounts get it: "hepsi" means all.
+    """
+    try:
+        with open(os.path.join(DURUM, "rol-pilot")) as fh:
+            pilot = fh.read().split()
+    except OSError:
+        return None
+    if "hepsi" not in pilot and n not in pilot:
+        return None
+    try:
+        with open(ROLLER) as fh:
+            roller = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    try:
+        with open(AJAN_ROLLER) as fh:
+            eslesme = json.load(fh)
+    except (OSError, ValueError):
+        eslesme = {}
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID", "")
+    gruplar = roller.get("gruplar", {})
+    grup = (eslesme.get(ajan) or {}).get("grup")
+    if grup not in gruplar:
+        grup = roller.get("varsayilan_grup")
+    if grup not in gruplar:
+        return None
+    ortak = roller.get("ortak", {})
+    g = gruplar[grup]
+    ayar = {
+        "enabledPlugins": {e: False for e in ortak.get("kapali_eklentiler", []) + g.get("kapali_eklentiler", [])},
+        "skillOverrides": {k: "off" for k in ortak.get("kapali_skilller", []) + g.get("kapali_skilller", [])},
+    }
+    klasor = os.path.join(DURUM, "ayarlar")
+    os.makedirs(klasor, exist_ok=True)
+    yol = os.path.join(klasor, grup + ".json")
+    icerik = json.dumps(ayar, sort_keys=True, indent=1)
+    try:
+        with open(yol) as fh:
+            eski = fh.read()
+    except OSError:
+        eski = None
+    if eski != icerik:
+        with open(yol + ".tmp", "w") as fh:
+            fh.write(icerik)
+        os.replace(yol + ".tmp", yol)
+    return yol
+
+
 def sonuc_satiri(metin):
     return json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": metin})
 
@@ -295,6 +348,9 @@ def main():
         bellek = None
     if bellek:
         args = ["--mcp-config", bellek] + args
+    ayar = rol_ayari(n)
+    if ayar:
+        args = ["--settings", ayar] + args
 
     log("hesap=%s model=%s ajan=%s" % (n, model or "varsayilan", os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
 

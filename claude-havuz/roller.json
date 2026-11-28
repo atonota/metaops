@@ -1,0 +1,136 @@
+{
+  "_aciklama": "Rol gruplari ve her grubun Claude ayari. Havuz, ajanin grubuna gore bu ayari --settings ile verir. Kullanici karari 29 Kasim 2026: Claude uygulamasinin skill'leri ile Paperclip ve ProPR skill'leri ayri olmali.",
+  "ortak": {
+    "kapali_eklentiler": [
+      "finance@synced",
+      "searchfit-seo@synced",
+      "figma@synced",
+      "productivity@synced",
+      "cowork-plugin-management@synced"
+    ],
+    "kapali_skilller": [
+      "pane",
+      "pane-manage-and-message-agents",
+      "schedule",
+      "loop",
+      "fewer-permission-prompts",
+      "update-config",
+      "plugin-authoring",
+      "run-skill-generator",
+      "workflow-authoring",
+      "keybindings-help",
+      "statusline-setup",
+      "anthropic-skills:morning",
+      "anthropic-skills:theme-factory",
+      "anthropic-skills:web-artifacts-builder",
+      "anthropic-skills:artifact-emulator",
+      "anthropic-skills:import-memory",
+      "anthropic-skills:learn",
+      "anthropic-skills:google-workspace",
+      "anthropic-skills:chrome-browser",
+      "anthropic-skills:computer-use",
+      "anthropic-skills:built-in-browser",
+      "anthropic-skills:skill-creator"
+    ]
+  },
+  "gruplar": {
+    "guvenlik": {
+      "desen": [
+        "SecOps",
+        "System Architect"
+      ],
+      "kapali_eklentiler": [
+        "design@synced"
+      ],
+      "kapali_skilller": [
+        "buyuk-pdf-analizi",
+        "design-sync",
+        "dataviz"
+      ]
+    },
+    "onyuz": {
+      "desen": [
+        "Frontend Developer",
+        "UX Designer",
+        "UX Developer"
+      ],
+      "kapali_eklentiler": [],
+      "kapali_skilller": [
+        "buyuk-pdf-analizi",
+        "claude-api",
+        "anthropic-skills:pptx",
+        "anthropic-skills:xlsx",
+        "anthropic-skills:docx"
+      ]
+    },
+    "gelistirici": {
+      "desen": [
+        "Backend Developer",
+        "Full Stack Developer",
+        "DevOps",
+        "Architect",
+        "Prompt Engineer"
+      ],
+      "kapali_eklentiler": [
+        "design@synced"
+      ],
+      "kapali_skilller": [
+        "buyuk-pdf-analizi",
+        "design-sync",
+        "dataviz",
+        "anthropic-skills:pptx",
+        "anthropic-skills:xlsx",
+        "anthropic-skills:docx"
+      ]
+    },
+    "qa": {
+      "desen": [
+        " QA"
+      ],
+      "kapali_eklentiler": [],
+      "kapali_skilller": [
+        "buyuk-pdf-analizi",
+        "design-sync",
+        "claude-api",
+        "anthropic-skills:pptx",
+        "anthropic-skills:xlsx",
+        "anthropic-skills:docx"
+      ]
+    },
+    "koordinasyon": {
+      "desen": [
+        " PO",
+        "Scrum Master",
+        " PM",
+        " RTE",
+        "Business Owner",
+        "Committer",
+        " RM"
+      ],
+      "kapali_eklentiler": [
+        "design@synced",
+        "engineering@synced"
+      ],
+      "kapali_skilller": [
+        "buyuk-pdf-analizi",
+        "design-sync",
+        "dataviz",
+        "claude-api",
+        "simplify",
+        "debug"
+      ]
+    },
+    "arastirma": {
+      "desen": [
+        "Oracle"
+      ],
+      "kapali_eklentiler": [
+        "design@synced"
+      ],
+      "kapali_skilller": [
+        "design-sync"
+      ]
+    }
+  },
+  "varsayilan_grup": "gelistirici"
+}
