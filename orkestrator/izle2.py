@@ -24,6 +24,14 @@ for n in range(120):
                 bd=c.get('body') or ''
                 if c.get('createdAt','')>t0 and not bd.startswith('## Orkestratör') and re.search(r'siz birleştir|birleştirmeyi orkestratör|orkestratör birleştir|orkestratörün onay|orkestratöre soru|karar sizindir|kapatma kararı sizin',bd,re.I):
                     hits.append(f'YORUM {k} {c["createdAt"][11:16]} {bd[:160]!r}')
+            it=get(f'/issues/{k}/interactions') or []
+            it=it if isinstance(it,list) else it.get('items',it.get('interactions',[]))
+            for x in it:
+                # A pending card is a question or approval the team asks the user.
+                if x.get('status')=='pending' and x.get('createdAt','')>t0 and x.get('kind')!='connection_intent':
+                    qs=((x.get('payload') or {}).get('questions') or [{}])
+                    metin=x.get('title') or (x.get('payload') or {}).get('prompt') or qs[0].get('prompt') or ''
+                    hits.append(f'KART {k} {x["createdAt"][11:16]} {metin[:160]!r}')
     ek=set(os.listdir(EKRAN)) if os.path.isdir(EKRAN) else set()
     for f in sorted(ek-ek0):
         if f.lower().endswith('.png'): done.append('EKRAN '+f)

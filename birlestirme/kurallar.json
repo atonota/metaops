@@ -1,0 +1,690 @@
+{
+  "meta": {
+    "title": "Commit, PR, birleştirme, CI ve CD kuralları",
+    "version": "1.0.1",
+    "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
+    "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
+    "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
+    "how_it_works": [
+      "Her PR için karar betiği çalışır.",
+      "Betik karar sırasındaki kuralları baştan sona dener.",
+      "İlk uyan kural geçerlidir.",
+      "Betik tek bir karar verir: yapılacak iş ve işi yapacak rol.",
+      "Betik hiçbir durumda \"kullanıcıya sor\" demez."
+    ],
+    "terms": {
+      "PR": "PR, bir dalın ana dala alınması isteğidir.",
+      "main": "main, deponun ana dalıdır.",
+      "CI": "CI, her değişiklikte kendiliğinden çalışan testlerdir.",
+      "CD": "CD, kodun sunucuya çıkarılmasıdır.",
+      "temiz": "Temiz PR, GitHub'ın \"CLEAN\" dediği ve bütün denetimleri yeşil olan PR'dır.",
+      "kabul": "Kabul, QA denemesi ve Committer onayıdır. Kabulün işareti `auto-merge` etiketidir.",
+      "riskli yol": "Riskli yol, değişmesi güvenliği etkileyen dosya yoludur."
+    },
+    "approved_by_user": "Kullanıcının sözü: \"onaylıyorum\".",
+    "changes": [
+      "1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi."
+    ]
+  },
+  "root_cause": {
+    "summary": "Sorular bitmiyordu, çünkü kural vardı ama kuralı uygulayacak yol yoktu.",
+    "findings": [
+      "Committer talimatı \"ProPR birleştirir\" diyor. ProPR bugünkü ayarla kendiliğinden birleştirmiyor.",
+      "Aynı talimat `gh pr merge` komutunu yasaklıyor.",
+      "Aynı talimat şunu söylüyor: \"ProPR PR'ı birleştirmiyorsa görevi yöneticinize geri verin.\"",
+      "Yönetici de çözemiyor ve kullanıcıya kart açıyor.",
+      "Bekleyen 52 kartın 39'u commit, PR ya da birleştirme sorusudur.",
+      "Kurallar dağınıktı. Kurallar sohbette, bellekte, 47 ajan talimatında ve işlerde ayrı ayrı duruyordu.",
+      "Bazı kararlar \"bir kereye mahsus\" verildi. Sonraki benzer durumda yine soru doğdu."
+    ],
+    "fix": [
+      "Kurallar tek dosyada toplanır.",
+      "Her kuralın çalışan bir yolu olur. Yol kapalıysa kural yedek yolu da söyler.",
+      "Kararı ajan değil betik verir.",
+      "Kuralın karşılamadığı durum kullanıcıya değil RTE'ye gider."
+    ]
+  },
+  "invariants": {
+    "note": "Bu ilkeleri yalnız kullanıcı değiştirir.",
+    "items": [
+      {
+        "id": "I-1",
+        "text": "Kimse main dalına doğrudan commit atmaz ve push etmez. Her değişiklik PR ile gelir."
+      },
+      {
+        "id": "I-2",
+        "text": "Her commit'in yazarı ve committer'ı karacaismail olur. Tek istisna GitHub'ın birleşme commit'idir. O commit'te committer GitHub olur."
+      },
+      {
+        "id": "I-3",
+        "text": "Commit mesajında yapay zekâ, model ya da \"Co-Authored-By\" satırı bulunmaz."
+      },
+      {
+        "id": "I-4",
+        "text": "Denetim kırmızıyken ya da sürerken PR birleşmez. Çalışmayan zorunlu test geçmiş sayılmaz."
+      },
+      {
+        "id": "I-5",
+        "text": "Kabul belli bir commit için verilir. Yeni commit gelince kabul düşer."
+      },
+      {
+        "id": "I-6",
+        "text": "Yazar kendi PR'ını kabul etmez. Yazar, QA ve Committer ayrı ajanlardır."
+      },
+      {
+        "id": "I-7",
+        "text": "Orkestratör commit atmaz, dal güncellemez, birleştirmez ve bunu önermez. Kullanıcı açıkça söylerse yapar."
+      },
+      {
+        "id": "I-8",
+        "text": "Commit, PR, dal, birleştirme ve CI konusunda kullanıcıya soru sorulmaz."
+      },
+      {
+        "id": "I-9",
+        "text": "Canlı ortama (prod) çıkış kullanıcının onayını ister."
+      }
+    ]
+  },
+  "roles": [
+    {
+      "id": "developer",
+      "name": "Geliştirici (Scrum takımı)",
+      "does": [
+        "Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.",
+        "Kırmızı denetimi aynı dalda düzeltir.",
+        "ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.",
+        "ProPR çakışmayı çözemezse çakışmayı çözer.",
+        "Yasak satır taşıyan commit mesajını düzeltir."
+      ],
+      "never": [
+        "main dalına dokunmaz.",
+        "Kendi PR'ını kabul etmez.",
+        "PR'ı birleştirmez."
+      ]
+    },
+    {
+      "id": "qa",
+      "name": "QA",
+      "does": [
+        "PR'ı kabul ölçütüne göre dener.",
+        "Sonucu ve denediği commit'i PR'a yazar."
+      ],
+      "never": [
+        "Kendi yazdığı kodu denemez.",
+        "PR'ı birleştirmez."
+      ]
+    },
+    {
+      "id": "secops",
+      "name": "SecOps",
+      "does": [
+        "Riskli yol değiştiren PR'ı inceler.",
+        "Uygunsa PR'a `secops-onay` etiketini koyar."
+      ],
+      "never": [
+        "PR'ı birleştirmez."
+      ]
+    },
+    {
+      "id": "committer",
+      "name": "Committer",
+      "does": [
+        "QA geçince PR'ın son hâlini inceler.",
+        "Uygunsa PR'a `auto-merge` etiketini koyar.",
+        "Karar betiğini çalıştırır ve betiğin dediğini uygular.",
+        "Betik \"dalı güncelle\" derse dalı yerelde güncel main ile birleştirir ya da yazara verir.",
+        "Betik \"ProPR ile birleştir\" derse birleştirmeyi ProPR'a yaptırır.",
+        "Betik \"gh ile birleştir\" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.",
+        "Birleşen işi Team SAFe RM ajanına bildirir."
+      ],
+      "never": [
+        "Betik \"birleştir\" demeden birleştirmez.",
+        "Dalı yerelde birleştirip main dalına göndermez.",
+        "Kullanıcıya birleştirme sorusu sormaz."
+      ]
+    },
+    {
+      "id": "propr",
+      "name": "ProPR",
+      "does": [
+        "Her PR'ı kendiliğinden inceler ve bulgularını yazar.",
+        "Çakışmayı kendiliğinden çözmeyi dener.",
+        "Geliştirici isteyince CI hatasını düzeltir.",
+        "Committer tetikleyince PR'ı main dalına birleştirir."
+      ],
+      "never": [
+        "Özellik geliştirmez.",
+        "`.propr` klasörünü değiştiren PR'ı birleştirmez.",
+        "Kabul almamış PR'ı birleştirmez."
+      ]
+    },
+    {
+      "id": "rte",
+      "name": "RTE",
+      "does": [
+        "Betiğin karar veremediği PR'ı çözer.",
+        "Üç denemede ilerlemeyen PR'ı çözer.",
+        "Depolar arası birleşme sırasını belirler.",
+        "Biten ama kapanmayan engelleri kapatır."
+      ],
+      "never": [
+        "Bu konularda kullanıcıya kart açmaz."
+      ]
+    },
+    {
+      "id": "po",
+      "name": "PO",
+      "does": [
+        "Takımın PR önceliğini belirler.",
+        "Eskimiş PR için \"kapat\" ya da \"sürdür\" kararını verir."
+      ],
+      "never": [
+        "Birleştirme kararını kullanıcıya sormaz."
+      ]
+    },
+    {
+      "id": "devops",
+      "name": "DevOps",
+      "does": [
+        "CI dosyalarını PR ile değiştirir.",
+        "Jenkins dosyalarını ve dağıtım betiklerini hazırlar."
+      ],
+      "never": [
+        "Sunucuya dağıtım yapmaz."
+      ]
+    },
+    {
+      "id": "rm",
+      "name": "RM",
+      "does": [
+        "Sürüm notunu git kaydından yazar.",
+        "Sürüm etiketini hazırlar."
+      ],
+      "never": [
+        "Canlıya çıkış kararı vermez."
+      ]
+    },
+    {
+      "id": "architect",
+      "name": "System Architect",
+      "does": [
+        "Kural eksikse yeni kural önerir.",
+        "SecOps ile birlikte işletim kurallarını günceller."
+      ],
+      "never": [
+        "Değişmez ilkeleri değiştirmez."
+      ]
+    },
+    {
+      "id": "orchestrator",
+      "name": "Orkestratör",
+      "does": [
+        "İzler ve raporlar.",
+        "Karar betiğini ve erişimleri çalışır tutar.",
+        "Engel kaldırır ve kapasite açar."
+      ],
+      "never": [
+        "Ürün depolarına commit atmaz.",
+        "Dal güncellemez.",
+        "Birleştirmez ve bunu önermez."
+      ]
+    },
+    {
+      "id": "huseyin_cengiz",
+      "name": "Hüseyin Cengiz",
+      "does": [
+        "Sunucuyu ve Jenkins'i kurar.",
+        "Dağıtımı ve geri almayı yapar."
+      ],
+      "never": []
+    },
+    {
+      "id": "user",
+      "name": "Kullanıcı",
+      "does": [
+        "Canlıya çıkışı onaylar.",
+        "Lisans ve depo görünürlüğü kararını verir.",
+        "Değişmez ilkeleri değiştirir."
+      ],
+      "never": [
+        "Tek tek PR kararı vermek zorunda kalmaz."
+      ]
+    }
+  ],
+  "decision_table": {
+    "evaluation": "Kurallar sırayla denenir. İlk uyan kural geçerlidir.",
+    "rules": [
+      {
+        "id": "K-01",
+        "conditions": [
+          "PR taslak durumunda."
+        ],
+        "action": "Beklenir.",
+        "owner": "developer",
+        "next": "Yazar taslağı bitirince betik yeniden çalışır."
+      },
+      {
+        "id": "K-02",
+        "conditions": [
+          "PR'da çakışma var."
+        ],
+        "action": "ProPR çakışmayı çözer.",
+        "owner": "propr",
+        "next": "ProPR 24 saatte 3 denemede çözemezse yazar çözer."
+      },
+      {
+        "id": "K-03",
+        "conditions": [
+          "En az bir denetim kırmızı."
+        ],
+        "action": "Yazar hatayı aynı dalda düzeltir.",
+        "owner": "developer",
+        "next": "Aynı commit'te denetim en çok 2 kez yeniden koşturulur."
+      },
+      {
+        "id": "K-04",
+        "conditions": [
+          "Denetim sürüyor."
+        ],
+        "action": "Beklenir. Kimse bir şey yapmaz.",
+        "owner": "none",
+        "next": "Denetim bitince betik yeniden çalışır."
+      },
+      {
+        "id": "K-05",
+        "conditions": [
+          "Dal eski.",
+          "Ya da PR'da CI sonucu yok."
+        ],
+        "action": "Yazar ya da Committer dalı yerelde güncel main ile birleştirir ve GitHub'a gönderir.",
+        "owner": "developer",
+        "limits": [
+          "Bir depoda aynı anda en çok 5 dal güncellenir."
+        ],
+        "note": "GitHub'ın dal güncelleme düğmesi kullanılmaz. O düğme commit'in committer alanına GitHub yazar. Bu durum I-2 ilkesine aykırıdır."
+      },
+      {
+        "id": "K-06",
+        "conditions": [
+          "GitHub PR durumunu \"bilinmiyor\" gösteriyor."
+        ],
+        "action": "Betik 10 dakika sonra yeniden dener.",
+        "owner": "none",
+        "next": "Üçüncü denemede de bilinmiyorsa PR RTE'ye gider."
+      },
+      {
+        "id": "K-07",
+        "conditions": [
+          "Bir commit mesajında yasak satır var."
+        ],
+        "action": "Yazar commit mesajını düzeltir. Dalı `--force-with-lease` ile gönderir.",
+        "owner": "developer",
+        "example": "Yasak satır örneği: \"Model: Claude Opus 5.5\".",
+        "note": "Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez. Committer kodun aynı kaldığını doğrular ve `auto-merge` etiketini yeniden koyar."
+      },
+      {
+        "id": "K-08",
+        "conditions": [
+          "Bir commit'in yazarı karacaismail değil."
+        ],
+        "action": "Yazar commit kimliğini düzeltir.",
+        "owner": "developer",
+        "next": "Commit başka bir kişinin korunan işiyse PR RTE'ye gider."
+      },
+      {
+        "id": "K-09",
+        "conditions": [
+          "PR riskli bir yolu değiştiriyor.",
+          "PR'da `secops-onay` etiketi yok."
+        ],
+        "action": "SecOps PR'ı inceler. Uygunsa etiketi koyar.",
+        "owner": "secops",
+        "risky_paths": [
+          ".github/**",
+          ".propr/**"
+        ],
+        "note": "Riskli yol listesini System Architect ve SecOps genişletir."
+      },
+      {
+        "id": "K-10",
+        "conditions": [
+          "PR'da `auto-merge` etiketi yok."
+        ],
+        "action": "QA PR'ı dener. QA geçerse Committer inceler ve etiketi koyar.",
+        "owner": "qa, sonra committer"
+      },
+      {
+        "id": "K-11",
+        "conditions": [
+          "`auto-merge` etiketinden sonra yeni commit geldi.",
+          "Yeni commit yalnız main dalını PR dalına alan commit değil."
+        ],
+        "action": "Kabul düşer. QA ve Committer yeniden kabul eder.",
+        "owner": "qa, sonra committer",
+        "note": "Dal güncellemesi kabulü düşürmez. Yeter ki denetimler yeni commit'te yeşil olsun."
+      },
+      {
+        "id": "K-12",
+        "conditions": [
+          "ProPR'ın hazırlık kararı \"hazır\" değil."
+        ],
+        "action": "Yazar ProPR'ın yazdığı nedeni giderir.",
+        "owner": "developer",
+        "note": "Bu kural yalnız ProPR'a bağlı depolarda çalışır."
+      },
+      {
+        "id": "K-13",
+        "conditions": [
+          "PR temiz.",
+          "PR kabul almış.",
+          "Depo ProPR'a bağlı.",
+          "PR `.propr` klasörünü değiştirmiyor."
+        ],
+        "action": "Committer birleştirmeyi ProPR'a yaptırır.",
+        "owner": "committer",
+        "tool": "ProPR",
+        "method": "Birleşme commit'i. Squash kullanılmaz."
+      },
+      {
+        "id": "K-14",
+        "conditions": [
+          "PR temiz.",
+          "PR kabul almış.",
+          "ProPR bu PR'ı birleştiremez."
+        ],
+        "action": "Committer PR'ı `gh pr merge --merge` komutuyla birleştirir.",
+        "owner": "committer",
+        "tool": "gh",
+        "when_propr_cannot": [
+          "Depo ProPR'a bağlı değil.",
+          "PR `.propr` klasörünü değiştiriyor."
+        ]
+      },
+      {
+        "id": "K-15",
+        "conditions": [
+          "K-13 geçerli.",
+          "ProPR 60 dakika içinde 3 kez birleştiremedi."
+        ],
+        "action": "Committer PR'ı `gh pr merge --merge` komutuyla birleştirir ve RTE'ye bildirir.",
+        "owner": "committer",
+        "tool": "gh"
+      },
+      {
+        "id": "K-16",
+        "conditions": [
+          "Birleşmeden sonra main dalının CI'ı kırmızı oldu."
+        ],
+        "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
+        "owner": "committer",
+        "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir."
+      },
+      {
+        "id": "K-17",
+        "conditions": [
+          "PR 14 gündür değişmedi.",
+          "PR'ın işi kapanmış ya da PR bir başkasının kopyası."
+        ],
+        "action": "PO \"kapat\" ya da \"sürdür\" kararını verir.",
+        "owner": "po"
+      }
+    ],
+    "merge_order": [
+      "Bir depoda birleştirme tek tek yapılır.",
+      "Her birleşmeden sonra betik sıradaki PR'ı yeniden değerlendirir.",
+      "Önce kullanıcının öncelik verdiği PR'lar gelir. Bugün bunlar AtonotA Login PR'larıdır.",
+      "Sonra en çok işi açan PR gelir.",
+      "Sonra en eski hazır PR gelir."
+    ]
+  },
+  "ci_rules": [
+    {
+      "id": "CI-1",
+      "text": "Her deponun main dalında zorunlu denetim tanımlıdır. GitHub bu denetim geçmeden birleştirmeye izin vermez."
+    },
+    {
+      "id": "CI-2",
+      "text": "CI dosyalarını yalnız DevOps değiştirir. Değişiklik PR ile gelir ve SecOps onayı ister."
+    },
+    {
+      "id": "CI-3",
+      "text": "Kimse bir denetimi zayıflatmaz, bir testi silmez ya da atlamaz. Böyle bir değişiklik SecOps incelemesine girer."
+    },
+    {
+      "id": "CI-4",
+      "text": "Ağır testler GitHub'da çalışır. Yerelde yalnız hızlı testler çalışır."
+    },
+    {
+      "id": "CI-5",
+      "text": "Firefox testi yalnız kullanıcı açıkça isterse çalışır."
+    }
+  ],
+  "cd_rules": [
+    {
+      "id": "CD-1",
+      "text": "main dalı güncellenince alpha ortamı kendiliğinden güncellenir. Bu kural Jenkins kurulunca çalışır."
+    },
+    {
+      "id": "CD-2",
+      "text": "alpha ortamından beta ortamına ve rc ortamına geçişi Hüseyin Cengiz Jenkins düğmesiyle yapar."
+    },
+    {
+      "id": "CD-3",
+      "text": "rc ortamından canlı ortama geçiş kullanıcının onayını ister. Geçişi Hüseyin Cengiz yapar."
+    },
+    {
+      "id": "CD-4",
+      "text": "Geri almayı Hüseyin Cengiz yapar."
+    },
+    {
+      "id": "CD-5",
+      "text": "Ajanlar sunucuya dağıtım yapmaz. Ajanlar dosyaları ve devir notunu hazırlar."
+    },
+    {
+      "id": "CD-6",
+      "text": "RM sürüm notunu git kaydından yazar."
+    }
+  ],
+  "question_ban": {
+    "rules": [
+      {
+        "id": "S-1",
+        "text": "Hiçbir ajan commit, PR, dal, birleştirme ve CI konusunda kullanıcıya kart açmaz."
+      },
+      {
+        "id": "S-2",
+        "text": "Ajan karar betiğini çalıştırır ve betiğin dediğini yapar."
+      },
+      {
+        "id": "S-3",
+        "text": "Betik karar veremezse konu RTE'ye gider. RTE çözemezse System Architect yeni kural önerir."
+      },
+      {
+        "id": "S-4",
+        "text": "Orkestratör birleştirme önermez ve bu konuda soru sormaz."
+      },
+      {
+        "id": "S-5",
+        "text": "Kullanıcıya yalnız şu konular gider: canlıya çıkış onayı, lisans, depo görünürlüğü ve değişmez ilkelerin değişmesi."
+      }
+    ],
+    "rule_ownership": [
+      "Değişmez ilkeleri yalnız kullanıcı değiştirir.",
+      "İşletim kurallarını System Architect ve SecOps birlikte değiştirir. Örneğin riskli yol listesi bir işletim kuralıdır.",
+      "Her değişiklik bu dosyaya sürüm numarasıyla yazılır.",
+      "Orkestratör değişikliği kullanıcıya günlük raporda bildirir. Onay istemez."
+    ]
+  },
+  "derived_rules": {
+    "note": "Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullanıcının önceki kararlarından türetti. Kullanıcı istediği kuralı değiştirebilir.",
+    "items": [
+      {
+        "id": "T-1",
+        "rule": "K-14",
+        "text": "ProPR'ın birleştiremediği PR'ı Committer `gh` ile birleştirir.",
+        "based_on": "Kullanıcı `.propr` PR'ları ve SAFeBoard PR #1 için Committer'a bu izni verdi. Kural bu izni kalıcı yapar."
+      },
+      {
+        "id": "T-2",
+        "rule": "K-15",
+        "text": "ProPR 60 dakikada 3 kez birleştiremezse Committer `gh` ile birleştirir.",
+        "based_on": "Bu yedek yol olmazsa hat yine durur ve yine soru doğar."
+      },
+      {
+        "id": "T-3",
+        "rule": "K-09",
+        "text": "CI dosyası değiştiren PR'ı insan değil Committer birleştirir. Koşul SecOps onayıdır.",
+        "based_on": "Takımlar bu PR'lar için kullanıcıya \"siz birleştirin\" kartı açıyordu. Kullanıcı bu soruları istemiyor."
+      },
+      {
+        "id": "T-4",
+        "rule": "K-14",
+        "text": "frappesetup deposunda da PR'ları Committer birleştirir. \"Orkestratör birleştirir\" kararı kalkar.",
+        "based_on": "Kullanıcının 29 Kasım 2026 Pazar günkü sözü: \"ben söylemedikçe sen birleştirmeyeceksin.\""
+      },
+      {
+        "id": "T-5",
+        "rule": "K-11",
+        "text": "Dal güncellemesi kabulü düşürmez.",
+        "based_on": "Aksi durumda her dal güncellemesi yeni bir QA turu ister ve hat yavaşlar."
+      },
+      {
+        "id": "T-6",
+        "rule": "K-05",
+        "text": "Aynı anda en çok 5 dal güncellenir.",
+        "based_on": "Business Owner bu sınırı kullanıcı kuralı olarak kaydetti."
+      },
+      {
+        "id": "T-7",
+        "rule": "S-3",
+        "text": "Kuralın karşılamadığı durum kullanıcıya değil RTE'ye gider.",
+        "based_on": "Kullanıcı bu konuda soru istemiyor."
+      },
+      {
+        "id": "T-8",
+        "rule": "CI-1",
+        "text": "SAFeBoard deposunun main dalına zorunlu denetim eklenir.",
+        "based_on": "Bugün bu dalda zorunlu denetim yok. Kural I-4 orada GitHub tarafından korunmuyor."
+      },
+      {
+        "id": "T-9",
+        "rule": "K-05",
+        "text": "Dal yerelde güncellenir. GitHub'ın dal güncelleme düğmesi ve ProPR'ın aynı işi yapan aracı kullanılmaz.",
+        "based_on": "Bu araçlar commit'in committer alanına GitHub yazar. Kullanıcının kimlik kuralı yalnız son birleşme commit'i için bu istisnayı kabul eder."
+      },
+      {
+        "id": "T-10",
+        "rule": "K-07",
+        "text": "Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez.",
+        "based_on": "Kod değişmediği için QA denemesini yinelemek gerekmez."
+      }
+    ]
+  },
+  "setup_steps": {
+    "note": "Kuralların çalışması için bu adımlar gerekir. Sıra bağımlılığa göredir.",
+    "items": [
+      {
+        "order": 1,
+        "text": "Kullanıcı bu kural dosyasını onaylar.",
+        "owner": "user"
+      },
+      {
+        "order": 2,
+        "text": "Orkestratör kural dosyasını metaops deposuna koyar.",
+        "owner": "orchestrator"
+      },
+      {
+        "order": 3,
+        "text": "Orkestratör karar betiğini ve uygulama betiğini testleriyle yazar. Bu betikler ürün kodu değildir.",
+        "owner": "orchestrator"
+      },
+      {
+        "order": 4,
+        "text": "Orkestratör üç depoya `secops-onay` etiketini ekler.",
+        "owner": "orchestrator"
+      },
+      {
+        "order": 5,
+        "text": "Orkestratör SAFeBoard main dalına zorunlu denetimi ekler.",
+        "owner": "orchestrator"
+      },
+      {
+        "order": 6,
+        "text": "Orkestratör 47 ajanın talimatına kısa bir \"birleştirme kuralları\" bölümü ekler. Committer talimatındaki çelişen eski bölüm kalkar.",
+        "owner": "orchestrator"
+      },
+      {
+        "order": 7,
+        "text": "Orkestratör betiğe ProPR'ın birleştirme iznini bağlar. ProPR bir kez onay ekranı gösterir. Bu ekrandaki düğmeye kullanıcı basar.",
+        "owner": "orchestrator, sonra user",
+        "note": "Bu adım bitene kadar K-15 kuralı çalışır. Yani hat bu adımı beklemez."
+      },
+      {
+        "order": 8,
+        "text": "Business Owner ve RTE bekleyen 39 kartı kurallara göre çözer ve kartları geri çeker.",
+        "owner": "bo, rte"
+      },
+      {
+        "order": 9,
+        "text": "Committer'lar betiği çalıştırır ve hazır PR'ları birleştirir.",
+        "owner": "committer"
+      }
+    ]
+  },
+  "evidence": {
+    "note": "Karar sırası 29 Kasım 2026 Pazar günü saat 12:20'de gerçek PR'lar üzerinde denendi. Deneme yalnız okudu, hiçbir şeyi değiştirmedi.",
+    "open_prs_evaluated": 174,
+    "prs_with_one_decision": 174,
+    "prs_needing_user": 0,
+    "by_rule": {
+      "K-01 taslak": 3,
+      "K-02 çakışma": 2,
+      "K-03 kırmızı denetim": 16,
+      "K-04 denetim sürüyor": 2,
+      "K-05 dal güncelle": 71,
+      "K-07 yasak satırlı commit mesajı": 7,
+      "K-09 SecOps incelemesi": 10,
+      "K-10 kabul bekliyor": 41,
+      "K-13 ProPR ile birleştir": 20,
+      "K-14 gh ile birleştir": 2
+    },
+    "details": [
+      "ProPR ile birleşecek 20 PR: backend #4, #36, #49, #54, #56, #61, #62, #63, #125 ve frontend #2, #12, #13, #15, #22, #23, #24, #26, #29, #30, #40.",
+      "gh ile birleşecek 2 PR: safeboard #6 ve frappesetup #97.",
+      "Yasak satır taşıyan 7 PR: backend #6, #41, #43, #59, #65, #78 ve frontend #32. Satır örneği: \"Model: Claude Opus 5.5\".",
+      "SecOps incelemesi bekleyen 10 PR: frontend #8, #10, #14 ve safeboard #1, #4, #12, #13, #14, #15, #16.",
+      "SAFeBoard PR #1 için kullanıcı kararı ayrıca geçerlidir. Bu PR'ı Team A Committer birleştirir."
+    ],
+    "limits": [
+      "Deneme betiği bir taslaktır. Betiğin testleri henüz yazılmadı.",
+      "Deneme ProPR bulgularını tek tek okumadı. Deneme ProPR'ın hazırlık kararını kullandı."
+    ]
+  },
+  "settings": {
+    "allowed_author_email": "35493655+karacaismail@users.noreply.github.com",
+    "approval_label": "auto-merge",
+    "security_label": "secops-onay",
+    "risky_paths": [
+      ".github/**",
+      ".propr/**"
+    ],
+    "propr_protected_paths": [
+      ".propr/**"
+    ],
+    "propr_repositories": [
+      "metafrappe/backend",
+      "metafrappe/frontend"
+    ],
+    "propr_merge_access": "pending",
+    "propr_merge_access_note": "ProPR birleştirme izni betiğe bağlanınca bu değer \"ready\" olur. O zamana kadar K-15 kuralı çalışır.",
+    "max_branch_updates_per_repository": 5,
+    "stale_pr_days": 14,
+    "forbidden_commit_line_patterns": [
+      "co-authored-by",
+      "generated with",
+      "claude code",
+      "^model\\s*:",
+      "🤖"
+    ]
+  }
+}

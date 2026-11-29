@@ -1,0 +1,59 @@
+#!/bin/sh
+# Keep one Paperclip server in the foreground for a supervisor.
+#
+# The supervisor (launchd on macOS, systemd or Docker on Linux) restarts this
+# script whenever the server exits. Paperclip exits on purpose when it loses its
+# controller lease, for example after the machine wakes from sleep.
+#
+# Settings come from the environment or from the file named in
+# PAPERCLIP_ENV_FILE. Nothing here is specific to one machine.
+#
+#   PAPERCLIP_VERSION       required, the exact paperclipai version to run
+#   PAPERCLIP_PORT          port the server listens on (default 3100)
+#   PAPERCLIP_HOST          host the server listens on (default 127.0.0.1)
+#   PAPERCLIP_NPX           npx executable (default npx)
+#   PAPERCLIP_WORKDIR       working directory of the server (default $HOME)
+#   PAPERCLIP_WAIT_SECONDS  pause between port checks (default 10)
+#   PAPERCLIP_MAX_FILES     open file limit to request (default 65536)
+set -eu
+
+# The server passes its environment on to every agent it starts. Variables of a
+# Claude Code session must not reach the agents: they describe another session.
+for name in $(env | sed -n 's/^\(CLAUDECODE\)=.*/\1/p; s/^\(CLAUDE_CODE_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$name"
+done
+
+if [ -n "${PAPERCLIP_ENV_FILE:-}" ] && [ -f "$PAPERCLIP_ENV_FILE" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "$PAPERCLIP_ENV_FILE"
+    set +a
+fi
+
+if [ -z "${PAPERCLIP_VERSION:-}" ]; then
+    echo "run.sh: PAPERCLIP_VERSION is not set" >&2
+    exit 64
+fi
+
+PORT="${PAPERCLIP_PORT:-3100}"
+HOST="${PAPERCLIP_HOST:-127.0.0.1}"
+NPX="${PAPERCLIP_NPX:-npx}"
+WAIT="${PAPERCLIP_WAIT_SECONDS:-10}"
+
+# True while any process answers on the port. curl exits 7 when the connection
+# is refused, which is the only state where starting a server is safe.
+port_in_use() {
+    curl -s -o /dev/null --max-time 3 "http://$HOST:$PORT/api/health"
+    [ "$?" -ne 7 ]
+}
+
+set +e
+while port_in_use; do
+    sleep "$WAIT"
+done
+set -e
+
+cd "${PAPERCLIP_WORKDIR:-$HOME}"
+ulimit -n "${PAPERCLIP_MAX_FILES:-65536}" 2>/dev/null || true
+export PAPERCLIP_PORT="$PORT"
+exec "$NPX" -y --prefer-offline "paperclipai@$PAPERCLIP_VERSION" run

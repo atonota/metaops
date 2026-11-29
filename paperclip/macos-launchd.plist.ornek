@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/com.metaops.paperclip.plist and replace HOME_DIR.
+     launchd cannot read scripts under ~/Documents, so keep run.sh in ~/.local/share/metapaperclip. -->
+<plist version="1.0"><dict>
+<key>Label</key><string>com.metaops.paperclip</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>HOME_DIR/.local/share/metapaperclip/run.sh</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>PAPERCLIP_ENV_FILE</key><string>HOME_DIR/.local/share/metapaperclip/paperclip.local.env</string>
+<key>PATH</key><string>HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+</dict>
+<key>WorkingDirectory</key><string>HOME_DIR</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>15</integer>
+<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+<key>StandardOutPath</key><string>HOME_DIR/.paperclip/instances/default/logs/sunucu-cikti.log</string>
+<key>StandardErrorPath</key><string>HOME_DIR/.paperclip/instances/default/logs/sunucu-cikti.log</string>
+</dict></plist>

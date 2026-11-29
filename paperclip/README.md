@@ -1,0 +1,66 @@
+# Paperclip bekçisi
+
+Bu klasör Paperclip sunucusunu ayakta tutar.
+
+## Sorun neydi?
+
+Paperclip bazı durumlarda kendini bilerek kapatır. Örneğin bilgisayar uykudan uyanınca sunucu veritabanı kilidini yenileyemez ve kapanır. Sunucuyu yeniden açan bir şey yoktu. Sunucu kapalı kalıyordu.
+
+İkinci bir sorun daha vardı. Sunucu, kendisini başlatan oturumun ortam değişkenlerini alıyordu. Sunucu bu değişkenleri bütün ajanlara aktarıyordu. Örneğin ajanların düşünme düzeyi, sunucuyu açan oturumdan geliyordu.
+
+## Çözüm
+
+- `run.sh` sunucuyu ön planda çalıştırır. Betik ayarları tek bir dosyadan okur.
+- Bekçi, betik bitince betiği yeniden başlatır. macOS'ta bekçi `launchd` aracıdır. Linux'ta bekçi `systemd` ya da Docker'dır.
+- Bekçi belli bir saatte çalışmaz. Bekçi zamanlanmış iş değildir.
+- Betik, başka bir Claude oturumuna ait değişkenleri siler.
+- Kapıda çalışan başka bir sunucu varsa betik bekler. İki sunucu aynı anda açılmaz.
+
+## Dosyalar
+
+- `run.sh` dosyası sunucuyu başlatan betiktir.
+- `paperclip.env.example` dosyası bir ayar dosyası örneğidir.
+- `macos-launchd.plist.ornek` dosyası macOS bekçi tanımının örneğidir.
+- `linux-systemd.service.ornek` dosyası Linux bekçi tanımının örneğidir.
+- `tests/test_run.py` dosyası betiğin testlerini içerir.
+
+## macOS kurulumu
+
+`launchd`, `~/Documents` altındaki betiği okuyamaz. Bu yüzden canlı kopya `~/.local/share/metapaperclip` klasöründe durur.
+
+1. `run.sh` dosyasını `~/.local/share/metapaperclip` klasörüne kopyalayın.
+2. `paperclip.env.example` dosyasını aynı klasöre `paperclip.local.env` adıyla kopyalayın ve düzenleyin.
+3. `macos-launchd.plist.ornek` dosyasını `~/Library/LaunchAgents/com.metaops.paperclip.plist` adıyla kopyalayın. `HOME_DIR` yazan yerlere ev klasörünüzü yazın.
+4. Servisi yükleyin:
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metaops.paperclip.plist
+```
+
+## Günlük kullanım
+
+Sunucuyu yeniden başlatmak için:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/com.metaops.paperclip
+```
+
+Sunucunun durumunu görmek için:
+
+```bash
+curl http://127.0.0.1:3100/api/health
+```
+
+Bekçiyi kaldırmak için:
+
+```bash
+launchctl bootout gui/$(id -u)/com.metaops.paperclip
+```
+
+## Testler
+
+```bash
+python3 -I -m unittest discover -s paperclip/tests
+```
+
+Testler sahte bir sunucu kullanır. Testler gerçek Paperclip'e dokunmaz.

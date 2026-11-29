@@ -1,0 +1,17 @@
+# Copy to /etc/systemd/system/paperclip.service on a Linux host and adjust the user and paths.
+# systemd restarts the server whenever it exits, like launchd does on macOS.
+[Unit]
+Description=Paperclip server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=paperclip
+Environment=PAPERCLIP_ENV_FILE=/etc/paperclip/paperclip.local.env
+ExecStart=/bin/sh /opt/metaops/paperclip/run.sh
+Restart=always
+RestartSec=15
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
