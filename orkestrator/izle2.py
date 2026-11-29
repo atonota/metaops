@@ -27,8 +27,8 @@ for n in range(120):
             it=get(f'/issues/{k}/interactions') or []
             it=it if isinstance(it,list) else it.get('items',it.get('interactions',[]))
             for x in it:
-                # A pending card is a question or approval the team asks the user.
-                if x.get('status')=='pending' and x.get('createdAt','')>t0 and x.get('kind')!='connection_intent':
+                # A pending card is a question or approval the team asks the user. Cards addressed to an agent are skipped.
+                if x.get('status')=='pending' and x.get('createdAt','')>t0 and x.get('kind')!='connection_intent' and not x.get('addresseeAgentId'):
                     qs=((x.get('payload') or {}).get('questions') or [{}])
                     metin=x.get('title') or (x.get('payload') or {}).get('prompt') or qs[0].get('prompt') or ''
                     hits.append(f'KART {k} {x["createdAt"][11:16]} {metin[:160]!r}')
