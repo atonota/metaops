@@ -6,3 +6,5 @@
 !*.env.example
 agents.json
 __pycache__/
+gecis.log
+gemini-oturumlar/

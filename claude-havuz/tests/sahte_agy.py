@@ -2,10 +2,18 @@
 """Offline fixture for the Gemini CLI contract."""
 import json
 import os
+import stat
 import sys
 
+args = sys.argv[1:]
+data = {"args": args, "cwd": os.getcwd(), "stdin": sys.stdin.read()}
+if "--settings" in args:
+    settings = args[args.index("--settings") + 1]
+    with open(settings) as file:
+        data["mcp_names"] = list(json.load(file)["mcpServers"])
+    data.update(settings_path=settings, settings_mode=stat.S_IMODE(os.stat(settings).st_mode))
 with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
-    record.write(json.dumps({"args": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
+    record.write(json.dumps(data) + "\n")
 print(json.dumps({"type": "init", "session_id": "12345678-1234-4234-8234-123456789abc"}))
 scenario = os.environ.get("FAKE_AGY_SCENARIO", "success")
 if scenario == "quota":

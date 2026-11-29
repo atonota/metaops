@@ -13,13 +13,36 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - Gizli bilgi bu depoya girmez. Anahtarlar `*.secret.env` dosyalarında durur. Bu dosyalar `.gitignore` ile dışarıda tutulur.
 - Bütün yollar ortam değişkeniyle verilir. Betikler macOS'ta ve Linux'ta aynı çalışır.
 
+## Claude ve Gemini geçişi
+
+Geçiş varsayılan olarak kapalıdır. `CLAUDE_HAVUZ_GEMINI=1` geçişi açar.
+Bütün Claude hesapları doluysa havuz `gemini-4-carbon-high` modelini dener.
+Bir Claude hesabı açılırsa havuz sonraki çalışmada Claude'u seçer.
+
+Geçişleri `CLAUDE_HAVUZ_DIR` içindeki `gecis.log` dosyasından bulun.
+`claude>gemini` kaydı, Gemini'ye geçişi başlatan çalışmayı gösterir.
+`calisma_id` ile bu çalışmayı Paperclip'te bulun.
+Aynı sağlayıcıyla süren işler yeni geçiş kaydı üretmez.
+`gemini>claude` kaydı, Claude'a dönüşü gösterir.
+
+Sahte araç testleri standart girdiyi, araç olaylarını ve kullanım sayılarını dener.
+Testler geçici araç ayarının silindiğini de denetler.
+Gerçek `agy` ile bu davranışlar doğrulanana kadar geçişi kapalı tutun.
+Havuz, yalnız belirtilen araçlara izin veren `--strict-mcp-config` çağrısını durdurur.
+Yeni oturum önceki oturumun talimatlarını kendiliğinden almaz.
+Paperclip, Gemini kullanımını Anthropic altında gösterebilir.
+Paperclip'in saat biçimi, bir günden uzun kota bekleyişini tam gösteremez.
+
 ## Testler
 
 Havuz programının testlerini çalıştırmak için:
 
 ```bash
-cd claude-havuz && python3 -m unittest discover -s tests
+PAPERCLIP_CLAUDE_PARSE_JS=/tam/yol/parse.js \
+  python3 -B -m unittest discover -s claude-havuz/tests -v
 ```
+
+`parse.js` yolunu kurulu `@paperclipai/adapter-claude-local` paketinden alın.
 
 ## Lisans
 

@@ -292,7 +292,7 @@ class GeminiFallback(PoolFixture):
         import {parseClaudeStreamJson,isClaudeProviderQuotaError,extractClaudeRetryNotBefore} from %s;
         const stdout = process.argv[1];
         const parsed = parseClaudeStreamJson(stdout);
-        const input = {parsed, stdout, stderr:'', errorMessage: parsed.errorMessage};
+        const input = {parsed: parsed.resultJson, stdout, stderr:'', errorMessage: parsed.resultJson?.result};
         console.log(JSON.stringify({parsed, quota: isClaudeProviderQuotaError(input),
           retry: extractClaudeRetryNotBefore(input)?.toISOString()}));
         """ % json.dumps(PAPERCLIP_PARSE)
@@ -320,11 +320,28 @@ class GeminiFallback(PoolFixture):
         self.assertFalse(parsed["resultJson"]["is_error"])
         self.assertEqual(parsed["summary"], "fixture answer")
         self.assertEqual(parsed["usage"]["outputTokens"], 3)
-        args = json.loads(self.agy_record.read_text())["args"]
-        self.assertEqual(args[args.index("--prompt") + 1], "fixture instructions\n\nfixture prompt")
+        record = json.loads(self.agy_record.read_text())
+        self.assertNotIn("--prompt", record["args"])
+        self.assertEqual(record["stdin"], "fixture instructions\n\nfixture prompt")
         self.assertTrue(any(e.get("type") == "assistant" and
                             e["message"]["content"][0]["type"] == "tool_use"
                             for e in map(json.loads, run.stdout.splitlines())))
+
+    def test_mcp_settings_are_private_and_removed(self):
+        config = Path(self.root, "mcp.json")
+        config.write_text(json.dumps({"mcpServers": {"fixture": {"command": "fixture"}}}))
+        run = self.run_gemini("--mcp-config", str(config))
+        self.assertEqual(run.returncode, 0)
+        record = json.loads(self.agy_record.read_text())
+        self.assertEqual(record["mcp_names"], ["fixture"])
+        self.assertEqual(record["settings_mode"], 0o600)
+        self.assertFalse(Path(record["settings_path"]).exists())
+        self.assertIn("--sandbox", record["args"])
+
+    def test_unverified_strict_mcp_stops_before_running_agy(self):
+        run = self.run_gemini("--strict-mcp-config")
+        self.assertEqual(run.returncode, 1)
+        self.assertFalse(self.agy_record.exists())
 
     def test_zero_exit_with_provider_error_fails(self):
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "error"})
@@ -338,13 +355,16 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(run.returncode, 1)
         parsed = self.parse(run.stdout)
         self.assertTrue(parsed["quota"])
-        self.assertLess(abs(datetime.fromisoformat(parsed["retry"]).timestamp() - time.time() - 600), 90)
+        retry = datetime.fromisoformat(parsed["retry"].replace("Z", "+00:00"))
+        self.assertLess(abs(retry.timestamp() - time.time() - 600), 90)
 
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_mid_run_claude_limit_is_normalized(self):
         self.mark("02", -1)
         run = self.run_gemini(scenario="limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
-        self.assertRegex(json.loads(run.stdout.splitlines()[-1])["result"], r"hit your limit")
+        results = [event for event in map(json.loads, run.stdout.splitlines()) if event["type"] == "result"]
+        self.assertEqual(len(results), 1)
+        self.assertRegex(results[0]["result"], r"hit your limit")
         parsed = self.parse(run.stdout)
         self.assertTrue(parsed["quota"])
         self.assertIsNotNone(parsed["retry"])

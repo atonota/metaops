@@ -15,6 +15,8 @@ on macOS and in a Linux container:
   CLAUDE_HAVUZ_SIRA       optional per-agent preference order (tie-break only)
   CLAUDE_HAVUZ_01         "1" allows account 01 (the owner's own login)
   CLAUDE_HAVUZ_MODELLER   model fallback list
+  CLAUDE_HAVUZ_GEMINI    "1" enables the Gemini fallback
+  GEMINI_GERCEK_BIN       Gemini CLI path
   CLAUDE_HAVUZ_TZ         time zone used in limit messages
   MEMORY_HOME, MEMORY_MCP_CONFIG, MEMORY_SECRET_FILE  shared memory wiring
 
@@ -24,6 +26,7 @@ Markers in <dir>/durum:
   NN.giris           login broken until <epoch>
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -33,6 +36,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timedelta
+from uuid import UUID
 
 try:
     from zoneinfo import ZoneInfo
@@ -56,6 +60,8 @@ DURUM = os.path.join(D, "durum")
 ROLLER = os.environ.get("CLAUDE_HAVUZ_ROLLER", os.path.join(D, "roller.json"))
 AJAN_ROLLER = os.environ.get("CLAUDE_HAVUZ_AJAN_ROLLER", os.path.join(D, "ajan-roller.json"))
 LOG = os.path.join(D, "havuz.log")
+GEMINI = os.environ.get("CLAUDE_HAVUZ_GEMINI") == "1"
+GEMINI_BIN = os.environ.get("GEMINI_GERCEK_BIN", os.path.join(HOME, ".gemini/bin/agy"))
 LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
 GIRIS_SURE = 24 * 3600
@@ -306,6 +312,135 @@ def sonuc_satiri(metin):
     return json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": metin})
 
 
+def emit(event):
+    print(json.dumps(event), flush=True)
+
+
+def kota_satiri(acilis):
+    print(sonuc_satiri("You've hit your limit · resets %s (%s)" % (saat_metni(acilis), TZ)), flush=True)
+
+
+def gecis(saglayici, neden):
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID")
+    if not ajan:
+        return
+    anahtar = hashlib.sha256(ajan.encode()).hexdigest()
+    with Kilit():
+        yol = os.path.join(DURUM, "yon-" + anahtar)
+        try:
+            with open(yol) as fh:
+                eski = fh.read()
+        except FileNotFoundError:
+            eski = "claude"
+        if eski == saglayici:
+            return
+        kayit = {
+            "zaman": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "ajan_id": ajan,
+            "is_id": os.environ.get("PAPERCLIP_TASK_ID"),
+            "calisma_id": os.environ.get("PAPERCLIP_RUN_ID"),
+            "yon": eski + ">" + saglayici,
+            "neden": neden,
+        }
+        try:
+            with open(AJAN_ROLLER) as fh:
+                ad = (json.load(fh).get(ajan) or {}).get("ad")
+                if isinstance(ad, str):
+                    kayit["ajan_adi"] = ad
+        except (OSError, ValueError):
+            pass
+        with open(os.path.join(D, "gecis.log"), "a") as fh:
+            fh.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+        with open(yol + ".tmp", "w") as fh:
+            fh.write(saglayici)
+        os.replace(yol + ".tmp", yol)
+
+
+def gemini_oturum_yolu(sid):
+    if not sid:
+        return None
+    try:
+        kimlik = str(UUID(sid))
+    except ValueError:
+        return None
+    return os.path.join(DURUM, "gemini-oturumlar", kimlik)
+
+
+def gemini_oturumu_yaz(sid):
+    yol = gemini_oturum_yolu(sid)
+    if yol:
+        os.makedirs(os.path.dirname(yol), exist_ok=True)
+        with open(yol, "a"):
+            pass
+
+
+def resume_sil(args):
+    temiz = []
+    kalan = iter(args)
+    for arg in kalan:
+        if arg == "--":
+            return temiz + [arg] + list(kalan)
+        if arg in ("--resume", "-r"):
+            next(kalan, None)
+        elif not arg.startswith(("--resume=", "-r=")):
+            temiz.append(arg)
+    return temiz
+
+
+def gemini_calistir(args, claude_acilis):
+    from gemini_kopru import command, result, translate
+
+    bellek = None
+    cocuk = None
+
+    def durdur(signum, _frame):
+        if cocuk and cocuk.poll() is None:
+            try:
+                cocuk.send_signal(signum)
+            except ProcessLookupError:
+                pass
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, durdur)
+    try:
+        bellek = bellek_ayari()
+        with command(GEMINI_BIN, args, bellek, DURUM) as (argv, stdin):
+            env = dict(os.environ)
+            env.pop("MEMORY_API_KEY", None)
+            env.pop("CLAUDE_CONFIG_DIR", None)
+            cocuk = subprocess.Popen(argv, env=env, stdin=stdin, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors="replace")
+            gecis("gemini", "bütün Claude hesapları dolu")
+            with cocuk.stdout:
+                sonuc, kota, saniye = translate(cocuk.stdout, emit, gemini_oturumu_yaz)
+            kod = cocuk.wait()
+        if kota:
+            gemini_acilis = simdi() + saniye if saniye else claude_acilis
+            kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
+            return 1
+        if kod and not sonuc["is_error"]:
+            sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
+        emit(sonuc)
+        return int(sonuc["is_error"])
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        emit(result("Gemini could not start with the supplied configuration", True))
+        return 1
+    finally:
+        if cocuk and cocuk.poll() is None:
+            cocuk.terminate()
+            try:
+                cocuk.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                cocuk.kill()
+                cocuk.wait()
+        if bellek:
+            try:
+                os.unlink(bellek)
+            except FileNotFoundError:
+                pass
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] in (["--version"], ["-v"]):
@@ -317,14 +452,20 @@ def main():
         model_sirasi = [None]
     sid = arg_degeri(args, "--resume", "-r")
 
+    if GEMINI:
+        yol = gemini_oturum_yolu(sid)
+        if yol and os.path.isfile(yol):
+            args = resume_sil(args)
+            sid = None
+
     n, model = sec(model_sirasi, sid)
     if n is None:
         acilis = en_erken_acilis(model_sirasi)
-        metin = "You've hit your limit · resets %s (%s)" % (saat_metni(acilis), TZ)
+        if GEMINI:
+            return gemini_calistir(args, acilis)
         log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar()),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
-        sys.stdout.write(sonuc_satiri(metin) + "\n")
-        sys.stdout.flush()
+        kota_satiri(acilis)
         sys.stderr.write("Claude havuzu: butun hesaplar ve modeller kullanim sinirinda\n")
         return 1
 
@@ -373,21 +514,25 @@ def main():
     try:
         cocuk = subprocess.Popen([GERCEK] + args, env=env, stdout=subprocess.PIPE, bufsize=1,
                                  universal_newlines=True, errors="replace")
+        if GEMINI:
+            gecis("claude", "hesap %s açıldı" % n)
         for satir in cocuk.stdout:
-            sys.stdout.write(satir)
-            sys.stdout.flush()
             s = satir.strip()
-            if not s:
-                continue
-            son_satir = s
-            if s.startswith("{"):
+            terminal = False
+            if s:
+                son_satir = s
                 try:
-                    o = json.loads(s)
+                    o = json.loads(s) if s.startswith("{") else None
                 except ValueError:
-                    continue
-                json_cikti = True
-                if o.get("type") == "result":
-                    son_sonuc = o
+                    o = None
+                if isinstance(o, dict):
+                    json_cikti = True
+                    terminal = o.get("type") == "result"
+                    if terminal:
+                        son_sonuc = o
+            if not (GEMINI and terminal):
+                sys.stdout.write(satir)
+                sys.stdout.flush()
         kod = cocuk.wait()
     finally:
         if bellek:
@@ -405,6 +550,7 @@ def main():
     else:
         hata, metin = False, ""
 
+    normalize_quota = GEMINI and son_sonuc is not None and hata and LIMIT_RE.search(metin)
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -415,11 +561,16 @@ def main():
         else:
             yaz(n + ".dolu", bitis)
             log("hesap=%s DOLU (hesap geneli) acilis=%s" % (n, time.strftime("%Y-%m-%d %H:%M", time.localtime(bitis))))
+
         if kod == 0:
             kod = 1
     elif hata and AUTH_RE.search(metin):
         yaz(n + ".giris", simdi() + GIRIS_SURE)
         log("hesap=%s GIRIS BOZUK; 24 saat atlanacak, elle giris gerekiyor" % n)
+    if normalize_quota:
+        kota_satiri(en_erken_acilis(model_sirasi))
+    elif GEMINI and son_sonuc is not None:
+        emit(son_sonuc)
     return kod
 
 
