@@ -14,7 +14,7 @@ import urllib.request
 
 # Python's isolated mode does not add the script directory to sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pr_karar import SHA, gh, load_settings  # noqa: E402
+from pr_karar import SHA, data_file_path, gh, load_settings  # noqa: E402
 
 REPO = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
 ISSUE = re.compile(r"(?<![a-zA-Z0-9])AJA-[1-9][0-9]*(?![a-zA-Z0-9])")
@@ -154,33 +154,47 @@ def write_json(path, data, *, once=False):
 def main():
     parser = argparse.ArgumentParser(description="PR yazar kaydını veya geçiş listesini üretir.")
     parser.add_argument("repos", nargs="+", metavar="SAHIP/DEPO")
-    parser.add_argument("--registry", required=True, type=Path, help="RTE kayıt dosyasının yolu")
-    parser.add_argument("--transition", type=Path, help="Bir kez yazılacak geçiş listesinin yolu")
+    parser.add_argument(
+        "--registry", type=Path,
+        help="RTE kayıt dosyasının yolu",
+    )
+    parser.add_argument(
+        "--transition", nargs="?", type=Path, const=True,
+        help="Geçiş listesini bir kez yaz. Yol verilmezse ayardaki yolu kullan.",
+    )
     args = parser.parse_args()
     if any(not REPO.fullmatch(repo) for repo in args.repos):
         parser.error("Depoları sahip/depo biçiminde yazın.")
-    if args.transition and args.transition.exists():
-        parser.error("Geçiş listesi zaten var.")
     try:
+        registry_path = args.registry or Path(data_file_path("BIRLESTIRME_PR_KAYITLARI"))
+        transition_path = args.transition
+        if transition_path is True:
+            transition_path = Path(data_file_path("BIRLESTIRME_GECIS_LISTESI"))
+        if not registry_path.is_absolute() or (
+            transition_path is not None and not transition_path.is_absolute()
+        ):
+            parser.error("Dosya yolunu kökten başlayarak yazın.")
+        if transition_path is not None and transition_path.exists():
+            parser.error("Geçiş listesi zaten var.")
         api = os.environ["PAPERCLIP_API_URL"]
         key = os.environ["PAPERCLIP_READ_ONLY_API_KEY"]
         company = os.environ["PAPERCLIP_COMPANY_ID"]
         if not all((api, key, company)):
             raise ValueError("Paperclip bağlantı bilgisi eksik.")
         read = paperclip_reader(api, key)
-        with args.registry.open(encoding="utf-8") as source:
+        with registry_path.open(encoding="utf-8") as source:
             existing = json.load(source)
         if not isinstance(existing, dict):
             raise ValueError("RTE kayıt dosyasının biçimi geçersiz.")
         committers = {agent for team in load_settings()["committer_teams"].values() for agent in team}
         registry, transition = build_records(
             open_pulls(args.repos), existing, company, committers, read,
-            freeze=args.transition is not None,
+            freeze=transition_path is not None,
         )
-        if args.transition:
-            write_json(args.transition, transition, once=True)
+        if transition_path is not None:
+            write_json(transition_path, transition, once=True)
         else:
-            write_json(args.registry, registry)
+            write_json(registry_path, registry)
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         parser.exit(1, "Kayıt yazılamadı. Dosyaları ve salt okunur erişimi kontrol edin.\n")
 

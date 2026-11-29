@@ -14,11 +14,17 @@ import collections
 import fnmatch
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
 import time
 import urllib.request
+
+DEFAULT_DATA_FILES = {
+    "BIRLESTIRME_PR_KAYITLARI": ".config/metaops/birlestirme/pr-kayitlari.json",
+    "BIRLESTIRME_GECIS_LISTESI": ".config/metaops/birlestirme/gecis-listesi.json",
+}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.environ.get("BIRLESTIRME_KURALLARI", os.path.join(HERE, "kurallar.json"))
@@ -291,8 +297,18 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
 
 
+def data_file_path(variable):
+    path = os.environ.get(variable)
+    if path is None:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+        path = os.path.join(home, DEFAULT_DATA_FILES[variable])
+    if not os.path.isabs(path):
+        raise ValueError(f"{variable} requires an absolute path")
+    return path
+
+
 def trusted_registry():
-    with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+    with open(data_file_path("BIRLESTIRME_PR_KAYITLARI"), encoding="utf-8") as source:
         return json.load(source)
 
 
@@ -332,7 +348,7 @@ def unique_entries(pairs):
 
 def load_transition_list():
     try:
-        with open(os.environ["BIRLESTIRME_GECIS_LISTESI"], encoding="utf-8") as source:
+        with open(data_file_path("BIRLESTIRME_GECIS_LISTESI"), encoding="utf-8") as source:
             entries = json.load(source, object_pairs_hook=unique_entries)
         if isinstance(entries, dict) and all(
             re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*", key)

@@ -1,7 +1,9 @@
 """Regression coverage for the 1.1.0 transition."""
 import json
+import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +48,97 @@ class Transition(unittest.TestCase):
         listed = {f"{REPO}#7": HEAD}
         pr_karar.apply_paperclip_evidence(pr, settings(), listed)
         self.assertEqual(pr_karar.decide(pr, settings(), main_ci_red=True)["rule"], "K-16")
+
+
+class DefaultPaths(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name) / ".config/metaops/birlestirme"
+        self.base.mkdir(parents=True)
+        self.enter(patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=directory.name)))
+        self.enter(patch.dict("os.environ", {"HOME": "/trusted-path-test/fake-home"}, clear=True))
+        self.registry = self.base / "pr-kayitlari.json"
+        self.transition = self.base / "gecis-listesi.json"
+
+    def enter(self, patcher):
+        self.addCleanup(patcher.stop)
+        patcher.start()
+
+    def rule(self):
+        pr = pull(head=HEAD)
+        pr_karar.apply_paperclip_evidence(pr, settings())
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_defaults_use_account_home(self):
+        self.registry.write_text('{"example": "default"}', encoding="utf-8")
+        self.transition.write_text(json.dumps({f"{REPO}#7": HEAD}), encoding="utf-8")
+        self.assertEqual(pr_karar.trusted_registry(), {"example": "default"})
+        self.assertEqual(self.rule(), "K-15")
+
+    def test_environment_paths_take_precedence(self):
+        self.registry.write_text('{"example": "default"}', encoding="utf-8")
+        self.transition.write_text(json.dumps({f"{REPO}#7": HEAD}), encoding="utf-8")
+        registry = self.base / "override-registry.json"
+        transition = self.base / "override-transition.json"
+        registry.write_text('{"example": "override"}', encoding="utf-8")
+        transition.write_text("{}", encoding="utf-8")
+        with patch.dict("os.environ", {
+            "BIRLESTIRME_PR_KAYITLARI": str(registry),
+            "BIRLESTIRME_GECIS_LISTESI": str(transition),
+        }):
+            self.assertEqual(pr_karar.trusted_registry(), {"example": "override"})
+            self.assertEqual(self.rule(), "K-18")
+
+    def test_relative_environment_paths_are_rejected(self):
+        self.registry.write_text("{}", encoding="utf-8")
+        self.transition.write_text(json.dumps({f"{REPO}#7": HEAD}), encoding="utf-8")
+        with patch.dict("os.environ", {
+            "BIRLESTIRME_PR_KAYITLARI": os.path.relpath(self.registry),
+            "BIRLESTIRME_GECIS_LISTESI": os.path.relpath(self.transition),
+        }):
+            self.assertEqual(self.rule(), "K-18")
+            self.assertEqual(pr_karar.paperclip_evidence(pull(head=HEAD), settings()), "unknown")
+            with self.assertRaises(ValueError):
+                pr_karar.trusted_registry()
+
+    def test_missing_defaults_use_current_rules(self):
+        pr = pull(head=HEAD)
+        pr_karar.apply_paperclip_evidence(pr, settings(), transition={})
+        self.assertEqual(pr["committer_acceptance"], "unknown")
+        self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-18")
+        self.assertEqual(self.rule(), "K-18")
+        with self.assertRaises(FileNotFoundError):
+            pr_karar.trusted_registry()
+
+    def test_unreadable_defaults_use_current_rules(self):
+        self.registry.mkdir()
+        self.transition.mkdir()
+        pr = pull(head=HEAD)
+        pr_karar.apply_paperclip_evidence(pr, settings(), transition={})
+        self.assertEqual(pr["committer_acceptance"], "unknown")
+        self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-18")
+        self.assertEqual(self.rule(), "K-18")
+        with self.assertRaises(IsADirectoryError):
+            pr_karar.trusted_registry()
+
+    def test_generator_shares_default_paths(self):
+        self.registry.write_text("{}", encoding="utf-8")
+        with patch.dict("os.environ", {
+            "PAPERCLIP_API_URL": "https://example.invalid",
+            "PAPERCLIP_READ_ONLY_API_KEY": "test-key",
+            "PAPERCLIP_COMPANY_ID": "test-company",
+        }), patch("sys.argv", ["pr_kayit_uret.py", REPO, "--transition"]), patch.object(
+            pr_kayit_uret, "build_records", return_value=({}, {f"{REPO}#7": HEAD}),
+        ):
+            pr_kayit_uret.main()
+        self.assertEqual(self.rule(), "K-15")
+
+    def test_readme_documents_transition_default(self):
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+        self.assertIn("~/.config/metaops/birlestirme/gecis-listesi.json", readme)
+        self.assertIn("Liste değişikliği bir Paperclip işi ister.", readme)
+
 
 
 class Registry(unittest.TestCase):
