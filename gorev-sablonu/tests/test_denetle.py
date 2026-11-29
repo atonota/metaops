@@ -73,6 +73,32 @@ class AuditTest(unittest.TestCase):
                 self.task["touched_paths"] = [path]
                 self.assertTrue(any("risks" in item for item in self.check()[0]))
 
+    def assert_risk_required(self, paths):
+        self.task["touched_paths"] = paths
+        report = self.task_report()
+        self.assertIn("Görev hazır değil.", report)
+        self.assertIn("risks alanına", report)
+
+    def test_risky_path_as_text_requires_risk(self):
+        self.assert_risk_required(".github/workflows/ci.yml")
+
+    def test_risky_path_with_leading_slash_requires_risk(self):
+        self.assert_risk_required(["/.github/workflows/ci.yml"])
+
+    def test_risky_path_with_parent_segment_requires_risk(self):
+        self.assert_risk_required(["docs/../.github/x"])
+
+    def test_risky_path_with_current_directory_requires_risk(self):
+        self.assert_risk_required(["./.github/x"])
+
+    def test_invalid_touched_paths_reports_error_with_exit_zero(self):
+        for value in ({}, 1, False, None):
+            with self.subTest(value=value):
+                self.task["touched_paths"] = value
+                report = self.task_report()
+                self.assertIn("Görev hazır değil.", report)
+                self.assertIn("touched_paths alanına bir yol veya yol listesi yazın.", report)
+
     def test_paths_come_from_rule_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rules.json"
@@ -110,6 +136,14 @@ class AuditTest(unittest.TestCase):
             self.task["task_title"] = word
             self.assert_warning(word)
 
+    def test_uppercase_vague_word_warns(self):
+        self.task["task_title"] = "HIZLI"
+        self.assert_warning("“hızlı”")
+
+    def test_vague_word_with_suffix_warns(self):
+        self.task["task_title"] = "kolayca"
+        self.assert_warning("“kolay”")
+
     def test_unlinked_example_warns(self):
         self.task["examples"] = [{"covers": ["AC-99"]}]
         self.assert_warning("examples")
@@ -129,6 +163,41 @@ class AuditTest(unittest.TestCase):
             [sys.executable, "-I", str(SCRIPT), *map(str, args)],
             capture_output=True, text=True, check=True,
         ).stdout
+
+    def task_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "task.json"
+            path.write_text(json.dumps({"data": self.task}), encoding="utf-8")
+            return self.cli(path)
+
+    def assert_ready(self, kind, **fields):
+        self.task.update(task_type=kind, **fields)
+        self.assertIn("Görev hazır.", self.task_report())
+
+    def test_complete_feature_is_ready(self):
+        self.assert_ready(
+            "feature",
+            personas=[{"role": "Editör", "context": "Dosya yükler."}],
+            user_stories=[{"as": "Editör", "want": "Biçim seçmek", "so_that": "Dosya yüklerim."}],
+            success_metric={
+                "measure": "Başarılı yükleme", "unit": "dosya", "how_measured": "Dosyaları sayın.",
+                "baseline": 0, "target": 2,
+            },
+        )
+
+    def test_complete_bug_is_ready(self):
+        self.assert_ready("bug", reproduction_steps=["Dosyayı açın."], severity="Orta")
+
+    def test_complete_infrastructure_task_is_ready(self):
+        self.assert_ready(
+            "infrastructure", touched_paths="docs/README.md", rollback="Eski dosyayı geri alın.",
+        )
+
+    def test_complete_research_is_ready(self):
+        self.assert_ready("research")
+
+    def test_complete_epic_is_ready(self):
+        self.assert_ready("epic", sub_items=[{"title": "Biçimi seç"}, {"title": "Dosyayı yükle"}])
 
     def test_readiness_and_exit_status(self):
         with tempfile.TemporaryDirectory() as directory:
