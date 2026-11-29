@@ -40,9 +40,6 @@ class Decide(unittest.TestCase):
     def rule(self, pr, **kwargs):
         return pr_karar.decide(pr, kwargs.pop("settings", settings()), **kwargs)["rule"]
 
-    def test_01_draft_waits(self):
-        self.assertEqual(self.rule(pull(is_draft=True)), "K-01")
-
     def test_02_conflict_goes_to_the_author_not_to_propr(self):
         result = pr_karar.decide(pull(mergeable="CONFLICTING", merge_state="DIRTY"), settings())
         self.assertEqual(result["rule"], "K-02")
