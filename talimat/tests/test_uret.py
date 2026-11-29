@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Talimat üreticisinin testleri. Test yalnız depodaki dosyaları kullanır.
+
+Çalıştırma: python3 -I -B -m unittest discover -s talimat/tests
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import uret  # noqa: E402
+
+BASLIK = "## Kesin kural: commit, PR ve birleştirme"
+ORNEK = os.path.join(ROOT, "ornek-yerel.json")
+BEKLENEN_SAYI = 47
+YEREL_DESEN = [
+    re.compile(r"/Users/"),
+    re.compile(r"/home/"),
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    re.compile(r"karacaismail"),
+]
+
+
+def parca_dosyalari():
+    for klasor in ("sablon", "roller"):
+        for kok, _, adlar in os.walk(os.path.join(ROOT, klasor)):
+            for ad in adlar:
+                yield os.path.join(kok, ad)
+
+
+class Uretim(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.cikti = cls.tmp.name
+        cls.yazilan = uret.uret(uret.yerel_oku(ORNEK), cls.cikti)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def dosyalar(self):
+        return sorted(
+            os.path.join(self.cikti, ad, "AGENTS.md") for ad in os.listdir(self.cikti)
+        )
+
+    def test_47_dosya_uretilir(self):
+        self.assertEqual(len(self.yazilan), BEKLENEN_SAYI)
+        self.assertEqual(len(self.dosyalar()), BEKLENEN_SAYI)
+        for yol in self.dosyalar():
+            self.assertTrue(os.path.isfile(yol), yol)
+
+    def test_her_dosyada_commit_basligi_var(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                satirlar = fh.read().split("\n")
+            self.assertIn(BASLIK, satirlar, yol)
+
+    def test_doldurulmamis_degisken_kalmaz(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertNotIn("{{", metin, yol)
+            self.assertNotIn("}}", metin, yol)
+
+    def test_dosya_bicimi(self):
+        for yol in self.dosyalar():
+            with open(yol, "rb") as fh:
+                ham = fh.read()
+            self.assertNotIn(b"\r", ham, yol)
+            self.assertTrue(ham.endswith(b"\n"), yol)
+            self.assertFalse(ham.endswith(b"\n\n"), yol)
+
+    def test_ornek_degerler_yerlesir(self):
+        with open(ORNEK, encoding="utf-8") as fh:
+            ornek = json.load(fh)["degiskenler"]
+        yol = self.dosyalar()[0]
+        with open(yol, encoding="utf-8") as fh:
+            metin = fh.read()
+        self.assertIn(ornek["METAOPS_DIZINI"] + "/birlestirme/pr_karar.py", metin)
+
+
+class ParcaGuvenligi(unittest.TestCase):
+    def test_sablon_ve_rollerde_yerel_bilgi_yok(self):
+        bulunan = []
+        for yol in parca_dosyalari():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            for desen in YEREL_DESEN:
+                if desen.search(metin):
+                    bulunan.append((os.path.relpath(yol, ROOT), desen.pattern))
+        self.assertEqual(bulunan, [])
+
+    def test_rol_bolumleri_var(self):
+        roller = uret.rolleri_oku()
+        self.assertEqual(len(roller), BEKLENEN_SAYI)
+        for rol in roller:
+            for bolum in rol["bolumler"]:
+                yol = uret.bolum_yolu(rol, bolum)
+                self.assertTrue(os.path.isfile(yol), (rol["anahtar"], bolum))
+                if "ek" in bolum:
+                    self.assertTrue(os.path.isfile(uret.ek_yolu(bolum)), (rol["anahtar"], bolum))
+
+
+class Korumalar(unittest.TestCase):
+    def test_doldurulmamis_degiskende_durur(self):
+        with self.assertRaises(uret.UretimHatasi):
+            uret.doldur("Yol: {{YOK}}", {"TAKIM": "Team A"})
+
+    def test_canli_klasore_yazmaz(self):
+        with tempfile.TemporaryDirectory() as canli:
+            yerel = uret.yerel_oku(ORNEK)
+            yerel["canli_dizin"] = canli
+            with self.assertRaises(uret.UretimHatasi):
+                uret.uret(yerel, os.path.join(canli, "cikti"))
+            self.assertEqual(os.listdir(canli), [])
+
+
+class FarkRaporu(unittest.TestCase):
+    def test_ayni_ve_farkli_yazar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cikti = os.path.join(tmp, "cikti")
+            canli = os.path.join(tmp, "canli")
+            yerel = uret.yerel_oku(ORNEK)
+            uret.uret(yerel, cikti)
+            anahtarlar = sorted(os.listdir(cikti))
+            ilk, ikinci = anahtarlar[0], anahtarlar[1]
+            yerel["canli_dizin"] = canli
+            yerel["ajanlar"] = {ilk: "k1", ikinci: "k2"}
+            for anahtar, kimlik in yerel["ajanlar"].items():
+                os.makedirs(os.path.join(canli, kimlik, "instructions"))
+                with open(os.path.join(cikti, anahtar, "AGENTS.md"), encoding="utf-8") as fh:
+                    metin = fh.read()
+                if kimlik == "k2":
+                    metin += "Fazla satır\n"
+                with open(os.path.join(canli, kimlik, "instructions", "AGENTS.md"), "w", encoding="utf-8") as fh:
+                    fh.write(metin)
+            once = {
+                k: os.stat(os.path.join(canli, k, "instructions", "AGENTS.md")).st_mtime_ns
+                for k in ("k1", "k2")
+            }
+            rapor, sayilar = uret.fark_raporu(yerel, cikti, anahtarlar=[ilk, ikinci])
+            self.assertEqual(sayilar, {"aynı": 1, "farklı": 1, "eksik": 0})
+            self.assertIn(f"{ilk}: aynı", rapor)
+            self.assertIn(f"{ikinci}: farklı", rapor)
+            self.assertIn("-Fazla satır", rapor)
+            sonra = {
+                k: os.stat(os.path.join(canli, k, "instructions", "AGENTS.md")).st_mtime_ns
+                for k in ("k1", "k2")
+            }
+            self.assertEqual(once, sonra)
+
+
+class KomutSatiri(unittest.TestCase):
+    def test_komut_cikti_yazar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sonuc = subprocess.run(
+                [sys.executable, "-I", "-B", os.path.join(ROOT, "uret.py"),
+                 "--yerel", ORNEK, "--cikti", tmp],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+            self.assertEqual(len(os.listdir(tmp)), BEKLENEN_SAYI)
+
+
+if __name__ == "__main__":
+    unittest.main()
