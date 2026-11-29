@@ -57,6 +57,10 @@ def decision(rule, action, owner, **extra):
     return result
 
 
+def blocked_main():
+    return decision("K-16", "Beklenir. main dalının CI'ı kırmızı. Committer geri alma PR'ı açar.", "Committer")
+
+
 def decide(pr, settings, main_ci_red=False):
     """Return the single decision for one pull request. The first matching rule wins.
 
@@ -77,6 +81,8 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
         return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
+    if main_ci_red and pr.get("merge_state") == "BEHIND":
+        return blocked_main()
     if pr.get("merge_state") in ("BEHIND", "BLOCKED") or not checks:
         return decision("K-05", "Dal yerelde güncel main ile birleştirilir ve GitHub'a gönderilir.", "Geliştirici ya da Committer",
                         limit="Bir depoda aynı anda en çok %d dal güncellenir." % settings["max_branch_updates_per_repository"])
@@ -101,14 +107,27 @@ def decide(pr, settings, main_ci_red=False):
                 return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
                                 "Geliştirici", commit=(commit.get("oid") or "")[:8])
             return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
-    risky = sorted(p for p in paths if path_matches(p, settings["risky_paths"]))
+    forward = pr.get("forward_fix") or {}
+    risky = sorted(
+        {p for p in paths if path_matches(p, settings["risky_paths"])}
+        | set(forward.get("deleted_sensitive") or [])
+    )
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
+    acceptance = pr.get("committer_acceptance")
+    if acceptance == "unknown":
+        return decision("K-17", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
+    if acceptance == "stale":
+        return decision("K-11", "QA ve diğer takımın Committer'ı güncel commit'i yeniden inceler.", "QA, sonra diğer takımın Committer'ı")
+    if acceptance == "accepted" and pr.get("qa_at_head") is False:
+        return decision("K-10", "QA güncel commit'i dener ve sonucu yazar.", "QA")
+    if acceptance == "missing":
+        return decision("K-10", "QA dener. Diğer takımın Committer'ı Paperclip'e kabulü yazar.", "QA, sonra diğer takımın Committer'ı")
     if settings["approval_label"] not in labels:
         return decision("K-10", "QA PR'ı dener. QA geçerse Committer inceler ve `%s` etiketini koyar." % settings["approval_label"], "QA, sonra Committer")
     labelled_at = pr.get("approval_labelled_at") or ""
     later = [c for c in commits if (c.get("committed_at") or "") > labelled_at and not BASE_UPDATE.match(c.get("message") or "")]
-    if labelled_at and later:
+    if acceptance != "accepted" and labelled_at and later:
         return decision("K-11", "Kabul düştü. QA ve Committer yeni commit'i yeniden kabul eder.", "QA, sonra Committer",
                         commit=(later[-1].get("oid") or "")[:8])
 
@@ -118,11 +137,11 @@ def decide(pr, settings, main_ci_red=False):
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
-    if main_ci_red and not restores:
-        return decision("K-16", "Beklenir. main dalının CI'ı kırmızı. Committer geri alma PR'ı açar.", "Committer")
+    if main_ci_red and not restores and forward.get("verified") is not True:
+        return blocked_main()
     # K-16 must not stop the one pull request that returns main to its last green content.
-    note = "main dalı kırmızı. Bu PR main dalını son yeşil içeriğe döndürür. " if main_ci_red else ""
-    if not in_propr or protected:
+    note = "main dalı kırmızı. Bu PR main dalını son yeşil içeriğe döndürür. " if main_ci_red and restores else ""
+    if not in_propr or protected or (main_ci_red and forward.get("verified")):
         return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
     if settings.get("propr_merge_access") != "ready":
         return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
@@ -160,9 +179,12 @@ def label_time(repo, number, label):
 
 
 def main_is_red(repo):
-    runs = gh("api", "repos/%s/actions/runs?branch=main&status=completed&per_page=1" % repo)
-    latest = (runs.get("workflow_runs") or [None])[0]
-    return bool(latest) and latest.get("conclusion") == "failure"
+    branch = gh("api", f"repos/{repo}/branches/main")
+    head = branch["commit"]["sha"]
+    if not SHA.fullmatch(head):
+        raise ValueError("main commit kodu geçersiz.")
+    return any(run["conclusion"].upper() in FAILED for run in commit_checks(repo, head)
+               if run["conclusion"])
 
 
 BAD_RUN = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
@@ -191,10 +213,177 @@ def last_green_main_tree(repo):
 
 def restores_green_main(repo, head, green_tree):
     """True when merging this head leaves main with exactly the last green content."""
-    if not green_tree or tree_of(repo, head) != green_tree:
+    try:
+        if not green_tree or tree_of(repo, head) != green_tree:
+            return False
+        return gh("api", "repos/%s/compare/main...%s" % (repo, head)).get("behind_by") == 0
+    except (SystemExit, OSError, ValueError, TypeError, AttributeError):
         return False
-    # The head must already contain main. Otherwise the merge result differs from the head.
-    return gh("api", "repos/%s/compare/main...%s" % (repo, head)).get("behind_by") == 0
+
+
+SHA = re.compile(r"[0-9a-f]{40}")
+CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile")
+TEST_BYPASS = re.compile(
+    r"\b(?:skip\w*|xfail|todo|only|noqa|nosec)\b|pytestmark|continue-on-error",
+    re.IGNORECASE,
+)
+TEST_PATHS = ("tests/**", "**/tests/**", "**/test/**", "test/**", "test_*.py",
+              "**/test_*.py", "*.test.*", "*.spec.*", "**/*.test.*", "**/*.spec.*")
+
+
+def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
+    """Accept only an exact comment by an authenticated agent from the other team."""
+    if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
+        return "unknown"
+    request = urllib.request.Request(
+        f"{api.rstrip('/')}/api/issues/{issue}/comments",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    team_of = {agent: team for team, agents in teams.items() for agent in agents}
+    if len(team_of) != sum(map(len, teams.values())):
+        return "unknown"
+    marker = re.compile(r"(PR-YAZAR|PR-KABUL) " + re.escape(f"{repo}#{number}") + r" ([0-9a-f]{40})")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            comments = json.load(response)
+        records = []
+        for item in comments:
+            if (item["companyId"] != company or item["issueId"] != issue
+                    or item.get("deletedAt") or item["authorType"] != "agent"
+                    or item.get("onBehalfOfUserId")):
+                continue
+            match = marker.fullmatch(item["body"].strip())
+            if match:
+                records.append((item["authorAgentId"], *match.groups()))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return "unknown"
+    authors = {agent for agent, action, sha in records if action == "PR-YAZAR" and sha == head}
+    if len(authors) != 1 or (author is not None and authors != {author}):
+        return "unknown"
+    author = authors.pop()
+    if author not in team_of:
+        return "regular"
+    if not (set(teams) - {team_of[author]}):
+        return "unknown"
+    votes = [sha for agent, action, sha in records if action == "PR-KABUL"
+             and agent in team_of and team_of[agent] != team_of[author]]
+    if head in votes:
+        return "accepted"
+    if votes:
+        return "stale"
+    return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
+
+
+def paperclip_evidence(pr, settings):
+    # The operator supplies the author/issue mapping independently of PR contents.
+    try:
+        with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+            record = json.load(source)[f"{pr['repo']}#{pr['number']}"]
+        author = record["author_agent_id"]
+        if not isinstance(author, str) or not author:
+            return "unknown"
+        return committer_acceptance(
+            os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
+            os.environ["PAPERCLIP_COMPANY_ID"], record["issue_id"],
+            pr["repo"], pr["number"], pr["head"], settings["committer_teams"], author,
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "unknown"
+
+
+def weakens_checks(files):
+    """Reject CI edits and test changes that remove lines or add skip markers."""
+    if any(path_matches(path, CI_PATHS) for file in files
+           for path in (file["filename"], file.get("previous_filename", file["filename"]))):
+        return True
+    for file in files:
+        old = file.get("previous_filename", file["filename"])
+        new = file["filename"]
+        patch = file.get("patch")
+        if not patch:
+            return True
+        # GitHub can omit or truncate patches. Check both counters before using the patch.
+        added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
+        removed = [line[1:] for line in patch.splitlines() if line.startswith("-")]
+        if (len(added) != file["additions"] or len(removed) != file["deletions"]):
+            return True
+        if path_matches(old, TEST_PATHS) or path_matches(new, TEST_PATHS):
+            if removed or any(TEST_BYPASS.search(line) for line in added):
+                return True
+    return False
+
+
+def commit_checks(repo, sha):
+    data = gh("api", f"repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100")
+    runs = data["check_runs"]
+    if data["total_count"] != len(runs) or any(run["head_sha"] != sha for run in runs):
+        raise ValueError("Denetim kaydı eksik.")
+    legacy = gh("api", f"repos/{repo}/commits/{sha}/status?per_page=100")
+    statuses = legacy["statuses"]
+    if legacy["sha"] != sha or legacy["total_count"] != len(statuses):
+        raise ValueError("Durum kaydı eksik.")
+    return runs + [
+        {"name": status["context"], "app": {"id": None},
+         "status": "in_progress" if status["state"] == "pending" else "completed",
+         "conclusion": "failure" if status["state"] == "error" else status["state"]}
+        for status in statuses
+    ]
+
+
+def forward_fix_evidence(pr):
+    """Read GitHub evidence for a forward fix. Unknown evidence keeps K-16."""
+    repo, head, number = pr["repo"], pr["head"], pr["number"]
+    try:
+        if not SHA.fullmatch(head):
+            return {}
+        root = f"repos/{repo}"
+        branch = gh("api", f"{root}/branches/main")
+        main = branch["commit"]["sha"]
+        if not SHA.fullmatch(main) or gh("api", f"{root}/compare/{main}...{head}")["behind_by"] != 0:
+            return {}
+        rules = gh("api", f"{root}/rules/branches/main")
+        protections = [rule["parameters"] for rule in rules if rule["type"] == "required_status_checks"]
+        required = [(check["context"], check.get("integration_id"))
+                    for policy in protections for check in policy["required_status_checks"]]
+        classic = branch["protection"].get("required_status_checks") or {"enforcement_level": "off"}
+        if classic.get("enforcement_level") != "off":
+            classic = gh("api", f"{root}/branches/main/protection/required_status_checks")
+            required.extend((check["context"], (check.get("app_id") if check.get("app_id") != -1 else None)) for check in classic.get("checks", []))
+            names = {name for name, _ in required}
+            required.extend((name, None) for name in classic["contexts"] if name not in names)
+        if not (classic.get("strict") is True or any(
+                policy["strict_required_status_checks_policy"] is True
+                and policy["required_status_checks"] for policy in protections)):
+            return {}
+        failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
+                  if run["conclusion"] and run["conclusion"].upper() in FAILED]
+        if not required or not failed:
+            return {}
+        actual = commit_checks(repo, head)
+        for name, app in required + failed:
+            matches = [run for run in actual if run["name"] == name
+                       and (app is None or run["app"]["id"] == app)]
+            if len(matches) != 1 or (matches[0]["status"], matches[0]["conclusion"]) != ("completed", "success"):
+                return {}
+        raw = gh("api", f"{root}/pulls/{number}")
+        files = gh("api", f"{root}/pulls/{number}/files?per_page=100")
+        if (raw["head"]["sha"] != head or raw["base"]["ref"] != "main"
+                or raw["base"]["sha"] != main or not files or raw["changed_files"] != len(files)):
+            return {}
+        if pr.get("merge_state") == "BEHIND":
+            return {}
+        deleted = [file.get("previous_filename", file["filename"]) for file in files
+                   if file["status"] in {"removed", "renamed"}
+                   and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + TEST_PATHS)]
+        if deleted and "secops-onay" not in pr["labels"]:
+            return {"deleted_sensitive": deleted}
+        if deleted or weakens_checks(files):
+            return {}
+        if gh("api", f"{root}/branches/main")["commit"]["sha"] != main:
+            return {}
+        return {"verified": True}
+    except (SystemExit, OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def normalize(repo, raw, settings, token):
@@ -220,6 +409,17 @@ def normalize(repo, raw, settings, token):
     return pr
 
 
+def qa_at_head(pr):
+    try:
+        status = gh("api", f"repos/{pr['repo']}/commits/{pr['head']}/status")
+        return status["sha"] == pr["head"] and any(
+            item["context"] == "qa/acceptance" and item["state"] == "success"
+            for item in status["statuses"]
+        )
+    except (SystemExit, KeyError, TypeError, ValueError, OSError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
@@ -241,14 +441,28 @@ def main():
         time.sleep(4)
         fresh = {r["number"]: gh("pr", "view", str(r["number"]), "-R", args.repo, "--json", fields) for r in unknown}
         raws = [fresh.get(r["number"], r) for r in raws]
-    red = main_is_red(args.repo)
-    green_tree = last_green_main_tree(args.repo) if red else None
+    try:
+        red = main_is_red(args.repo)
+    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
+        red = None
+    try:
+        green_tree = last_green_main_tree(args.repo) if red else None
+    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
+        green_tree = None
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
         pr = normalize(args.repo, raw, settings, token)
+        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
+        if pr["committer_acceptance"] == "accepted":
+            pr["qa_at_head"] = qa_at_head(pr)
         result = decide(pr, settings, main_ci_red=red)
-        if result["rule"] == "K-16" and restores_green_main(args.repo, pr["head"], green_tree):
+        if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
+            result = decision("K-17", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
+        if result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
             pr["restores_green_main"] = True
+            result = decide(pr, settings, main_ci_red=red)
+        elif result["rule"] == "K-16":
+            pr["forward_fix"] = forward_fix_evidence(pr)
             result = decide(pr, settings, main_ci_red=red)
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
