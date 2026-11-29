@@ -43,8 +43,21 @@ class Decide(unittest.TestCase):
     def test_01_draft_waits(self):
         self.assertEqual(self.rule(pull(is_draft=True)), "K-01")
 
-    def test_02_conflict_goes_to_propr(self):
-        self.assertEqual(self.rule(pull(mergeable="CONFLICTING", merge_state="DIRTY")), "K-02")
+    def test_02_conflict_goes_to_the_author_not_to_propr(self):
+        result = pr_karar.decide(pull(mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+        self.assertEqual(result["rule"], "K-02")
+        self.assertEqual(result["owner"], "Geliştirici")
+        self.assertIn("git merge origin/main", result["action"])
+        self.assertIn("ProPR çakışma çözmez", result["action"])
+
+    def test_02b_rule_file_and_script_agree_on_conflict_owner(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
+            rules = json.load(fh)
+        k02 = next(r for r in rules["decision_table"]["rules"] if r["id"] == "K-02")
+        self.assertEqual(k02["owner"], "developer")
+        propr = next(r for r in rules["roles"] if r["id"] == "propr")
+        self.assertFalse(any("çözmeyi dener" in line for line in propr["does"]))
+        self.assertIn("T-11", [r["id"] for r in rules["derived_rules"]["items"]])
 
     def test_03_red_check_goes_to_author_and_names_the_check(self):
         result = pr_karar.decide(pull(checks=[{"name": "naming", "conclusion": "FAILURE", "status": "COMPLETED"}]), settings())

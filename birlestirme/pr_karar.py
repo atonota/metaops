@@ -71,7 +71,7 @@ def decide(pr, settings, main_ci_red=False):
     if pr.get("is_draft"):
         return decision("K-01", "Beklenir. Yazar taslağı bitirir.", "Geliştirici")
     if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
-        return decision("K-02", "ProPR çakışmayı çözer. ProPR 24 saatte 3 denemede çözemezse yazar çözer.", "ProPR, sonra geliştirici")
+        return decision("K-02", "Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir. ProPR çakışma çözmez.", "Geliştirici")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
     if red:
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
