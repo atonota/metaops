@@ -17,6 +17,12 @@ on macOS and in a Linux container:
   CLAUDE_HAVUZ_MODELLER   model fallback list
   CLAUDE_HAVUZ_TZ         time zone used in limit messages
   MEMORY_HOME, MEMORY_MCP_CONFIG, MEMORY_SECRET_FILE  shared memory wiring
+  CLAUDE_HAVUZ_SINIRLAR   limits file for L-2, L-3 and L-4 (default <dir>/sinirlar.json)
+  CLAUDE_HAVUZ_YUK_TEST   tests only: replaces the measured 1-minute load
+
+Limits L-2 (load), L-3 (silence) and L-4 (run ceiling) run in record mode
+("kayit"): they write to the log and to durum/sinir-kayit.jsonl, one line per
+run. They never delay or stop a run. Customer decision, 29 Nov 2026.
 
 Markers in <dir>/durum:
   NN.dolu            account-wide limit until <epoch>
@@ -31,6 +37,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -55,6 +62,7 @@ BELLEK_GIZLI = os.environ.get("MEMORY_SECRET_FILE", os.path.join(BELLEK_DIR, "me
 DURUM = os.path.join(D, "durum")
 ROLLER = os.environ.get("CLAUDE_HAVUZ_ROLLER", os.path.join(D, "roller.json"))
 AJAN_ROLLER = os.environ.get("CLAUDE_HAVUZ_AJAN_ROLLER", os.path.join(D, "ajan-roller.json"))
+SINIRLAR = os.environ.get("CLAUDE_HAVUZ_SINIRLAR", os.path.join(D, "sinirlar.json"))
 LOG = os.path.join(D, "havuz.log")
 LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
@@ -302,6 +310,145 @@ def rol_ayari(n):
     return yol
 
 
+def sinirlari_oku():
+    """Limits file, or None when it is missing or broken. Never raises."""
+    try:
+        with open(SINIRLAR) as fh:
+            cfg = json.load(fh)
+        if not isinstance(cfg.get("kurallar"), dict):
+            raise ValueError("kurallar yok")
+        return cfg
+    except (OSError, ValueError) as e:
+        if not isinstance(e, FileNotFoundError):
+            log("SINIRLAR OKUNAMADI %s: %s" % (SINIRLAR, e))
+        return None
+
+
+def ajan_rolu(cfg):
+    """Limit role of the agent, from its name in the agent-role mapping."""
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID", "")
+    try:
+        with open(AJAN_ROLLER) as fh:
+            ad = (json.load(fh).get(ajan) or {}).get("ad") or ""
+    except (OSError, ValueError, AttributeError):
+        ad = ""
+    roller = cfg.get("roller", {})
+    for rol, desenler in roller.get("sira", []):
+        if any(d in ad for d in desenler):
+            return rol
+    return roller.get("varsayilan_rol", "gelistirici")
+
+
+def yuk_1dk():
+    test = os.environ.get("CLAUDE_HAVUZ_YUK_TEST")
+    if test:
+        return float(test)
+    try:
+        return round(os.getloadavg()[0], 2)
+    except OSError:
+        return None
+
+
+class SinirKaydi:
+    """Record-mode watcher for L-2, L-3 and L-4. It only writes records."""
+
+    def __init__(self, cfg, ajan):
+        self.cfg = cfg
+        self.kural = cfg["kurallar"]
+        self.ajan = ajan
+        self.rol = ajan_rolu(cfg)
+        self.basla = time.time()
+        self.son_cikti = self.basla
+        self.en_uzun = 0.0
+        self.l4 = "gecer"
+        self.dur = threading.Event()
+        self.kayit = {"zaman": time.strftime("%Y-%m-%d %H:%M:%S"), "surum": cfg.get("surum"),
+                      "ajan": ajan, "rol": self.rol}
+
+    def baslangic(self):
+        k = self.kural.get("L-2")
+        if not k:
+            return
+        yuk = yuk_1dk()
+        self.kayit["yuk_1dk"] = yuk
+        if self.rol not in k.get("kapsam", []):
+            self.kayit["L-2"] = "kapsam_disi"
+        elif yuk is not None and yuk > k.get("yuk_esigi", 36):
+            self.kayit["L-2"] = "bekletirdim"
+            log("L-2 bekletirdim kip=%s ajan=%s rol=%s yuk_1dk=%s esik=%s bekleme_payi_dk=%s" % (
+                k.get("kip"), self.ajan, self.rol, yuk, k.get("yuk_esigi"), k.get("bekleme_payi_dk")))
+        else:
+            self.kayit["L-2"] = "gecer"
+
+    def tavan_sn(self):
+        k = self.kural.get("L-4") or {}
+        dk = (k.get("tavan_dk") or {}).get(self.rol)
+        return None if dk is None else float(dk) * 60
+
+    def cikti(self):
+        t = time.time()
+        self.en_uzun = max(self.en_uzun, t - self.son_cikti)
+        self.son_cikti = t
+
+    def tavan_bak(self):
+        tavan = self.tavan_sn()
+        if tavan is None or self.l4 != "gecer":
+            return
+        sure = time.time() - self.basla
+        if sure > tavan:
+            self.l4 = "durdururdum"
+            log("L-4 durdururdum kip=%s ajan=%s rol=%s sure_dk=%.2f tavan_dk=%.2f" % (
+                self.kural["L-4"].get("kip"), self.ajan, self.rol, sure / 60, tavan / 60))
+
+    def izle(self):
+        aralik = float(self.cfg.get("kontrol_sn", 30))
+        while not self.dur.wait(aralik):
+            try:
+                self.tavan_bak()
+            except Exception:
+                return
+
+    def baslat(self):
+        if self.tavan_sn() is not None:
+            threading.Thread(target=self.izle, daemon=True).start()
+
+    def bitir(self, kod):
+        self.dur.set()
+        self.cikti()
+        self.tavan_bak()
+        sure = time.time() - self.basla
+        self.kayit.update({"sure_sn": round(sure, 1), "en_uzun_sessizlik_sn": round(self.en_uzun, 1),
+                           "kod": kod})
+        if self.kural.get("L-4"):
+            self.kayit["L-4"] = self.l4 if self.tavan_sn() is not None else "kapsam_disi"
+        if self.kural.get("L-3"):
+            log("L-3 en_uzun_sessizlik_sn=%.1f ajan=%s rol=%s sure_sn=%.1f" % (
+                self.en_uzun, self.ajan, self.rol, sure))
+        yol = os.path.join(DURUM, "sinir-kayit.jsonl")
+        os.makedirs(DURUM, exist_ok=True)
+        try:
+            if os.path.getsize(yol) > LOG_MAX:
+                os.replace(yol, yol + ".1")
+        except OSError:
+            pass
+        with open(yol, "a") as fh:
+            fh.write(json.dumps(self.kayit, sort_keys=True) + "\n")
+
+
+def sinir_kaydi_ac():
+    cfg = sinirlari_oku()
+    if cfg is None:
+        return None
+    try:
+        sk = SinirKaydi(cfg, os.environ.get("PAPERCLIP_AGENT_ID", "yok"))
+        sk.baslangic()
+        sk.baslat()
+        return sk
+    except Exception as e:  # limits must never break a run
+        log("SINIR KAYDI HATASI %s" % e)
+        return None
+
+
 def sonuc_satiri(metin):
     return json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": metin})
 
@@ -353,11 +500,13 @@ def main():
         args = ["--settings", ayar] + args
 
     log("hesap=%s model=%s ajan=%s" % (n, model or "varsayilan", os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
+    sk = sinir_kaydi_ac()
 
     cocuk = None
     son_sonuc = None
     son_satir = ""
     json_cikti = False
+    kod = None
 
     def durdur(signum, _frame):
         if cocuk and cocuk.poll() is None:
@@ -376,6 +525,8 @@ def main():
         for satir in cocuk.stdout:
             sys.stdout.write(satir)
             sys.stdout.flush()
+            if sk:
+                sk.cikti()
             s = satir.strip()
             if not s:
                 continue
@@ -390,6 +541,11 @@ def main():
                     son_sonuc = o
         kod = cocuk.wait()
     finally:
+        if sk:
+            try:
+                sk.bitir(kod)
+            except Exception as e:
+                log("SINIR KAYDI HATASI %s" % e)
         if bellek:
             try:
                 os.remove(bellek)
