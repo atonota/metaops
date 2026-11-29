@@ -23,3 +23,13 @@ jobs:
         run: python3 -I -c "import json; json.load(open('birlestirme/kurallar.json', encoding='utf-8'))"
       - name: Decision script tests
         run: python3 -I -m unittest discover -s birlestirme/tests
+
+  kimlik-denetimi:
+    name: kimlik-denetimi
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/kimlik-denetimi.yml
+    with:
+      metaops-ref: ${{ github.event.pull_request.head.sha }}

@@ -1,0 +1,66 @@
+[
+ {
+  "sha": "b1b1b1b1b1",
+  "commit": {
+   "message": "Yanlış yazar",
+   "author": {
+    "name": "Bot",
+    "email": "bot@example.com",
+    "date": "2026-11-29T10:00:00Z"
+   },
+   "committer": {
+    "name": "karacaismail",
+    "email": "35493655+karacaismail@users.noreply.github.com",
+    "date": "2026-11-29T10:00:00Z"
+   }
+  }
+ },
+ {
+  "sha": "b2b2b2b2b2",
+  "commit": {
+   "message": "Yanlış committer",
+   "author": {
+    "name": "karacaismail",
+    "email": "35493655+karacaismail@users.noreply.github.com",
+    "date": "2026-11-29T10:00:00Z"
+   },
+   "committer": {
+    "name": "Pane",
+    "email": "pane@example.com",
+    "date": "2026-11-29T10:00:00Z"
+   }
+  }
+ },
+ {
+  "sha": "b3b3b3b3b3",
+  "commit": {
+   "message": "Düzeltme\n\nModel: Claude Opus 5.5",
+   "author": {
+    "name": "karacaismail",
+    "email": "35493655+karacaismail@users.noreply.github.com",
+    "date": "2026-11-29T10:00:00Z"
+   },
+   "committer": {
+    "name": "karacaismail",
+    "email": "35493655+karacaismail@users.noreply.github.com",
+    "date": "2026-11-29T10:00:00Z"
+   }
+  }
+ },
+ {
+  "sha": "b4b4b4b4b4",
+  "commit": {
+   "message": "Merge branch 'main' into devops/x",
+   "author": {
+    "name": "karacaismail",
+    "email": "35493655+karacaismail@users.noreply.github.com",
+    "date": "2026-11-29T10:00:00Z"
+   },
+   "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-11-29T11:00:00Z"
+   }
+  }
+ }
+]
