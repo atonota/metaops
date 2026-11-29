@@ -1,0 +1,169 @@
+"""Regression coverage for the 1.1.0 transition."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_pr_karar import pr_karar, pull, settings
+from test_v110 import HEAD, MAIN, REPO, comment
+import pr_kayit_uret
+
+
+class Transition(unittest.TestCase):
+    def rule(self, path, head=HEAD):
+        pr = pull(head=head)
+        with patch.dict("os.environ", {"BIRLESTIRME_GECIS_LISTESI": str(path)}):
+            with patch.object(pr_karar, "paperclip_evidence", return_value="unknown"):
+                pr_karar.apply_paperclip_evidence(pr, settings())
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_exact_head_uses_old_rules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transition.json"
+            path.write_text(json.dumps({f"{REPO}#7": HEAD}), encoding="utf-8")
+            self.assertEqual(self.rule(path), "K-15")
+            self.assertEqual(self.rule(path, MAIN), "K-18")
+            self.assertEqual(self.rule(path, HEAD.upper()), "K-18")
+
+    def test_missing_unreadable_or_corrupt_list_uses_current_rules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing"
+            self.assertEqual(self.rule(path), "K-18")
+            self.assertEqual(self.rule(directory), "K-18")
+            path.write_bytes(b"\xff")
+            self.assertEqual(self.rule(path), "K-18")
+
+
+    def test_duplicate_pr_is_a_corrupt_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transition.json"
+            path.write_text(f'{{"{REPO}#7":"{MAIN}","{REPO}#7":"{HEAD}"}}', encoding="utf-8")
+            self.assertEqual(self.rule(path), "K-18")
+
+    def test_current_forward_fix_is_unavailable_to_legacy_pr(self):
+        pr = pull(head=HEAD, forward_fix={"verified": True})
+        listed = {f"{REPO}#7": HEAD}
+        pr_karar.apply_paperclip_evidence(pr, settings(), listed)
+        self.assertEqual(pr_karar.decide(pr, settings(), main_ci_red=True)["rule"], "K-16")
+
+
+class Registry(unittest.TestCase):
+    def setUp(self):
+        self.pr = {"number": 7, "head": {"sha": HEAD, "ref": "pc/AJA-1"},
+                   "body": "AJA-2"}
+        self.issues = {"AJA-1": self.issue("AJA-1", "author"),
+                       "AJA-2": self.issue("AJA-2", "other")}
+        self.comments = {"AJA-1": [self.claim("author")], "AJA-2": []}
+        self.runs = {"AJA-1": [{"agentId": "author"}], "AJA-2": []}
+        self.ci_inputs = {REPO: ["checks/runner.py"]}
+
+    @staticmethod
+    def issue(issue, agent):
+        return {"id": issue, "identifier": issue, "companyId": "company",
+                "assigneeAgentId": agent}
+
+    @staticmethod
+    def claim(agent, sha=HEAD, issue="AJA-1", **overrides):
+        return dict(comment(agent, "PR-YAZAR", sha), issueId=issue,
+                    createdAt="time", updatedAt="time") | overrides
+
+    def read(self, path):
+        _, issue, *rest = path.split("/")
+        return {"comments": self.comments, "runs": self.runs, "activity": {key: [] for key in self.issues},
+                "": self.issues}[rest[0] if rest else ""][issue]
+
+    def generate(self):
+        return pr_kayit_uret.build_records(
+            [(REPO, self.pr)], {"ci_inputs": self.ci_inputs}, "company",
+            {"committer"}, self.read,
+        )
+
+    def assert_unverified(self):
+        registry, transition = self.generate()
+        self.assertEqual(registry, {"ci_inputs": self.ci_inputs})
+        self.assertEqual(transition, {})
+        with patch.object(pr_karar, "trusted_registry", return_value=registry):
+            pr = pull(head=HEAD)
+            pr["committer_acceptance"] = pr_karar.paperclip_evidence(pr, settings())
+        self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-18")
+
+    def test_preserves_ci_inputs_and_writes_open_head(self):
+        registry, transition = self.generate()
+        self.assertEqual(registry["ci_inputs"], self.ci_inputs)
+        self.assertEqual(registry[f"{REPO}#7"], {
+            "issue_id": "AJA-1", "author_agent_id": "author", "head": HEAD,
+        })
+        self.assertEqual(transition, {f"{REPO}#7": HEAD})
+
+    def test_unassigned_author_is_rejected(self):
+        self.issues["AJA-1"]["assigneeAgentId"] = "someone-else"
+        self.assert_unverified()
+
+    def test_unlinked_claim_is_rejected(self):
+        self.pr["head"]["ref"] = "pc/AJA-10"
+        self.issues["AJA-10"] = self.issue("AJA-10", "other")
+        self.comments["AJA-10"] = []
+        self.assert_unverified()
+
+    def test_distinct_authors_block_the_record(self):
+        self.comments["AJA-2"] = [self.claim("other", issue="AJA-2")]
+        self.assert_unverified()
+
+    def test_short_old_edited_user_and_system_claims_are_rejected(self):
+        for claim in (self.claim("author", HEAD[:7]), self.claim("author", MAIN),
+                      self.claim("author", updatedAt="later"),
+                      self.claim("author", authorType="user"),
+                      self.claim("author", authorType="system")):
+            with self.subTest(claim=claim):
+                self.comments["AJA-1"] = [claim]
+                self.assert_unverified()
+
+    def test_committer_involvement_excludes_transition(self):
+        self.runs["AJA-2"] = [{"agentId": "committer"}]
+        registry, transition = self.generate()
+        self.assertIn(f"{REPO}#7", registry)
+        self.assertEqual(transition, {})
+
+    def test_committer_author_excludes_transition(self):
+        self.issues["AJA-1"]["assigneeAgentId"] = "committer"
+        self.comments["AJA-1"] = [self.claim("committer")]
+        registry, transition = self.generate()
+        self.assertIn(f"{REPO}#7", registry)
+        self.assertEqual(transition, {})
+
+    def test_missing_work_history_excludes_transition(self):
+        self.runs["AJA-1"] = None
+        registry, transition = self.generate()
+        self.assertIn(f"{REPO}#7", registry)
+        self.assertEqual(transition, {})
+
+    def test_record_for_old_head_is_rejected_before_network_call(self):
+        registry, _ = self.generate()
+        with patch.object(pr_karar, "trusted_registry", return_value=registry):
+            with patch.object(pr_karar, "committer_acceptance") as check:
+                self.assertEqual(pr_karar.paperclip_evidence(pull(head=MAIN), settings()), "unknown")
+        check.assert_not_called()
+
+
+class GeneratorIO(unittest.TestCase):
+    def test_reads_every_page_and_ignores_closed_pr(self):
+        first = {"number": 1, "state": "open"}
+        second = {"number": 2, "state": "open"}
+        with patch.object(pr_kayit_uret, "gh", return_value=[[first], [
+            {"number": 3, "state": "closed"}, second,
+        ]]) as gh:
+            self.assertEqual(list(pr_kayit_uret.open_pulls([REPO])), [
+                (REPO, first), (REPO, second),
+            ])
+        gh.assert_called_once_with("api", f"repos/{REPO}/pulls?state=open&per_page=100",
+                                   "--paginate", "--slurp")
+
+    def test_transition_cannot_be_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transition.json"
+            pr_kayit_uret.write_json(path, {f"{REPO}#7": HEAD}, once=True)
+            with self.assertRaises(FileExistsError):
+                pr_kayit_uret.write_json(path, {f"{REPO}#7": MAIN}, once=True)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {f"{REPO}#7": HEAD})
+            self.assertEqual(list(path.parent.iterdir()), [path])

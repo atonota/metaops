@@ -70,6 +70,7 @@ def decide(pr, settings, main_ci_red=False):
     labels = set(pr.get("labels") or [])
     checks = pr.get("checks") or []
     paths = pr.get("paths") or []
+    legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []
 
     if pr.get("is_draft"):
@@ -81,7 +82,7 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
         return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
-    if main_ci_red and pr.get("merge_state") == "BEHIND":
+    if main_ci_red and not legacy and pr.get("merge_state") == "BEHIND":
         return blocked_main()
     if pr.get("merge_state") in ("BEHIND", "BLOCKED") or not checks:
         return decision("K-05", "Dal yerelde güncel main ile birleştirilir ve GitHub'a gönderilir.", "Geliştirici ya da Committer",
@@ -114,7 +115,7 @@ def decide(pr, settings, main_ci_red=False):
     )
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
-    acceptance = pr.get("committer_acceptance")
+    acceptance = None if legacy else pr.get("committer_acceptance")
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
     if acceptance == "stale":
@@ -137,11 +138,12 @@ def decide(pr, settings, main_ci_red=False):
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
-    if main_ci_red and not restores and forward.get("verified") is not True:
+    allow_forward_fix = not legacy and forward.get("verified") is True
+    if main_ci_red and not restores and not allow_forward_fix:
         return blocked_main()
     # K-16 must not stop the one pull request that returns main to its last green content.
     note = "main dalı kırmızı. Bu PR main dalını son yeşil içeriğe döndürür. " if main_ci_red and restores else ""
-    if not in_propr or protected or (main_ci_red and forward.get("verified")):
+    if not in_propr or protected or (main_ci_red and allow_forward_fix):
         return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
     if settings.get("propr_merge_access") != "ready":
         return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
@@ -261,10 +263,14 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
         for item in comments:
             if (item["companyId"] != company or item["issueId"] != issue
                     or item.get("deletedAt") or item["authorType"] != "agent"
-                    or item.get("onBehalfOfUserId")):
+                    or item.get("authorUserId") or item.get("onBehalfOfUserId")):
                 continue
             match = marker.fullmatch(item["body"].strip())
             if match:
+                if author is not None and match[1] == "PR-YAZAR" and (
+                    not item.get("createdAt") or item["createdAt"] != item.get("updatedAt")
+                ):
+                    continue
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
@@ -306,7 +312,7 @@ def paperclip_evidence(pr, settings):
     try:
         record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
-        if not isinstance(author, str) or not author:
+        if not isinstance(author, str) or not author or record["head"] != pr["head"]:
             return "unknown"
         return committer_acceptance(
             os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
@@ -315,6 +321,42 @@ def paperclip_evidence(pr, settings):
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "unknown"
+
+
+def unique_entries(pairs):
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        raise ValueError("Duplicate transition entry")
+    return entries
+
+
+def load_transition_list():
+    try:
+        with open(os.environ["BIRLESTIRME_GECIS_LISTESI"], encoding="utf-8") as source:
+            entries = json.load(source, object_pairs_hook=unique_entries)
+        if isinstance(entries, dict) and all(
+            re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*", key)
+            and isinstance(sha, str) and SHA.fullmatch(sha)
+            for key, sha in entries.items()
+        ):
+            return entries
+    except (OSError, KeyError, ValueError):
+        pass
+    return {}
+
+
+def apply_paperclip_evidence(pr, settings, transition=None):
+    if transition is None:
+        transition = load_transition_list()
+    head = pr["head"]
+    pr["legacy_rules"] = bool(
+        isinstance(head, str) and SHA.fullmatch(head)
+        and transition.get(f"{pr['repo']}#{pr['number']}") == head
+    )
+    if not pr["legacy_rules"]:
+        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
+        if pr["committer_acceptance"] == "accepted":
+            pr["qa_at_head"] = qa_at_head(pr)
 
 
 def weakens_checks(files, ci_inputs):
@@ -476,18 +518,19 @@ def main():
     except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
         green_tree = None
     results = []
+    transition = load_transition_list()
     for raw in sorted(raws, key=lambda r: r["number"]):
         pr = normalize(args.repo, raw, settings, token)
-        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
-        if pr["committer_acceptance"] == "accepted":
-            pr["qa_at_head"] = qa_at_head(pr)
+        apply_paperclip_evidence(pr, settings, transition)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
-        if red is True and result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
+        can_check_rollback = pr["legacy_rules"] or pr["merge_state"] != "BEHIND"
+        if (red is True and result["rule"] == "K-16" and can_check_rollback
+                and restores_green_main(args.repo, pr["head"], green_tree)):
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)
-        elif red is True and result["rule"] == "K-16":
+        elif red is True and result["rule"] == "K-16" and not pr["legacy_rules"]:
             pr["forward_fix"] = forward_fix_evidence(pr, protected_ci_inputs(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
