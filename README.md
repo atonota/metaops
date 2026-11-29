@@ -31,3 +31,5 @@ python3 -I -m unittest discover -s denetim/tests
 ## Lisans
 
 MIT. Ayrıntı `LICENSE` dosyasındadır.
+
+<!-- QA denemesi AJA-3273. Bu satır birleştirilmez. -->
