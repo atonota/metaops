@@ -1,0 +1,181 @@
+{
+  "form_id": "task_brief",
+  "form_version": "0.2.0",
+  "note": "Yeni alanlardaki değerler örnektir. Gerçek değerleri görevin sahibi yazar.",
+  "meta": {
+    "brief_id": "ORNEK-accounting-single-module-2026-11-29",
+    "created_at": "2026-11-29T22:38:00+03:00",
+    "created_by": "görevi yazan kişi ya da ajan",
+    "language": "tr"
+  },
+  "target": {
+    "system": "plane",
+    "state": "icebox"
+  },
+  "data": {
+    "project": "ORNEK",
+    "repository": "sahip/depo",
+    "task_title": "Muhasebe özelliklerini tek modülde topla",
+    "task_type": "epic",
+    "priority": "medium",
+    "severity": null,
+    "basis": [
+      {
+        "kind": "decision",
+        "id": "karar ya da gereksinim kimliği",
+        "note": "Bu görev hangi karara ya da gereksinime dayanıyor?"
+      }
+    ],
+    "related_modules": [
+      "Selling",
+      "Buying",
+      "Accounts"
+    ],
+    "planned_modules": [
+      "Muhasebe"
+    ],
+    "related_doctypes": [
+      "Journal Entry"
+    ],
+    "tags": [],
+    "personas": [
+      {
+        "role": "Muhasebe uzmanı",
+        "context": "Ay sonu kapanışını yapar. ERP'yi günde 6 saatten fazla kullanır."
+      },
+      {
+        "role": "Finans müdürü",
+        "context": "Kapanış raporunu onaylar."
+      }
+    ],
+    "problem_statement": [
+      "Muhasebe uzmanı ay sonu kapanışında dört modül arasında gidip geliyor.",
+      "Aynı kaydı bulmak için ortalama üç ekran geziyor.",
+      "Kapanış uzuyor ve hata oranı artıyor."
+    ],
+    "user_stories": [
+      {
+        "as": "muhasebe uzmanı",
+        "want": "tüm yevmiye kayıtlarını tek menüden görmek",
+        "so_that": "kapanışta modül değiştirmem gerekmesin"
+      }
+    ],
+    "current_state": "Muhasebe özellikleri Selling, Buying ve Accounts modüllerinde parça parça duruyor.",
+    "expected_result": "Ekip bu parçaları “Muhasebe” adlı tek modülde toplar. Ekip özelliği bir ayarla açar.",
+    "success_metric": {
+      "measure": "Bir kaydı bulmak için gezilen ekran sayısı",
+      "baseline": 3,
+      "target": 1,
+      "unit": "ekran",
+      "how_measured": "Üç örnek kayıtta elle sayım"
+    },
+    "in_scope": [
+      "Yevmiye, cari hesap ve dönem kapanışı ekranları",
+      "Menü yapısı",
+      "Rol ve izin eşlemesi"
+    ],
+    "out_of_scope": [
+      "Raporların yeniden tasarımı",
+      "Yeni muhasebe özelliği eklemek"
+    ],
+    "touched_paths": [
+      "apps/ornek_uygulama/accounting/**"
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-01",
+        "given_when": "Kullanıcı eski adresi açar: GET /app/journal-entry/JV-0042",
+        "then": "Sistem kullanıcıyı 301 ile /app/muhasebe/journal-entry/JV-0042 adresine yönlendirir.",
+        "verify": {
+          "kind": "automated_test",
+          "how": "Yönlendirme testi çalışır ve geçer.",
+          "evidence": "Test adı ve CI koşusunun bağlantısı"
+        }
+      },
+      {
+        "id": "AC-02",
+        "given_when": "Muhasebe uzmanı “Muhasebe” menüsünü açar.",
+        "then": "Yevmiye, cari hesap ve dönem kapanışı aynı menüde görünür.",
+        "verify": {
+          "kind": "manual_check",
+          "how": "QA üç ekranı menüden açar.",
+          "evidence": "Ekran görüntüsü"
+        }
+      }
+    ],
+    "dod_criteria": [
+      "Birim testleri yeşil.",
+      "CI yeşil.",
+      "QA her kabul kriterini kanıtıyla işaretledi."
+    ],
+    "risks": [
+      {
+        "risk": "Eski adreslere bağlı dış entegrasyonlar kırılabilir.",
+        "mitigation": "Eski adresler 301 ile yönlendirilir. AC-01 bunu sınar."
+      },
+      {
+        "risk": "Rol ve izin eşlemesi eksik kalabilir.",
+        "mitigation": "İzin tablosu taşımadan önce ve sonra karşılaştırılır."
+      },
+      {
+        "risk": "Özel alanlar modül değişiminde kaybolabilir.",
+        "mitigation": "Taşıma önce deneme verisinde çalıştırılır."
+      }
+    ],
+    "rollback": "Ekip yeni özelliği ayardan kapatır. Eski menü yeniden görünür.",
+    "related_files": [],
+    "screenshots": [],
+    "dependencies": [
+      {
+        "relation": "blocked_by",
+        "task": "ORNEK-123",
+        "url": null,
+        "note": "Bu görev neden o görevi bekliyor?"
+      }
+    ],
+    "open_questions": [
+      {
+        "id": "Q-01",
+        "question": "Dönem kapanışı ekranı da taşınacak mı?",
+        "owner": "soruyu cevaplayacak kişi ya da rol",
+        "blocks": [
+          "AC-02"
+        ],
+        "default_if_unanswered": null
+      }
+    ],
+    "examples": [
+      {
+        "type": "normal",
+        "title": "Eski adres yönlendirmesi",
+        "input": "GET /app/journal-entry/JV-0042",
+        "expected_output": "301 ve /app/muhasebe/journal-entry/JV-0042",
+        "covers": [
+          "AC-01"
+        ]
+      }
+    ],
+    "sub_items": [
+      {
+        "title": "Veri modeli",
+        "task": null
+      },
+      {
+        "title": "Menü yapısı",
+        "task": null
+      },
+      {
+        "title": "İzinler",
+        "task": null
+      }
+    ],
+    "delivery": {
+      "rules_path": "birlestirme/kurallar.json",
+      "rules_version": "1.0.4"
+    },
+    "reproduction_steps": [],
+    "research_question": null,
+    "output_format": null,
+    "moves_data": true
+  }
+}
