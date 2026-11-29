@@ -262,6 +262,147 @@ class Pool(unittest.TestCase):
         self.assertFalse(st["enabledPlugins"]["design@synced"])  # default group: gelistirici
         self.assertNotIn("simplify", st["skillOverrides"])
 
+    # L-2, L-3 and L-4 in record mode (AJA-3235, customer approval 29 Nov 2026)
+    def write_limits(self, **degis):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        for kural, alanlar in degis.items():
+            cfg["kurallar"][kural.replace("_", "-")].update(alanlar)
+        cfg["kontrol_sn"] = 0.1
+        yol = os.path.join(self.root, "sinirlar.json")
+        with open(yol, "w") as fh:
+            json.dump(cfg, fh)
+        mapping = os.path.join(self.root, "ajan-roller-sinir.json")
+        with open(mapping, "w") as fh:
+            json.dump({
+                "ajan-dev": {"ad": "Team B Full Stack Developer 2", "grup": "gelistirici"},
+                "ajan-qa": {"ad": "Team B QA", "grup": "qa"},
+                "ajan-committer": {"ad": "Team B Committer", "grup": "koordinasyon"},
+                "ajan-secops": {"ad": "Team SAFe SecOps", "grup": "guvenlik"},
+                "ajan-rte": {"ad": "Team SAFe RTE", "grup": "koordinasyon"},
+            }, fh)
+        return {"CLAUDE_HAVUZ_SINIRLAR": yol, "CLAUDE_HAVUZ_AJAN_ROLLER": mapping}
+
+    def log_text(self):
+        try:
+            with open(os.path.join(self.dir, "havuz.log")) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+    def limit_records(self):
+        p = os.path.join(self.dir, "durum", "sinir-kayit.jsonl")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return [json.loads(line) for line in fh if line.strip()]
+
+    def test_19_limits_file_is_single_versioned_and_record_mode(self):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        self.assertIsInstance(cfg.get("surum"), int)
+        k = cfg["kurallar"]
+        self.assertEqual({k[r]["kip"] for r in ("L-2", "L-3", "L-4")}, {"kayit"})
+        self.assertEqual(k["L-2"]["yuk_esigi"], 36)
+        self.assertEqual(sorted(k["L-2"]["kapsam"]), ["gelistirici", "qa"])
+        self.assertEqual(k["L-2"]["bekleme_payi_dk"], 15)
+        self.assertNotIn("sinir_sn", k["L-3"])
+        self.assertEqual(k["L-4"]["tavan_dk"], {"koordinasyon": 76, "qa": 90, "gelistirici": 190, "committer": 192})
+
+    def test_20_L2_high_load_records_would_wait_for_developer_and_qa(self):
+        extra = self.write_limits()
+        for ajan in ("ajan-dev", "ajan-qa"):
+            p = self.run_pool("--print", "--model", "claude-fable-5-2",
+                              extra=dict(extra, PAPERCLIP_AGENT_ID=ajan, CLAUDE_HAVUZ_YUK_TEST="50"))
+            self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.log_text().count("L-2 bekletirdim"), 2)
+        recs = self.limit_records()
+        self.assertEqual([r["rol"] for r in recs], ["gelistirici", "qa"])
+        self.assertTrue(all(r["L-2"] == "bekletirdim" and r["yuk_1dk"] == 50 for r in recs))
+
+    def test_21_L2_committer_secops_rte_are_out_of_scope(self):
+        extra = self.write_limits()
+        for ajan in ("ajan-committer", "ajan-secops", "ajan-rte"):
+            self.run_pool("--print", "--model", "claude-fable-5-2",
+                          extra=dict(extra, PAPERCLIP_AGENT_ID=ajan, CLAUDE_HAVUZ_YUK_TEST="50"))
+        self.assertNotIn("bekletirdim", self.log_text())
+        self.assertEqual([r["L-2"] for r in self.limit_records()], ["kapsam_disi"] * 3)
+
+    def test_22_L2_normal_load_records_nothing_to_wait(self):
+        extra = self.write_limits()
+        self.run_pool("--print", "--model", "claude-fable-5-2",
+                      extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-dev", CLAUDE_HAVUZ_YUK_TEST="20"))
+        self.assertNotIn("bekletirdim", self.log_text())
+        self.assertEqual(self.limit_records()[-1]["L-2"], "gecer")
+
+    def test_23_L3_longest_silence_is_measured(self):
+        extra = self.write_limits()
+        self.run_pool("--print", "--model", "claude-fable-5-2",
+                      extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-dev", FAKE_SLEEP="1.2"))
+        rec = self.limit_records()[-1]
+        self.assertGreaterEqual(rec["en_uzun_sessizlik_sn"], 1.0)
+        self.assertLess(rec["en_uzun_sessizlik_sn"], 10)
+        self.assertIn("L-3 en_uzun_sessizlik_sn=", self.log_text())
+
+    def test_24_record_mode_never_waits_or_stops(self):
+        extra = self.write_limits(L_4={"tavan_dk": {"gelistirici": 0.01}})
+        basla = time.time()
+        p = self.run_pool("--print", "--model", "claude-fable-5-2",
+                          extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-dev", CLAUDE_HAVUZ_YUK_TEST="99",
+                                     FAKE_SLEEP="1.5"))
+        sure = time.time() - basla
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1])["result"], "tamam")
+        self.assertLess(sure, 10, "record mode must not wait")
+        log = self.log_text()
+        self.assertIn("L-2 bekletirdim", log)
+        self.assertIn("L-4 durdururdum", log)
+        rec = self.limit_records()[-1]
+        self.assertEqual(rec["L-4"], "durdururdum")
+        self.assertGreaterEqual(rec["sure_sn"], 1.5)
+        self.assertEqual(rec["kod"], 0)
+
+    def test_25_L4_under_ceiling_records_pass(self):
+        extra = self.write_limits()
+        self.run_pool("--print", "--model", "claude-fable-5-2", extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-qa"))
+        self.assertNotIn("durdururdum", self.log_text())
+        self.assertEqual(self.limit_records()[-1]["L-4"], "gecer")
+
+    def test_26_broken_limits_file_does_not_break_the_run(self):
+        bad = os.path.join(self.root, "bozuk.json")
+        with open(bad, "w") as fh:
+            fh.write("{bozuk")
+        p = self.run_pool("--print", "--model", "claude-fable-5-2", extra={"CLAUDE_HAVUZ_SINIRLAR": bad})
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.limit_records(), [])
+        self.assertIn("SINIRLAR OKUNAMADI", self.log_text())
+
+    def test_27_non_object_limits_file_does_not_break_the_run(self):
+        for icerik in ("[]", "null", '"x"'):
+            bad = os.path.join(self.root, "nesne-degil.json")
+            with open(bad, "w") as fh:
+                fh.write(icerik)
+            p = self.run_pool("--print", "--model", "claude-fable-5-2", extra={"CLAUDE_HAVUZ_SINIRLAR": bad})
+            self.assertEqual(p.returncode, 0, icerik)
+            self.assertNotIn("Traceback", p.stderr)
+        self.assertEqual(self.limit_records(), [])
+
+    def test_28_bad_rule_value_keeps_other_records(self):
+        extra = self.write_limits(L_2={"yuk_esigi": "otuz"}, L_4={"tavan_dk": {"gelistirici": "x"}})
+        with open(extra["CLAUDE_HAVUZ_SINIRLAR"]) as fh:
+            cfg = json.load(fh)
+        cfg["kontrol_sn"] = "x"
+        with open(extra["CLAUDE_HAVUZ_SINIRLAR"], "w") as fh:
+            json.dump(cfg, fh)
+        p = self.run_pool("--print", "--model", "claude-fable-5-2",
+                          extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-dev", CLAUDE_HAVUZ_YUK_TEST="50"))
+        self.assertEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        rec = self.limit_records()[-1]
+        self.assertEqual(rec["L-2"], "ayar_hatali")
+        self.assertEqual(rec["L-4"], "ayar_hatali")
+        self.assertIn("en_uzun_sessizlik_sn", rec)
+
 
 if __name__ == "__main__":
     unittest.main()

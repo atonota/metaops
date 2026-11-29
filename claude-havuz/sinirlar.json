@@ -1,0 +1,34 @@
+{
+  "surum": 1,
+  "_aciklama": "Havuz betiginin L-2, L-3 ve L-4 sinirlari. Musteri karari 29 Kasim 2026 (AJA-3230, AJA-3235). Kip 'kayit' iken betik yalniz kayit yazar, hicbir calismayi bekletmez ve durdurmaz. Durdurma kipi henuz yoktur.",
+  "kontrol_sn": 30,
+  "roller": {
+    "_aciklama": "Ajan adi bu desenlerle eslesir. Sira onemlidir: ilk eslesen rol secilir. Eslesme yoksa varsayilan_rol kullanilir.",
+    "sira": [
+      ["committer", ["Committer"]],
+      ["guvenlik", ["SecOps", "System Architect"]],
+      ["qa", [" QA"]],
+      ["koordinasyon", [" PO", "Scrum Master", " PM", " RTE", "Business Owner", " RM"]]
+    ],
+    "varsayilan_rol": "gelistirici"
+  },
+  "kurallar": {
+    "L-2": {
+      "ad": "yuk siniri",
+      "kip": "kayit",
+      "yuk_esigi": 36,
+      "kapsam": ["gelistirici", "qa"],
+      "yeniden_bakma_sn": 30,
+      "bekleme_payi_dk": 15
+    },
+    "L-3": {
+      "ad": "sessizlik siniri",
+      "kip": "kayit"
+    },
+    "L-4": {
+      "ad": "sure tavani",
+      "kip": "kayit",
+      "tavan_dk": {"koordinasyon": 76, "qa": 90, "gelistirici": 190, "committer": 192}
+    }
+  }
+}
