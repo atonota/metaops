@@ -5,7 +5,8 @@
 // Paperclip then starts no new run for that agent. This script finds such
 // records and cancels them through the API. Without --apply it only lists them.
 //
-// Environment: PAPERCLIP_API, PAPERCLIP_PG_MODULE, PAPERCLIP_DB_PORT, OLU_CALISMA_MIN_SANIYE.
+// Environment: PAPERCLIP_API, PAPERCLIP_PG_MODULE, PAPERCLIP_DB_PORT, OLU_CALISMA_MIN_SANIYE,
+// OLU_CALISMA_ONCESI (epoch seconds; only runs started before it are considered).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,6 +38,7 @@ async function main() {
   const api = process.env.PAPERCLIP_API || 'http://127.0.0.1:3100/api';
   const minAge = Number(process.env.OLU_CALISMA_MIN_SANIYE || 180);
   const apply = process.argv.includes('--apply');
+  const before = process.env.OLU_CALISMA_ONCESI ? Number(process.env.OLU_CALISMA_ONCESI) : Infinity;
   const client = new Client({
     host: '127.0.0.1', port: Number(process.env.PAPERCLIP_DB_PORT || 54329),
     user: 'paperclip', password: 'paperclip', database: 'paperclip',
@@ -44,11 +46,14 @@ async function main() {
   await client.connect();
   const result = await client.query(
     "select r.id, a.name, r.process_pid as pid, " +
-    "extract(epoch from now() - coalesce(r.process_started_at, r.started_at))::int as age " +
+    "extract(epoch from now() - coalesce(r.process_started_at, r.started_at))::int as age, " +
+    "extract(epoch from coalesce(r.process_started_at, r.started_at))::bigint as started " +
     "from heartbeat_runs r join agents a on a.id = r.agent_id where r.status = 'running'");
   await client.end();
   for (const run of result.rows) {
     if (!run.pid || run.age < minAge || processIsAlive(run.pid)) continue;
+    // A run the current server started may still be finishing; leave it alone.
+    if (run.started != null && Number(run.started) >= before) continue;
     if (!apply) {
       console.log(`OLU ${run.name} pid ${run.pid}`);
       continue;

@@ -212,6 +212,16 @@ class RunScript(unittest.TestCase):
         out, _ = proc.communicate(timeout=10)
         self.assertIn("database is down", out.decode())
 
+    def test_10_keeps_runs_started_by_the_new_server(self):
+        runs = [
+            {"id": "old-dead", "name": "Ajan D", "pid": dead_pid(), "age": 5, "started": int(time.time()) - 60},
+            {"id": "new-dead", "name": "Ajan E", "pid": dead_pid(), "age": 0, "started": int(time.time()) + 3600},
+        ]
+        self.start(self.env(FAKE_RUNS=json.dumps(runs)))
+        self.assertTrue(wait_for(lambda: self.cancelled(), 15), "old dead run was not cancelled")
+        time.sleep(1)
+        self.assertEqual(self.cancelled(), ["/api/heartbeat-runs/old-dead/cancel"])
+
     def test_09_missing_recovery_script_does_not_stop_the_server(self):
         proc = self.start(self.env(PAPERCLIP_RECOVER_SCRIPT=os.path.join(self.tmp.name, "yok.cjs")))
         self.assert_server_survives(proc)
