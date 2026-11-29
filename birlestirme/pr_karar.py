@@ -117,13 +117,16 @@ def decide(pr, settings, main_ci_red=False):
     protected = any(path_matches(p, settings["propr_protected_paths"]) for p in paths)
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
-    if main_ci_red:
+    restores = bool(pr.get("restores_green_main"))
+    if main_ci_red and not restores:
         return decision("K-16", "Beklenir. main dalının CI'ı kırmızı. Committer geri alma PR'ı açar.", "Committer")
+    # K-16 must not stop the one pull request that returns main to its last green content.
+    note = "main dalı kırmızı. Bu PR main dalını son yeşil içeriğe döndürür. " if main_ci_red else ""
     if not in_propr or protected:
-        return decision("K-14", "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
+        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
     if settings.get("propr_merge_access") != "ready":
-        return decision("K-15", "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
-    return decision("K-13", "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
+        return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
+    return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
 
 
 # ---- Reading the real state. Everything below talks to gh or ProPR. ----
@@ -160,6 +163,38 @@ def main_is_red(repo):
     runs = gh("api", "repos/%s/actions/runs?branch=main&status=completed&per_page=1" % repo)
     latest = (runs.get("workflow_runs") or [None])[0]
     return bool(latest) and latest.get("conclusion") == "failure"
+
+
+BAD_RUN = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
+
+
+def last_green_main_sha(runs):
+    """Newest main commit whose completed runs include a success and no failed or cancelled run."""
+    by_commit = {}
+    for run in runs:
+        by_commit.setdefault(run.get("head_sha"), []).append(run.get("conclusion"))
+    for sha, conclusions in by_commit.items():
+        if sha and "success" in conclusions and not BAD_RUN.intersection(conclusions):
+            return sha
+    return None
+
+
+def tree_of(repo, sha):
+    return (gh("api", "repos/%s/git/commits/%s" % (repo, sha)).get("tree") or {}).get("sha")
+
+
+def last_green_main_tree(repo):
+    runs = gh("api", "repos/%s/actions/runs?branch=main&status=completed&per_page=40" % repo).get("workflow_runs") or []
+    sha = last_green_main_sha(runs)
+    return tree_of(repo, sha) if sha else None
+
+
+def restores_green_main(repo, head, green_tree):
+    """True when merging this head leaves main with exactly the last green content."""
+    if not green_tree or tree_of(repo, head) != green_tree:
+        return False
+    # The head must already contain main. Otherwise the merge result differs from the head.
+    return gh("api", "repos/%s/compare/main...%s" % (repo, head)).get("behind_by") == 0
 
 
 def normalize(repo, raw, settings, token):
@@ -207,10 +242,14 @@ def main():
         fresh = {r["number"]: gh("pr", "view", str(r["number"]), "-R", args.repo, "--json", fields) for r in unknown}
         raws = [fresh.get(r["number"], r) for r in raws]
     red = main_is_red(args.repo)
+    green_tree = last_green_main_tree(args.repo) if red else None
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
         pr = normalize(args.repo, raw, settings, token)
         result = decide(pr, settings, main_ci_red=red)
+        if result["rule"] == "K-16" and restores_green_main(args.repo, pr["head"], green_tree):
+            pr["restores_green_main"] = True
+            result = decide(pr, settings, main_ci_red=red)
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
     if args.json:

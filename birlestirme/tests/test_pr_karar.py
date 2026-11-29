@@ -152,6 +152,35 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(), main_ci_red=True), "K-16")
         self.assertEqual(self.rule(pull(repo="metafrappe/safeboard", propr_verdict=None), main_ci_red=True), "K-16")
 
+    def test_16b_revert_that_restores_last_green_main_is_not_stopped(self):
+        restoring = pull(restores_green_main=True)
+        result = pr_karar.decide(restoring, settings(), main_ci_red=True)
+        self.assertEqual(result["rule"], "K-15")
+        self.assertIn("--match-head-commit abc123", result["command"])
+        self.assertIn("son yeşil", result["action"])
+        outside = pr_karar.decide(pull(repo="metafrappe/safeboard", propr_verdict=None, restores_green_main=True),
+                                  settings(), main_ci_red=True)
+        self.assertEqual(outside["rule"], "K-14")
+
+    def test_16c_restoring_pull_request_still_needs_every_earlier_gate(self):
+        unlabelled = pull(labels=[], approval_labelled_at=None, propr_verdict=None, restores_green_main=True)
+        self.assertEqual(self.rule(unlabelled, main_ci_red=True), "K-10")
+        red_check = pull(checks=[{"name": "ci", "conclusion": "FAILURE", "status": "COMPLETED"}], restores_green_main=True)
+        self.assertEqual(self.rule(red_check, main_ci_red=True), "K-03")
+
+    def test_16d_last_green_main_commit_ignores_commits_with_any_failed_run(self):
+        runs = [
+            {"head_sha": "red1", "conclusion": "failure"},
+            {"head_sha": "red1", "conclusion": "success"},
+            {"head_sha": "mix2", "conclusion": "success"},
+            {"head_sha": "mix2", "conclusion": "cancelled"},
+            {"head_sha": "good3", "conclusion": "success"},
+            {"head_sha": "old4", "conclusion": "success"},
+        ]
+        self.assertEqual(pr_karar.last_green_main_sha(runs), "good3")
+        self.assertIsNone(pr_karar.last_green_main_sha([{"head_sha": "x", "conclusion": "failure"}]))
+        self.assertIsNone(pr_karar.last_green_main_sha([]))
+
     def test_17_no_decision_ever_asks_the_user(self):
         samples = [pull(), pull(is_draft=True), pull(merge_state="UNKNOWN"), pull(labels=[], approval_labelled_at=None),
                    pull(paths=[".github/x.yml"]), pull(propr_verdict="blocked"), pull(checks=[])]

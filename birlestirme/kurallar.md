@@ -360,6 +360,13 @@ Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.
 
 main yeşil olunca birleştirme sürer. RTE bilgilendirilir.
 
+Bu duruş geri alma PR'ını kapsamaz. Koşul şudur:
+
+- PR'ın ucu main dalını içerir.
+- PR'ın ucu son yeşil commit ile aynı içeriği taşır.
+
+Betik bu koşulu kendisi denetler.
+
 ### K-17
 
 Bu kural şu koşulda çalışır:
@@ -441,3 +448,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+- 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
