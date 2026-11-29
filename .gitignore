@@ -6,3 +6,4 @@
 !*.env.example
 agents.json
 __pycache__/
+talimat/cikti/

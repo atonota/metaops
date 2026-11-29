@@ -1,0 +1,43 @@
+{
+  "ad": "Team B Full Stack Developer 2",
+  "anahtar": "team-b-full-stack-developer-2",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Full stack geliştirici",
+    "yonetici": "Team B PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "propr-gelistirici"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "yerel-test"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "uygulayici-b"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}
