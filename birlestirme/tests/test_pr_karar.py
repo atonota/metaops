@@ -77,6 +77,32 @@ class Decide(unittest.TestCase):
         commits = [{"oid": "5", "message": "x", "author_emails": ["bot@example.com"], "committed_at": "2026-11-28T10:00:00Z"}]
         self.assertEqual(self.rule(pull(commits=commits)), "K-08")
 
+    def test_08b_github_committer_is_rejected_and_named(self):
+        commits = [{"oid": "2f1cf32a99", "message": "x", "author_emails": [ME], "committer_email": "noreply@github.com",
+                    "committed_at": "2026-11-28T10:00:00Z"}]
+        result = pr_karar.decide(pull(commits=commits), settings())
+        self.assertEqual(result["rule"], "K-08")
+        self.assertEqual(result["field"], "committer: noreply@github.com")
+        self.assertEqual(result["commit"], "2f1cf32a")
+        self.assertIn("GitHub birleşme commit'i yerelde git merge ile yeniden kurulur.", result["action"])
+
+    def test_08c_foreign_author_is_named_first(self):
+        commits = [{"oid": "5", "message": "x", "author_emails": ["bot@example.com"], "committer_email": "noreply@github.com",
+                    "committed_at": "2026-11-28T10:00:00Z"}]
+        result = pr_karar.decide(pull(commits=commits), settings())
+        self.assertEqual(result["rule"], "K-08")
+        self.assertEqual(result["field"], "yazar: bot@example.com")
+        self.assertNotIn("GitHub birleşme", result["action"])
+
+    def test_08d_own_author_and_committer_pass(self):
+        commits = [{"oid": "6", "message": "x", "author_emails": [ME], "committer_email": ME, "committed_at": "2026-11-28T10:00:00Z"}]
+        self.assertNotEqual(self.rule(pull(commits=commits)), "K-08")
+
+    def test_08e_github_merge_commit_on_pr_branch_is_not_exempt(self):
+        commits = [{"oid": "7", "message": "Merge pull request #6 from metafrappe/pc/x\n\nBir iş", "author_emails": [ME],
+                    "committer_email": "noreply@github.com", "committed_at": "2026-11-28T10:00:00Z"}]
+        self.assertEqual(self.rule(pull(commits=commits)), "K-08")
+
     def test_09_ci_file_change_needs_security_label(self):
         self.assertEqual(self.rule(pull(paths=[".github/workflows/ci.yml"])), "K-09")
         self.assertNotEqual(self.rule(pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"])), "K-09")
@@ -125,6 +151,46 @@ class Decide(unittest.TestCase):
             text = (result["action"] + " " + result["owner"]).lower()
             self.assertNotIn("kullanıcı", text)
             self.assertNotIn("müşteri", text)
+
+
+RAW = {"number": 1, "title": "Bir iş", "headRefOid": "abc", "isDraft": False, "mergeable": "MERGEABLE",
+       "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": GREEN, "files": [{"path": "a.py"}]}
+
+
+def api_commit(sha, committer="noreply@github.com"):
+    return {"sha": sha, "commit": {"message": "Merge pull request #6 from x/y\n\nGövde",
+                                   "author": {"email": ME, "date": "2026-11-28T09:00:00Z"},
+                                   "committer": {"email": committer, "date": "2026-11-28T10:00:00Z"}}}
+
+
+class Normalize(unittest.TestCase):
+    def run_normalize(self, commits):
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args)
+            return commits
+
+        original = pr_karar.gh
+        pr_karar.gh = fake_gh
+        try:
+            return pr_karar.normalize("metafrappe/safeboard", RAW, settings(), "token"), calls
+        finally:
+            pr_karar.gh = original
+
+    def test_reads_rest_commits_and_maps_fields(self):
+        pr, calls = self.run_normalize([api_commit("2f1cf32a1234")])
+        self.assertEqual(calls, [("api", "repos/metafrappe/safeboard/pulls/1/commits", "--paginate")])
+        self.assertEqual(pr["commits"], [{"oid": "2f1cf32a1234", "message": "Merge pull request #6 from x/y\n\nGövde",
+                                          "author_emails": [ME], "committer_email": "noreply@github.com",
+                                          "committed_at": "2026-11-28T10:00:00Z"}])
+        result = pr_karar.decide(pr, settings())
+        self.assertEqual((result["rule"], result["commit"], result["field"]), ("K-08", "2f1cf32a", "committer: noreply@github.com"))
+
+    def test_250_commits_stop_the_decision(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.run_normalize([api_commit("%040d" % i, ME) for i in range(250)])
+        self.assertEqual(str(raised.exception), "PR'da 250 ya da daha çok commit var. PR RTE'ye gider.")
 
 
 if __name__ == "__main__":
