@@ -64,3 +64,24 @@ python3 -I -m unittest discover -s paperclip/tests
 ```
 
 Testler sahte bir sunucu kullanır. Testler gerçek Paperclip'e dokunmaz.
+
+## Engel raporu
+
+Betik, en çok açık işi bekleten 10 engeli gösterir. Her satırda iş numarası ve bekleyen iş sayısı yer alır.
+
+```sh
+python3 -I paperclip/blocker_graph.py
+```
+
+Betik, adresi `PAPERCLIP_API_URL` ve şirket kimliğini `PAPERCLIP_COMPANY_ID` değişkeninden alır.
+Bu değerleri `--url` ve `--company` seçenekleriyle de verebilirsiniz.
+API anahtarı gerekiyorsa betik `PAPERCLIP_API_KEY` değişkenini kullanır.
+Hesap, şirketin iş listesinin tamamını okuyabilmelidir.
+
+Betik yalnız okuma isteği gönderir. Bir engel aynı işe birkaç yoldan ulaşırsa betik o işi bir kez sayar.
+Betik, `done` ve `cancelled` durumundaki işleri bağlantıdan çıkarır.
+Bir döngüde betik engelin kendisini saymaz. Sayılar eşitse iş numarasına göre sıralar.
+
+```sh
+python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
+```
