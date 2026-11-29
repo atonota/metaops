@@ -315,7 +315,7 @@ def sinirlari_oku():
     try:
         with open(SINIRLAR) as fh:
             cfg = json.load(fh)
-        if not isinstance(cfg.get("kurallar"), dict):
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("kurallar"), dict):
             raise ValueError("kurallar yok")
         return cfg
     except (OSError, ValueError) as e:
@@ -339,10 +339,20 @@ def ajan_rolu(cfg):
     return roller.get("varsayilan_rol", "gelistirici")
 
 
+def sayi(deger):
+    """Number from a config value, or None when it is not a number."""
+    if isinstance(deger, bool):
+        return None
+    try:
+        return float(deger)
+    except (TypeError, ValueError):
+        return None
+
+
 def yuk_1dk():
     test = os.environ.get("CLAUDE_HAVUZ_YUK_TEST")
     if test:
-        return float(test)
+        return sayi(test)
     try:
         return round(os.getloadavg()[0], 2)
     except OSError:
@@ -361,6 +371,8 @@ class SinirKaydi:
         self.son_cikti = self.basla
         self.en_uzun = 0.0
         self.l4 = "gecer"
+        self.kilit = threading.Lock()
+        self.izleyici = None
         self.dur = threading.Event()
         self.kayit = {"zaman": time.strftime("%Y-%m-%d %H:%M:%S"), "surum": cfg.get("surum"),
                       "ajan": ajan, "rol": self.rol}
@@ -370,20 +382,27 @@ class SinirKaydi:
         if not k:
             return
         yuk = yuk_1dk()
+        esik = sayi(k.get("yuk_esigi", 36))
         self.kayit["yuk_1dk"] = yuk
         if self.rol not in k.get("kapsam", []):
             self.kayit["L-2"] = "kapsam_disi"
-        elif yuk is not None and yuk > k.get("yuk_esigi", 36):
+        elif esik is None:
+            self.kayit["L-2"] = "ayar_hatali"
+        elif yuk is not None and yuk > esik:
             self.kayit["L-2"] = "bekletirdim"
             log("L-2 bekletirdim kip=%s ajan=%s rol=%s yuk_1dk=%s esik=%s bekleme_payi_dk=%s" % (
-                k.get("kip"), self.ajan, self.rol, yuk, k.get("yuk_esigi"), k.get("bekleme_payi_dk")))
+                k.get("kip"), self.ajan, self.rol, yuk, esik, k.get("bekleme_payi_dk")))
         else:
             self.kayit["L-2"] = "gecer"
 
-    def tavan_sn(self):
+    def tavan_ham(self):
         k = self.kural.get("L-4") or {}
-        dk = (k.get("tavan_dk") or {}).get(self.rol)
-        return None if dk is None else float(dk) * 60
+        tavanlar = k.get("tavan_dk")
+        return tavanlar.get(self.rol) if isinstance(tavanlar, dict) else None
+
+    def tavan_sn(self):
+        dk = sayi(self.tavan_ham())
+        return None if dk is None else dk * 60
 
     def cikti(self):
         t = time.time()
@@ -392,16 +411,18 @@ class SinirKaydi:
 
     def tavan_bak(self):
         tavan = self.tavan_sn()
-        if tavan is None or self.l4 != "gecer":
+        if tavan is None:
             return
         sure = time.time() - self.basla
-        if sure > tavan:
+        with self.kilit:
+            if self.l4 != "gecer" or sure <= tavan:
+                return
             self.l4 = "durdururdum"
-            log("L-4 durdururdum kip=%s ajan=%s rol=%s sure_dk=%.2f tavan_dk=%.2f" % (
-                self.kural["L-4"].get("kip"), self.ajan, self.rol, sure / 60, tavan / 60))
+        log("L-4 durdururdum kip=%s ajan=%s rol=%s sure_dk=%.2f tavan_dk=%.2f" % (
+            self.kural["L-4"].get("kip"), self.ajan, self.rol, sure / 60, tavan / 60))
 
     def izle(self):
-        aralik = float(self.cfg.get("kontrol_sn", 30))
+        aralik = max(0.1, sayi(self.cfg.get("kontrol_sn")) or 30.0)  # 0 would busy-spin
         while not self.dur.wait(aralik):
             try:
                 self.tavan_bak()
@@ -410,17 +431,23 @@ class SinirKaydi:
 
     def baslat(self):
         if self.tavan_sn() is not None:
-            threading.Thread(target=self.izle, daemon=True).start()
+            self.izleyici = threading.Thread(target=self.izle, daemon=True)
+            self.izleyici.start()
 
     def bitir(self, kod):
         self.dur.set()
+        if self.izleyici:
+            self.izleyici.join(1)
         self.cikti()
         self.tavan_bak()
         sure = time.time() - self.basla
         self.kayit.update({"sure_sn": round(sure, 1), "en_uzun_sessizlik_sn": round(self.en_uzun, 1),
                            "kod": kod})
         if self.kural.get("L-4"):
-            self.kayit["L-4"] = self.l4 if self.tavan_sn() is not None else "kapsam_disi"
+            if self.tavan_sn() is not None:
+                self.kayit["L-4"] = self.l4
+            else:
+                self.kayit["L-4"] = "kapsam_disi" if self.tavan_ham() is None else "ayar_hatali"
         if self.kural.get("L-3"):
             log("L-3 en_uzun_sessizlik_sn=%.1f ajan=%s rol=%s sure_sn=%.1f" % (
                 self.en_uzun, self.ajan, self.rol, sure))
@@ -436,10 +463,10 @@ class SinirKaydi:
 
 
 def sinir_kaydi_ac():
-    cfg = sinirlari_oku()
-    if cfg is None:
-        return None
     try:
+        cfg = sinirlari_oku()
+        if cfg is None:
+            return None
         sk = SinirKaydi(cfg, os.environ.get("PAPERCLIP_AGENT_ID", "yok"))
         sk.baslangic()
         sk.baslat()
@@ -541,16 +568,16 @@ def main():
                     son_sonuc = o
         kod = cocuk.wait()
     finally:
+        if bellek:  # remove the secret-bearing file before anything else
+            try:
+                os.remove(bellek)
+            except OSError:
+                pass
         if sk:
             try:
                 sk.bitir(kod)
             except Exception as e:
                 log("SINIR KAYDI HATASI %s" % e)
-        if bellek:
-            try:
-                os.remove(bellek)
-            except OSError:
-                pass
 
     if son_sonuc is not None:
         hata = bool(son_sonuc.get("is_error")) or kod != 0

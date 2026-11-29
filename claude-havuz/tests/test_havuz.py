@@ -375,6 +375,33 @@ class Pool(unittest.TestCase):
         p = self.run_pool("--print", "--model", "claude-fable-5-2", extra={"CLAUDE_HAVUZ_SINIRLAR": bad})
         self.assertEqual(p.returncode, 0)
         self.assertEqual(self.limit_records(), [])
+        self.assertIn("SINIRLAR OKUNAMADI", self.log_text())
+
+    def test_27_non_object_limits_file_does_not_break_the_run(self):
+        for icerik in ("[]", "null", '"x"'):
+            bad = os.path.join(self.root, "nesne-degil.json")
+            with open(bad, "w") as fh:
+                fh.write(icerik)
+            p = self.run_pool("--print", "--model", "claude-fable-5-2", extra={"CLAUDE_HAVUZ_SINIRLAR": bad})
+            self.assertEqual(p.returncode, 0, icerik)
+            self.assertNotIn("Traceback", p.stderr)
+        self.assertEqual(self.limit_records(), [])
+
+    def test_28_bad_rule_value_keeps_other_records(self):
+        extra = self.write_limits(L_2={"yuk_esigi": "otuz"}, L_4={"tavan_dk": {"gelistirici": "x"}})
+        with open(extra["CLAUDE_HAVUZ_SINIRLAR"]) as fh:
+            cfg = json.load(fh)
+        cfg["kontrol_sn"] = "x"
+        with open(extra["CLAUDE_HAVUZ_SINIRLAR"], "w") as fh:
+            json.dump(cfg, fh)
+        p = self.run_pool("--print", "--model", "claude-fable-5-2",
+                          extra=dict(extra, PAPERCLIP_AGENT_ID="ajan-dev", CLAUDE_HAVUZ_YUK_TEST="50"))
+        self.assertEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        rec = self.limit_records()[-1]
+        self.assertEqual(rec["L-2"], "ayar_hatali")
+        self.assertEqual(rec["L-4"], "ayar_hatali")
+        self.assertIn("en_uzun_sessizlik_sn", rec)
 
 
 if __name__ == "__main__":
