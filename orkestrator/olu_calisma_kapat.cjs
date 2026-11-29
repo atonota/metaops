@@ -56,7 +56,12 @@ async function main() {
     const response = await fetch(`${api}/heartbeat-runs/${run.id}/cancel`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
-    console.log(`OLU KAYIT KAPANDI ${run.name} (${response.status})`);
+    if (response.ok) {
+      console.log(`OLU KAYIT KAPANDI ${run.name} (${response.status})`);
+    } else {
+      console.error(`OLU KAYIT KAPANMADI ${run.name} (${response.status})`);
+      process.exitCode = 1;
+    }
   }
 }
 

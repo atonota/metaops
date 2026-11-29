@@ -17,14 +17,47 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUN_SH = os.path.join(os.path.dirname(HERE), "run.sh")
 
 FAKE_NPX = """#!/bin/sh
-python3 -I - "$@" <<'PY'
+exec python3 -I - "$@" <<'PY'
 import json, os, sys, http.server
 with open(os.environ["FAKE_RECORD"], "w") as fh:
     json.dump({"args": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd()}, fh)
 port = int(os.environ["PAPERCLIP_PORT"])
-http.server.HTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler).serve_forever()
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200 if self.path == "/api/health" else 404)
+        self.end_headers()
+
+    def do_POST(self):
+        status = int(os.environ.get("FAKE_CANCEL_STATUS", "200"))
+        with open(os.environ["FAKE_RECORD"] + ".cancels", "a") as fh:
+            fh.write(self.path + "\\n")
+        self.send_response(status)
+        self.end_headers()
+
+http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
 PY
 """
+
+
+# Stands in for the `pg` package. Rows come from FAKE_RUNS, a JSON list.
+FAKE_PG = """
+class Client {
+  async connect() { if (process.env.FAKE_PG_FAIL) throw new Error('database is down'); }
+  async query() { return { rows: JSON.parse(process.env.FAKE_RUNS || '[]') }; }
+  async end() {}
+}
+module.exports = { Client };
+"""
+
+
+def dead_pid():
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
 
 
 def free_port():
@@ -52,6 +85,11 @@ class RunScript(unittest.TestCase):
         os.chmod(self.npx, 0o755)
         self.port = free_port()
         self.procs = []
+        self.fake_pg = os.path.join(self.tmp.name, "fakepg")
+        os.mkdir(self.fake_pg)
+        with open(os.path.join(self.fake_pg, "index.js"), "w") as fh:
+            fh.write(FAKE_PG)
+        self.cancels = self.record + ".cancels"
 
     def tearDown(self):
         for proc in self.procs:
@@ -72,6 +110,9 @@ class RunScript(unittest.TestCase):
             "PAPERCLIP_NPX": self.npx,
             "PAPERCLIP_WAIT_SECONDS": "1",
             "FAKE_RECORD": self.record,
+            # Keep every test away from the live database.
+            "PAPERCLIP_DB_PORT": str(free_port()),
+            "PAPERCLIP_PG_MODULE": self.fake_pg,
         }
         env.update(extra)
         return env
@@ -133,6 +174,47 @@ class RunScript(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("PAPERCLIP_VERSION", out.decode())
         self.assertFalse(os.path.exists(self.record))
+
+    def cancelled(self):
+        if not os.path.exists(self.cancels):
+            return []
+        with open(self.cancels) as fh:
+            return fh.read().split()
+
+    def test_06_closes_runs_without_a_process_and_keeps_live_ones(self):
+        runs = [
+            {"id": "dead-1", "name": "Ajan A", "pid": dead_pid(), "age": 5},
+            {"id": "live-1", "name": "Ajan B", "pid": os.getpid(), "age": 99999},
+        ]
+        self.start(self.env(FAKE_RUNS=json.dumps(runs)))
+        self.assertTrue(wait_for(lambda: self.cancelled(), 15), "dead run was not cancelled")
+        time.sleep(1)
+        self.assertEqual(self.cancelled(), ["/api/heartbeat-runs/dead-1/cancel"])
+
+    def assert_server_survives(self, proc):
+        self.assertTrue(wait_for(lambda: os.path.exists(self.record), 8), "server did not start")
+        time.sleep(3)
+        self.assertIsNone(proc.poll(), "server stopped after a failed recovery")
+
+    def test_07_failed_cancel_does_not_stop_the_server_and_is_logged(self):
+        runs = [{"id": "dead-2", "name": "Ajan C", "pid": dead_pid(), "age": 5}]
+        proc = self.start(self.env(FAKE_RUNS=json.dumps(runs), FAKE_CANCEL_STATUS="500"))
+        self.assert_server_survives(proc)
+        self.assertEqual(self.cancelled(), ["/api/heartbeat-runs/dead-2/cancel"])
+        proc.terminate()
+        out, _ = proc.communicate(timeout=10)
+        self.assertIn("recovery failed", out.decode())
+
+    def test_08_unreachable_database_does_not_stop_the_server(self):
+        proc = self.start(self.env(FAKE_PG_FAIL="1"))
+        self.assert_server_survives(proc)
+        proc.terminate()
+        out, _ = proc.communicate(timeout=10)
+        self.assertIn("database is down", out.decode())
+
+    def test_09_missing_recovery_script_does_not_stop_the_server(self):
+        proc = self.start(self.env(PAPERCLIP_RECOVER_SCRIPT=os.path.join(self.tmp.name, "yok.cjs")))
+        self.assert_server_survives(proc)
 
 
 if __name__ == "__main__":
