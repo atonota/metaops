@@ -23,3 +23,11 @@ jobs:
         run: python3 -I -c "import json; json.load(open('birlestirme/kurallar.json', encoding='utf-8'))"
       - name: Decision script tests
         run: python3 -I -m unittest discover -s birlestirme/tests
+      - name: Test weakening check tests
+        run: python3 -I -m unittest discover -s denetim/tests
+
+  test-zayiflatma:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/test-zayiflatma.yml
+    with:
+      metaops-ref: ${{ github.event.pull_request.head.sha }}

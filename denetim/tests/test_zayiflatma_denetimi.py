@@ -99,8 +99,8 @@ class IyiOrnekler(unittest.TestCase):
     def test_yeri_degisen_atlatma_satiri_yeni_sayilmaz(self):
         fark = (
             "diff --git a/tests/a.spec.ts b/tests/a.spec.ts\n--- a/tests/a.spec.ts\n+++ b/tests/a.spec.ts\n"
-            "@@ -1,3 +1,3 @@\n-test.skip('eski', () => {});\n x();\n+test.skip('eski', () => {});\n"
-        )
+            "@@ -1,3 +1,3 @@\n-{0}\n x();\n+{0}\n"
+        ).format(ornek("atlatma-satirlari.txt").splitlines()[0].strip())
         self.assertEqual(zd.denetle(fark)["sonuc"], "YOK")
 
 
