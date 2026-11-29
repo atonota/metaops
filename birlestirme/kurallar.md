@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.0.1. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.0.2. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -265,11 +265,13 @@ Yasak satır örneği: "Model: Claude Opus 5.5".
 
 Bu kural şu koşulda çalışır:
 
-- Bir commit'in yazarı karacaismail değil.
+- Bir commit'in yazarı ya da committer'ı karacaismail değil.
 
 Yazar commit kimliğini düzeltir.
 
 Commit başka bir kişinin korunan işiyse PR RTE'ye gider.
+
+GitHub'ın dal güncelleme düğmesi committer alanına GitHub yazar. Yazar bu commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez. Tek istisna, birleşmiş bir PR'ın "Merge pull request" commit'idir.
 
 ### K-09
 
@@ -435,3 +437,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 ## Sürüm geçmişi
 
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
+- 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).

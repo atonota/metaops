@@ -77,6 +77,28 @@ class Decide(unittest.TestCase):
         commits = [{"oid": "5", "message": "x", "author_emails": ["bot@example.com"], "committed_at": "2026-11-28T10:00:00Z"}]
         self.assertEqual(self.rule(pull(commits=commits)), "K-08")
 
+    def test_08b_github_committer_on_branch_update_commit_is_rejected(self):
+        commits = [{"oid": "9a", "message": "Merge branch 'main' into pc/x", "author_emails": [ME],
+                    "committer_email": "noreply@github.com", "committer_name": "GitHub", "committed_at": "2026-11-28T10:00:00Z"}]
+        result = pr_karar.decide(pull(commits=commits), settings())
+        self.assertEqual(result["rule"], "K-08")
+        self.assertEqual(result["commit"], "9a")
+
+    def test_08c_github_committer_on_merged_pull_request_commit_is_accepted(self):
+        commits = [{"oid": "9b", "message": "Merge pull request #6 from metafrappe/pc/y", "author_emails": [ME],
+                    "committer_email": "noreply@github.com", "committer_name": "GitHub", "committed_at": "2026-11-28T10:00:00Z"}]
+        self.assertNotEqual(self.rule(pull(commits=commits)), "K-08")
+
+    def test_08d_foreign_committer_is_rejected(self):
+        commits = [{"oid": "9c", "message": "x", "author_emails": [ME], "committer_email": "pane@example.com",
+                    "committer_name": "Pane", "committed_at": "2026-11-28T10:00:00Z"}]
+        self.assertEqual(self.rule(pull(commits=commits)), "K-08")
+
+    def test_08e_own_committer_is_accepted(self):
+        commits = [{"oid": "9d", "message": "x", "author_emails": [ME], "committer_email": ME,
+                    "committer_name": "karacaismail", "committed_at": "2026-11-28T10:00:00Z"}]
+        self.assertNotEqual(self.rule(pull(commits=commits)), "K-08")
+
     def test_09_ci_file_change_needs_security_label(self):
         self.assertEqual(self.rule(pull(paths=[".github/workflows/ci.yml"])), "K-09")
         self.assertNotEqual(self.rule(pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"])), "K-09")

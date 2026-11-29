@@ -25,6 +25,7 @@ PROPR_API = os.environ.get("PROPR_API", "http://localhost:4000/api")
 
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
+MERGED_PULL_REQUEST = re.compile(r"^Merge pull request #\d+")
 BASE_UPDATE = re.compile(r"^(Merge (remote-tracking )?branch '(origin/)?main'|Birleştir: origin/main)")
 
 
@@ -90,6 +91,15 @@ def decide(pr, settings, main_ci_red=False):
         if emails and emails != {settings["allowed_author_email"]}:
             return decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
                             commit=(commit.get("oid") or "")[:8])
+        committer = commit.get("committer_email")
+        if committer and committer != settings["allowed_author_email"]:
+            # GitHub writes itself as committer. That is accepted only on the merge commit of a pull request.
+            if commit.get("committer_name") == "GitHub" and MERGED_PULL_REQUEST.match(commit.get("message") or ""):
+                continue
+            if commit.get("committer_name") == "GitHub":
+                return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
+                                "Geliştirici", commit=(commit.get("oid") or "")[:8])
+            return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
     risky = sorted(p for p in paths if path_matches(p, settings["risky_paths"]))
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
@@ -153,15 +163,18 @@ def main_is_red(repo):
 
 def normalize(repo, raw, settings, token):
     labels = [l["name"] for l in raw["labels"]]
-    commits = gh("pr", "view", str(raw["number"]), "-R", repo, "--json", "commits")["commits"]
+    # The REST list carries the committer. `gh pr view --json commits` does not.
+    commits = gh("api", "repos/%s/pulls/%s/commits" % (repo, raw["number"]), "--paginate")
     pr = {
         "repo": repo, "number": raw["number"], "title": raw["title"], "head": raw["headRefOid"],
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": [f["path"] for f in raw.get("files") or []],
-        "commits": [{"oid": c["oid"], "message": c.get("messageHeadline", "") + "\n" + c.get("messageBody", ""),
-                     "author_emails": [a.get("email") for a in c.get("authors") or []],
-                     "committed_at": c.get("committedDate")} for c in commits],
+        "commits": [{"oid": c["sha"], "message": c["commit"].get("message") or "",
+                     "author_emails": [(c["commit"].get("author") or {}).get("email")],
+                     "committer_email": (c["commit"].get("committer") or {}).get("email"),
+                     "committer_name": (c["commit"].get("committer") or {}).get("name"),
+                     "committed_at": (c["commit"].get("committer") or {}).get("date")} for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
     if settings["approval_label"] in labels:
