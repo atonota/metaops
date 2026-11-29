@@ -15,6 +15,11 @@
 #   PAPERCLIP_WORKDIR       working directory of the server (default $HOME)
 #   PAPERCLIP_WAIT_SECONDS  pause between port checks (default 10)
 #   PAPERCLIP_MAX_FILES     open file limit to request (default 65536)
+#   PAPERCLIP_RECOVER_SCRIPT  script that cancels run records whose process is
+#                           gone (default olu_calisma_kapat.cjs next to this
+#                           script, else ../orkestrator/); empty disables it
+#   PAPERCLIP_RECOVER_TRIES health checks before recovery gives up (default 60)
+#   PAPERCLIP_NODE          node executable (default node)
 set -eu
 
 # The server passes its environment on to every agent it starts. Variables of a
@@ -52,6 +57,41 @@ while port_in_use; do
     sleep "$WAIT"
 done
 set -e
+
+# Rule L-1: once the new server answers, cancel run records that still look
+# "running" although their process is gone, so their work returns to the queue.
+# The decision is only whether the process exists; there is no age limit.
+# Recovery runs in the background and never stops the server from starting.
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${PAPERCLIP_RECOVER_SCRIPT+set}" ]; then
+    PAPERCLIP_RECOVER_SCRIPT="$HERE/olu_calisma_kapat.cjs"
+    [ -f "$PAPERCLIP_RECOVER_SCRIPT" ] || PAPERCLIP_RECOVER_SCRIPT="$HERE/../orkestrator/olu_calisma_kapat.cjs"
+fi
+
+recover_dead_runs() {
+    # Only runs started before this server are candidates. A run the new server
+    # starts can end before its record is updated; it must not be cancelled.
+    boot=$(date +%s)
+    tries=0
+    until curl -sf -o /dev/null --max-time 3 "http://$HOST:$PORT/api/health"; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge "${PAPERCLIP_RECOVER_TRIES:-60}" ]; then
+            echo "run.sh: recovery skipped, the server did not answer" >&2
+            return 0
+        fi
+        sleep "$WAIT"
+    done
+    if PAPERCLIP_API="http://$HOST:$PORT/api" OLU_CALISMA_MIN_SANIYE=0 OLU_CALISMA_ONCESI="$boot" \
+        "${PAPERCLIP_NODE:-node}" "$PAPERCLIP_RECOVER_SCRIPT" --apply >&2; then
+        echo "run.sh: recovery done" >&2
+    else
+        echo "run.sh: recovery failed, the server keeps running" >&2
+    fi
+}
+
+if [ -n "$PAPERCLIP_RECOVER_SCRIPT" ]; then
+    (set +e; recover_dead_runs) </dev/null &
+fi
 
 cd "${PAPERCLIP_WORKDIR:-$HOME}"
 ulimit -n "${PAPERCLIP_MAX_FILES:-65536}" 2>/dev/null || true

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.0.2",
+    "version": "1.0.4",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -24,7 +24,9 @@
     "approved_by_user": "Kullanıcının sözü: \"onaylıyorum\".",
     "changes": [
       "1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.",
-      "1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986)."
+      "1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).",
+      "1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.",
+      "1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi."
     ]
   },
   "root_cause": {
@@ -94,7 +96,7 @@
         "Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.",
         "Kırmızı denetimi aynı dalda düzeltir.",
         "ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.",
-        "ProPR çakışmayı çözemezse çakışmayı çözer.",
+        "PR'da çakışma olursa çakışmayı yerelde çözer.",
         "Yasak satır taşıyan commit mesajını düzeltir."
       ],
       "never": [
@@ -149,12 +151,12 @@
       "name": "ProPR",
       "does": [
         "Her PR'ı kendiliğinden inceler ve bulgularını yazar.",
-        "Çakışmayı kendiliğinden çözmeyi dener.",
-        "Geliştirici isteyince CI hatasını düzeltir.",
         "Committer tetikleyince PR'ı main dalına birleştirir."
       ],
       "never": [
         "Özellik geliştirmez.",
+        "Çakışma çözmez.",
+        "PR yorumuyla istenen kod değişikliğini yapmaz.",
         "`.propr` klasörünü değiştiren PR'ı birleştirmez.",
         "Kabul almamış PR'ı birleştirmez."
       ]
@@ -269,9 +271,9 @@
         "conditions": [
           "PR'da çakışma var."
         ],
-        "action": "ProPR çakışmayı çözer.",
-        "owner": "propr",
-        "next": "ProPR 24 saatte 3 denemede çözemezse yazar çözer."
+        "action": "Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir.",
+        "owner": "developer",
+        "next": "ProPR çakışma çözmez. Çakışan PR'a `/merge` yorumu yazılmaz."
       },
       {
         "id": "K-03",
@@ -419,7 +421,8 @@
         ],
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
-        "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir."
+        "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Betik bu koşulu kendisi denetler."
       },
       {
         "id": "K-17",
@@ -579,6 +582,12 @@
         "rule": "K-07",
         "text": "Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez.",
         "based_on": "Kod değişmediği için QA denemesini yinelemek gerekmez."
+      },
+      {
+        "id": "T-11",
+        "rule": "K-02",
+        "text": "Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR yalnız inceler ve birleştirir.",
+        "based_on": "ProPR kendi attığı commit'e \"Model:\" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144)."
       }
     ]
   },
