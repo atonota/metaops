@@ -43,8 +43,21 @@ class Decide(unittest.TestCase):
     def test_01_draft_waits(self):
         self.assertEqual(self.rule(pull(is_draft=True)), "K-01")
 
-    def test_02_conflict_goes_to_propr(self):
-        self.assertEqual(self.rule(pull(mergeable="CONFLICTING", merge_state="DIRTY")), "K-02")
+    def test_02_conflict_goes_to_the_author_not_to_propr(self):
+        result = pr_karar.decide(pull(mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+        self.assertEqual(result["rule"], "K-02")
+        self.assertEqual(result["owner"], "Geliştirici")
+        self.assertIn("git merge origin/main", result["action"])
+        self.assertIn("ProPR çakışma çözmez", result["action"])
+
+    def test_02b_rule_file_and_script_agree_on_conflict_owner(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
+            rules = json.load(fh)
+        k02 = next(r for r in rules["decision_table"]["rules"] if r["id"] == "K-02")
+        self.assertEqual(k02["owner"], "developer")
+        propr = next(r for r in rules["roles"] if r["id"] == "propr")
+        self.assertFalse(any("çözmeyi dener" in line for line in propr["does"]))
+        self.assertIn("T-11", [r["id"] for r in rules["derived_rules"]["items"]])
 
     def test_03_red_check_goes_to_author_and_names_the_check(self):
         result = pr_karar.decide(pull(checks=[{"name": "naming", "conclusion": "FAILURE", "status": "COMPLETED"}]), settings())
@@ -138,6 +151,35 @@ class Decide(unittest.TestCase):
     def test_16_red_main_stops_every_merge(self):
         self.assertEqual(self.rule(pull(), main_ci_red=True), "K-16")
         self.assertEqual(self.rule(pull(repo="metafrappe/safeboard", propr_verdict=None), main_ci_red=True), "K-16")
+
+    def test_16b_revert_that_restores_last_green_main_is_not_stopped(self):
+        restoring = pull(restores_green_main=True)
+        result = pr_karar.decide(restoring, settings(), main_ci_red=True)
+        self.assertEqual(result["rule"], "K-15")
+        self.assertIn("--match-head-commit abc123", result["command"])
+        self.assertIn("son yeşil", result["action"])
+        outside = pr_karar.decide(pull(repo="metafrappe/safeboard", propr_verdict=None, restores_green_main=True),
+                                  settings(), main_ci_red=True)
+        self.assertEqual(outside["rule"], "K-14")
+
+    def test_16c_restoring_pull_request_still_needs_every_earlier_gate(self):
+        unlabelled = pull(labels=[], approval_labelled_at=None, propr_verdict=None, restores_green_main=True)
+        self.assertEqual(self.rule(unlabelled, main_ci_red=True), "K-10")
+        red_check = pull(checks=[{"name": "ci", "conclusion": "FAILURE", "status": "COMPLETED"}], restores_green_main=True)
+        self.assertEqual(self.rule(red_check, main_ci_red=True), "K-03")
+
+    def test_16d_last_green_main_commit_ignores_commits_with_any_failed_run(self):
+        runs = [
+            {"head_sha": "red1", "conclusion": "failure"},
+            {"head_sha": "red1", "conclusion": "success"},
+            {"head_sha": "mix2", "conclusion": "success"},
+            {"head_sha": "mix2", "conclusion": "cancelled"},
+            {"head_sha": "good3", "conclusion": "success"},
+            {"head_sha": "old4", "conclusion": "success"},
+        ]
+        self.assertEqual(pr_karar.last_green_main_sha(runs), "good3")
+        self.assertIsNone(pr_karar.last_green_main_sha([{"head_sha": "x", "conclusion": "failure"}]))
+        self.assertIsNone(pr_karar.last_green_main_sha([]))
 
     def test_17_no_decision_ever_asks_the_user(self):
         samples = [pull(), pull(is_draft=True), pull(merge_state="UNKNOWN"), pull(labels=[], approval_labelled_at=None),

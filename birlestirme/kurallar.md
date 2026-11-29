@@ -49,7 +49,7 @@ Bu ilkeleri yalnız kullanıcı değiştirir.
 - Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.
 - Kırmızı denetimi aynı dalda düzeltir.
 - ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.
-- ProPR çakışmayı çözemezse çakışmayı çözer.
+- PR'da çakışma olursa çakışmayı yerelde çözer.
 - Yasak satır taşıyan commit mesajını düzeltir.
 
 Bu rol şunları yapmaz:
@@ -96,13 +96,13 @@ Bu rol şunları yapmaz:
 ### ProPR
 
 - Her PR'ı kendiliğinden inceler ve bulgularını yazar.
-- Çakışmayı kendiliğinden çözmeyi dener.
-- Geliştirici isteyince CI hatasını düzeltir.
 - Committer tetikleyince PR'ı main dalına birleştirir.
 
 Bu rol şunları yapmaz:
 
 - Özellik geliştirmez.
+- Çakışma çözmez.
+- PR yorumuyla istenen kod değişikliğini yapmaz.
 - `.propr` klasörünü değiştiren PR'ı birleştirmez.
 - Kabul almamış PR'ı birleştirmez.
 
@@ -200,9 +200,9 @@ Bu kural şu koşulda çalışır:
 
 - PR'da çakışma var.
 
-ProPR çakışmayı çözer.
+Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir.
 
-ProPR 24 saatte 3 denemede çözemezse yazar çözer.
+ProPR çakışma çözmez. Çakışan PR'a `/merge` yorumu yazılmaz.
 
 ### K-03
 
@@ -360,6 +360,13 @@ Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.
 
 main yeşil olunca birleştirme sürer. RTE bilgilendirilir.
 
+Bu duruş geri alma PR'ını kapsamaz. Koşul şudur:
+
+- PR'ın ucu main dalını içerir.
+- PR'ın ucu son yeşil commit ile aynı içeriği taşır.
+
+Betik bu koşulu kendisi denetler.
+
 ### K-17
 
 Bu kural şu koşulda çalışır:
@@ -433,8 +440,12 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
   Bu araçlar commit'in committer alanına GitHub yazar. Kullanıcının kimlik kuralı yalnız son birleşme commit'i için bu istisnayı kabul eder.
 - **T-10.** Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez. Bu kural K-07 kuralına bağlıdır.
   Kod değişmediği için QA denemesini yinelemek gerekmez.
+- **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR yalnız inceler ve birleştirir. Bu kural K-02 kuralına bağlıdır.
+  ProPR kendi attığı commit'e "Model:" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144).
 
 ## Sürüm geçmişi
 
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
+- 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+- 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
