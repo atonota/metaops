@@ -23,6 +23,8 @@ jobs:
         run: python3 -I -c "import json; json.load(open('birlestirme/kurallar.json', encoding='utf-8'))"
       - name: Decision script tests
         run: python3 -I -m unittest discover -s birlestirme/tests
+      - name: Blocker graph tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
 
   kimlik-denetimi:
     name: kimlik-denetimi
