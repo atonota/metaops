@@ -356,6 +356,7 @@ def main():
 
     cocuk = None
     son_sonuc = None
+    basarili_sonuc_yazildi = False
     son_satir = ""
     json_cikti = False
 
@@ -365,6 +366,8 @@ def main():
                 cocuk.send_signal(signum)
             except OSError:
                 pass
+        if signum == signal.SIGTERM and basarili_sonuc_yazildi:
+            raise SystemExit(0)
         raise SystemExit(128 + signum)
 
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -374,20 +377,29 @@ def main():
         cocuk = subprocess.Popen([GERCEK] + args, env=env, stdout=subprocess.PIPE, bufsize=1,
                                  universal_newlines=True, errors="replace")
         for satir in cocuk.stdout:
-            sys.stdout.write(satir)
-            sys.stdout.flush()
             s = satir.strip()
-            if not s:
-                continue
-            son_satir = s
+            if s:
+                son_satir = s
+            olay = None
             if s.startswith("{"):
                 try:
-                    o = json.loads(s)
+                    olay = json.loads(s)
                 except ValueError:
-                    continue
-                json_cikti = True
-                if o.get("type") == "result":
-                    son_sonuc = o
+                    pass
+                else:
+                    json_cikti = True
+            basarili_sonuc = False
+            if isinstance(olay, dict):
+                if olay.get("type") == "result":
+                    son_sonuc = olay
+                    basarili_sonuc_yazildi = False
+                    basarili_sonuc = olay.get("subtype") == "success" and olay.get("is_error") is False
+                elif olay.get("type") == "system" and olay.get("subtype") == "init":
+                    basarili_sonuc_yazildi = False
+            sys.stdout.write(satir)
+            sys.stdout.flush()
+            if basarili_sonuc:
+                basarili_sonuc_yazildi = True
         kod = cocuk.wait()
     finally:
         if bellek:

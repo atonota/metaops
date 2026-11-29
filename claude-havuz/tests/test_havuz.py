@@ -5,6 +5,7 @@ HAVUZ_BIN selects the implementation under test (default: ../claude).
 """
 import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -201,6 +202,55 @@ class Pool(unittest.TestCase):
         os.killpg(p.pid, signal.SIGTERM)
         p.wait(timeout=10)
         self.assertEqual(os.listdir(self.tmp), [])
+
+    def terminate_after_output(self, scenario, event_count=1):
+        env = dict(self.env, FAKE_SCENARIO=scenario)
+        with subprocess.Popen([HAVUZ, "--print"], env=env, stdout=subprocess.PIPE,
+                              bufsize=0, start_new_session=True) as pool:
+            try:
+                events = []
+                for _ in range(event_count):
+                    ready, _, _ = select.select([pool.stdout], [], [], 10)
+                    self.assertTrue(ready, "Fake CLI did not emit the expected event")
+                    events.append(json.loads(pool.stdout.readline()))
+                pool.terminate()
+                return events[-1], pool.wait(timeout=10)
+            finally:
+                if pool.poll() is None:
+                    os.killpg(pool.pid, signal.SIGKILL)
+
+    def test_sigterm_after_successful_result_exits_zero(self):
+        event, code = self.terminate_after_output("result_then_hang")
+        self.assertEqual(event["type"], "result")
+        self.assertEqual(code, 0)
+
+    def test_sigterm_before_result_preserves_failure(self):
+        event, code = self.terminate_after_output("hang")
+        self.assertEqual(event["type"], "system")
+        self.assertEqual(code, 143)
+
+    def test_sigterm_after_error_result_preserves_failure(self):
+        event, code = self.terminate_after_output("error_then_hang")
+        self.assertTrue(event["is_error"])
+        self.assertEqual(code, 143)
+
+    def test_sigterm_after_next_turn_starts_preserves_failure(self):
+        event, code = self.terminate_after_output("result_then_init", event_count=2)
+        self.assertEqual(event["subtype"], "init")
+        self.assertEqual(code, 143)
+
+    def test_sigterm_interrupts_blocked_result_output(self):
+        env = dict(self.env, FAKE_SCENARIO="large_result_then_hang")
+        with subprocess.Popen([HAVUZ, "--print"], env=env, stdout=subprocess.PIPE,
+                              start_new_session=True) as pool:
+            try:
+                ready, _, _ = select.select([pool.stdout], [], [], 10)
+                self.assertTrue(ready, "Pool did not start writing the large result")
+                pool.terminate()
+                self.assertEqual(pool.wait(timeout=10), 143)
+            finally:
+                if pool.poll() is None:
+                    os.killpg(pool.pid, signal.SIGKILL)
 
     def test_14_version_passthrough_when_all_blocked(self):
         for n in ("02", "03", "04"):
