@@ -4,11 +4,13 @@ import argparse
 from fnmatch import fnmatchcase
 import json
 from pathlib import Path
+from posixpath import normpath
 import re
 
 
 RULES_FILE = Path(__file__).resolve().parents[1] / "birlestirme" / "kurallar.json"
-VAGUE_WORDS = re.compile(r"\b(hızlı|kolay|gerekirse)\b")
+VAGUE_WORDS = re.compile(r"\b(hızlı|kolay|gerekirse)\w*")
+TURKISH_CASE = str.maketrans("Iİ", "ıi")
 
 
 def load_risky_paths(path=RULES_FILE):
@@ -44,7 +46,7 @@ def has_record(value, *fields):
 
 
 def is_risky(path, patterns):
-    path = path.strip().removeprefix("./")
+    path = normpath("/" + path.strip().lstrip("/")).lstrip("/")
     for pattern in patterns:
         root = pattern.removesuffix("/**")
         if path == root or path.startswith(root + "/") or fnmatchcase(path, pattern):
@@ -69,7 +71,6 @@ def required_fields(data):
             ("severity", has_text(data.get("severity"))),
         ),
         "infrastructure": (
-            ("touched_paths", any(map(has_text, items(data.get("touched_paths"))))),
             ("rollback", has_text(data.get("rollback"))),
         ),
         "research": (
@@ -127,8 +128,17 @@ def audit(data, risky_paths):
     moves_data = data.get("moves_data")
     if not isinstance(moves_data, bool):
         missing.append("moves_data alanında veri taşıma kararını yazın.")
-    risky_path = any(is_risky(path, risky_paths)
-                     for path in items(data.get("touched_paths")) if has_text(path))
+    touched_paths = data.get("touched_paths", [])
+    if isinstance(touched_paths, str):
+        touched_paths = [touched_paths]
+    if not isinstance(touched_paths, list):
+        missing.append("touched_paths alanına bir yol veya yol listesi yazın.")
+        touched_paths = []
+    elif data.get("task_type") in ("infrastructure", "maintenance") and not any(
+        map(has_text, touched_paths)
+    ):
+        missing.append("touched_paths alanını doldurun.")
+    risky_path = any(is_risky(path, risky_paths) for path in touched_paths if has_text(path))
     if moves_data is True or risky_path:
         if not has_record(data.get("risks"), "risk", "mitigation"):
             missing.append("risks alanına en az bir risk ve önlem yazın.")
@@ -144,7 +154,7 @@ def audit(data, risky_paths):
     if has_text(result) and not re.search(r"\d", result):
         warnings.append("expected_result alanında sayıyla yazılmış bir ölçü yok.")
     vague_words = sorted({word for value in strings(data)
-                          for word in VAGUE_WORDS.findall(value.lower().replace("i\u0307", "i"))})
+                          for word in VAGUE_WORDS.findall(value.translate(TURKISH_CASE).lower())})
     for word in vague_words:
         warnings.append(f"“{word}” kelimesini daha açık anlatın.")
     for index, item in enumerate(items(data.get("examples")), 1):
