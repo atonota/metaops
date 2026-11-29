@@ -130,6 +130,13 @@ class Decide(unittest.TestCase):
         pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"])
         self.assertEqual(self.rule(pr, settings=settings(propr_merge_access="ready")), "K-14")
 
+    def test_14_github_folder_is_protected_like_propr_config(self):
+        # ProPR's workflow.yml in metafrappe repos protects .github/** too (AJA-3129).
+        pr = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], propr_verdict="blocked")
+        result = pr_karar.decide(pr, settings(propr_merge_access="ready"))
+        self.assertEqual(result["rule"], "K-14")
+        self.assertIn("--match-head-commit abc123", result["command"])
+
     def test_15_gh_is_used_while_propr_access_is_pending(self):
         result = pr_karar.decide(pull(), settings(propr_merge_access="pending"))
         self.assertEqual(result["rule"], "K-15")

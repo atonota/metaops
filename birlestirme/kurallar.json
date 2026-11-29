@@ -671,8 +671,10 @@
       ".propr/**"
     ],
     "propr_protected_paths": [
+      ".github/**",
       ".propr/**"
     ],
+    "propr_protected_paths_note": "Bu liste metafrappe depolarındaki .propr/workflow.yml dosyasının auto_merge.protected_paths listesiyle aynı kalır.",
     "propr_repositories": [
       "metafrappe/backend",
       "metafrappe/frontend"

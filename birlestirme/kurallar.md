@@ -339,7 +339,9 @@ Committer PR'ı `gh pr merge --merge` komutuyla birleştirir.
 ProPR şu durumlarda birleştiremez:
 
 - Depo ProPR'a bağlı değil.
-- PR `.propr` klasörünü değiştiriyor.
+- PR `.github` ya da `.propr` klasörünü değiştiriyor.
+
+Bu iki klasör deponun `.propr/workflow.yml` dosyasında korumalıdır. Betiğin listesi bu dosyayla aynı kalır.
 
 ### K-15
 
