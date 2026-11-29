@@ -1,0 +1,18 @@
+{
+  "ad": "Claude 04",
+  "anahtar": "claude-04",
+  "giris": {
+    "dosya": "giris.md"
+  },
+  "bolumler": [
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}
