@@ -266,6 +266,9 @@ Yasak satır örneği: "Model: Claude Opus 5.5".
 Bu kural şu koşulda çalışır:
 
 - Bir commit'in yazarı karacaismail değil.
+- Bir commit'in committer'ı karacaismail değil.
+
+PR dalındaki GitHub birleşme commit'i istisna değildir.
 
 Yazar commit kimliğini düzeltir.
 

@@ -25,6 +25,8 @@ PROPR_API = os.environ.get("PROPR_API", "http://localhost:4000/api")
 
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
+GITHUB_COMMITTER = "noreply@github.com"
+MAX_PR_COMMITS = 250  # GitHub returns at most 250 commits for one pull request.
 BASE_UPDATE = re.compile(r"^(Merge (remote-tracking )?branch '(origin/)?main'|Birleştir: origin/main)")
 
 
@@ -85,11 +87,20 @@ def decide(pr, settings, main_ci_red=False):
         if line:
             return decision("K-07", "Yazar commit mesajındaki yasak satırı siler ve dalı --force-with-lease ile gönderir.", "Geliştirici",
                             commit=(commit.get("oid") or "")[:8], line=line)
+    allowed = settings["allowed_author_email"]
     for commit in commits:
-        emails = set(commit.get("author_emails") or [])
-        if emails and emails != {settings["allowed_author_email"]}:
-            return decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
-                            commit=(commit.get("oid") or "")[:8])
+        foreign = sorted(set(commit.get("author_emails") or []) - {allowed})
+        committer = commit.get("committer_email")
+        if foreign:
+            field = "yazar: " + foreign[0]
+        elif committer and committer != allowed:
+            field = "committer: " + committer
+        else:
+            continue
+        action = "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider."
+        if field == "committer: " + GITHUB_COMMITTER:
+            action += " GitHub birleşme commit'i yerelde git merge ile yeniden kurulur."
+        return decision("K-08", action, "Geliştirici", commit=(commit.get("oid") or "")[:8], field=field)
     risky = sorted(p for p in paths if path_matches(p, settings["risky_paths"]))
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
@@ -153,15 +164,18 @@ def main_is_red(repo):
 
 def normalize(repo, raw, settings, token):
     labels = [l["name"] for l in raw["labels"]]
-    commits = gh("pr", "view", str(raw["number"]), "-R", repo, "--json", "commits")["commits"]
+    commits = gh("api", "repos/%s/pulls/%s/commits" % (repo, raw["number"]), "--paginate") or []
+    if len(commits) >= MAX_PR_COMMITS:
+        raise SystemExit("PR'da 250 ya da daha çok commit var. PR RTE'ye gider.")
     pr = {
         "repo": repo, "number": raw["number"], "title": raw["title"], "head": raw["headRefOid"],
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": [f["path"] for f in raw.get("files") or []],
-        "commits": [{"oid": c["oid"], "message": c.get("messageHeadline", "") + "\n" + c.get("messageBody", ""),
-                     "author_emails": [a.get("email") for a in c.get("authors") or []],
-                     "committed_at": c.get("committedDate")} for c in commits],
+        "commits": [{"oid": c["sha"], "message": c["commit"].get("message") or "",
+                     "author_emails": [(c["commit"].get("author") or {}).get("email")],
+                     "committer_email": (c["commit"].get("committer") or {}).get("email"),
+                     "committed_at": (c["commit"].get("committer") or {}).get("date")} for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
     if settings["approval_label"] in labels:
@@ -198,7 +212,7 @@ def main():
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
         print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
-        for key in ("command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
+        for key in ("command", "checks", "paths", "commit", "field", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
