@@ -116,7 +116,7 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
     acceptance = pr.get("committer_acceptance")
     if acceptance == "unknown":
-        return decision("K-17", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
+        return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
     if acceptance == "stale":
         return decision("K-11", "QA ve diğer takımın Committer'ı güncel commit'i yeniden inceler.", "QA, sonra diğer takımın Committer'ı")
     if acceptance == "accepted" and pr.get("qa_at_head") is False:
@@ -457,7 +457,7 @@ def main():
             pr["qa_at_head"] = qa_at_head(pr)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
-            result = decision("K-17", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
+            result = decision("K-18", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
         if result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)

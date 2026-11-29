@@ -351,9 +351,10 @@
         "note": "Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
-        "id": "K-17",
+        "id": "K-18",
         "conditions": [
-          "Paperclip yazar ya da kabul kaydını doğrulayamadı."
+          "Paperclip yazar ya da kabul kaydını doğrulayamadı.",
+          "Betik main dalının denetimlerini doğrulayamadı."
         ],
         "action": "Team SAFe RTE kaydı inceler.",
         "owner": "rte"

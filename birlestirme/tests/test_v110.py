@@ -1,5 +1,6 @@
 """Acceptance checks for the decision rules introduced in 1.1.0."""
 import json
+from pathlib import Path
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -52,6 +53,10 @@ class CommitterAcceptance(unittest.TestCase):
     def test_ac01_other_team_approves_current_head(self):
         result = self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")])
         self.assertEqual(result["rule"], "K-15")
+        self.assertEqual(
+            self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")],
+                        qa_at_head=False)["owner"], "QA",
+        )
 
     def test_ac02_stale_acceptance(self):
         result = self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL", MAIN)])
@@ -64,9 +69,9 @@ class CommitterAcceptance(unittest.TestCase):
                 self.assertEqual(result["rule"], "K-10")
 
     def test_ac04_paperclip_unavailable_or_missing_record(self):
-        for status in (200, 503):
-            with self.subTest(status=status):
-                result = self.decide([], status)
+        for status, votes in ((200, []), (200, [comment("a1", "PR-YAZAR")]), (503, [])):
+            with self.subTest(status=status, votes=votes):
+                result = self.decide(votes, status)
                 self.assertEqual(result["owner"], "Team SAFe RTE")
 
     def test_ac05_security_label_still_required(self):
@@ -171,3 +176,9 @@ class ForwardFix(unittest.TestCase):
     def test_ac14_rule_change_requires_secops(self):
         pr = pull(repo="karacaismail/metaops", paths=["birlestirme/pr_karar.py"])
         self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-09")
+
+    def test_rule_ids_are_unique(self):
+        rule_file = Path(pr_karar.HERE) / "kurallar.json"
+        rules = json.loads(rule_file.read_text())["decision_table"]["rules"]
+        identifiers = [rule["id"] for rule in rules]
+        self.assertEqual(len(identifiers), len(set(identifiers)))

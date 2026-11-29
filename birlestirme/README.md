@@ -126,7 +126,7 @@ Kayıt dosyası şu biçimi kullanır:
 
 Betik Paperclip bağlantısını çalışma ortamından alır.
 Gerekli değişkenler `PAPERCLIP_API_URL`, `PAPERCLIP_API_KEY` ve `PAPERCLIP_COMPANY_ID` olur.
-Betik yazar kaydı eksikse K-17 kararı verir.
+Betik yazar kaydı eksikse K-18 kararı verir.
 Team SAFe RTE kaydı inceler.
 Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
 
