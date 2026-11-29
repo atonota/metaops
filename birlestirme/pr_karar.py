@@ -89,10 +89,10 @@ def decide(pr, settings, main_ci_red=False):
                             commit=(commit.get("oid") or "")[:8], line=line)
     allowed = settings["allowed_author_email"]
     for commit in commits:
-        foreign = sorted(set(commit.get("author_emails") or []) - {allowed})
+        foreign = sorted((set(commit.get("author_emails") or []) - {allowed}), key=str)
         committer = commit.get("committer_email")
         if foreign:
-            field = "yazar: " + foreign[0]
+            field = "yazar: %s" % (foreign[0] or "e-posta yok")
         elif committer and committer != allowed:
             field = "committer: " + committer
         else:

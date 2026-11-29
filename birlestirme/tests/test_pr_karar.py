@@ -94,6 +94,11 @@ class Decide(unittest.TestCase):
         self.assertEqual(result["field"], "yazar: bot@example.com")
         self.assertNotIn("GitHub birleşme", result["action"])
 
+    def test_08f_missing_author_email_is_rejected(self):
+        commits = [{"oid": "9", "message": "x", "author_emails": [None], "committer_email": ME, "committed_at": "2026-11-28T10:00:00Z"}]
+        result = pr_karar.decide(pull(commits=commits), settings())
+        self.assertEqual((result["rule"], result["field"]), ("K-08", "yazar: e-posta yok"))
+
     def test_08d_own_author_and_committer_pass(self):
         commits = [{"oid": "6", "message": "x", "author_emails": [ME], "committer_email": ME, "committed_at": "2026-11-28T10:00:00Z"}]
         self.assertNotEqual(self.rule(pull(commits=commits)), "K-08")
