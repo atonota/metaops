@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,17 @@ import unittest
 
 FOLDER = Path(__file__).resolve().parents[1]
 SCRIPT = FOLDER / "denetle.py"
+
+
+def paths_with_private_name(root):
+    private_name = b"MO" + b"GEM"
+    for directory, subdirectories, filenames in os.walk(root):
+        if "__pycache__" in subdirectories:
+            subdirectories.remove("__pycache__")
+        for filename in filenames:
+            path = Path(directory) / filename
+            if path.suffix != ".pyc" and path.is_file() and private_name in path.read_bytes():
+                yield path
 
 
 class AuditTest(unittest.TestCase):
@@ -221,8 +233,23 @@ class AuditTest(unittest.TestCase):
         self.assertIn("Görev hazır değil.", self.cli(FOLDER / "ornek.json"))
 
     def test_example_project_is_anonymous(self):
-        private_name = "MO" + "GEM"
-        for path in FOLDER.rglob("*"):
-            if path.is_file():
-                with self.subTest(path=path):
-                    self.assertNotIn(private_name.encode(), path.read_bytes())
+        self.assertEqual(list(paths_with_private_name(FOLDER)), [])
+
+    def test_anonymity_scan_ignores_python_cache(self):
+        private_name = b"MO" + b"GEM"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cache = root / "nested" / "__pycache__"
+            cache.mkdir(parents=True)
+            (cache / "cached.txt").write_bytes(private_name)
+            (root / "compiled.pyc").write_bytes(private_name)
+
+            self.assertEqual(list(paths_with_private_name(root)), [])
+
+    def test_anonymity_scan_reports_private_name_in_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "source.py"
+            source.write_bytes(b"MO" + b"GEM")
+
+            self.assertEqual(list(paths_with_private_name(root)), [source])
