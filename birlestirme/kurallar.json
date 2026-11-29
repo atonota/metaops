@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.0.5",
+    "version": "1.1.1",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -27,7 +27,8 @@
       "1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).",
       "1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.",
       "1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.",
-      "1.0.5: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri \"rapor\" olur (AJA-3259)."
+      "1.1.0: Diğer takımın Committer onayı ve ileri düzeltme kuralları eklendi (AJA-3391, AJA-3466).",
+      "1.1.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri \"rapor\" olur (AJA-3259)."
     ]
   },
   "root_cause": {
@@ -351,9 +352,18 @@
         "note": "Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
+        "id": "K-18",
+        "conditions": [
+          "Paperclip yazar ya da kabul kaydını doğrulayamadı."
+        ],
+        "action": "Team SAFe RTE kaydı inceler.",
+        "owner": "rte"
+      },
+      {
         "id": "K-10",
         "conditions": [
-          "PR'da `auto-merge` etiketi yok."
+          "PR'da `auto-merge` etiketi yok.",
+          "Yazar Committer ise diğer takımın Paperclip kabulü eksik."
         ],
         "action": "QA PR'ı dener. QA geçerse Committer inceler ve etiketi koyar.",
         "owner": "qa, sonra committer"
@@ -418,12 +428,13 @@
       {
         "id": "K-16",
         "conditions": [
-          "Birleşmeden sonra main dalının CI'ı kırmızı oldu."
+          "Birleşmeden sonra main dalının CI'ı kırmızı oldu.",
+          "Betik main dalının denetimlerini doğrulayamadı."
         ],
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Betik bu koşulu kendisi denetler."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Betik bu koşulu kendisi denetler. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
@@ -678,7 +689,9 @@
     "security_label": "secops-onay",
     "risky_paths": [
       ".github/**",
-      ".propr/**"
+      ".propr/**",
+      "birlestirme/pr_karar.py",
+      "birlestirme/kurallar.json"
     ],
     "propr_protected_paths": [
       ".github/**",
@@ -701,6 +714,14 @@
       "🤖"
     ],
     "commit_audit_mode": "rapor",
-    "commit_audit_mode_note": "Kip \"rapor\" iken denetim ihlali yazar ama PR'ı durdurmaz. Kip \"durdur\" iken denetim ihlalde kırmızı olur. Açık PR'lardaki ihlal sıfır olunca kip \"durdur\" olur. Denetim bozulursa System Architect ve SecOps kipi \"rapor\" yapar."
+    "commit_audit_mode_note": "Kip \"rapor\" iken denetim ihlali yazar ama PR'ı durdurmaz. Kip \"durdur\" iken denetim ihlalde kırmızı olur. Açık PR'lardaki ihlal sıfır olunca kip \"durdur\" olur. Denetim bozulursa System Architect ve SecOps kipi \"rapor\" yapar.",
+    "committer_teams": {
+      "team-a": [
+        "da9fed0d-e65f-48fe-a967-6dec8b551ad0"
+      ],
+      "team-b": [
+        "ccdf5fcc-a737-491b-b881-46c78b4af8fc"
+      ]
+    }
   }
 }
