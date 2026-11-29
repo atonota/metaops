@@ -25,3 +25,5 @@ jobs:
         run: python3 -I -m unittest discover -s birlestirme/tests
       - name: Blocker graph tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
+      - name: Task template tests
+        run: python3 -I -m unittest discover -s gorev-sablonu/tests
