@@ -1,0 +1,54 @@
+{
+  "form_id": "task_brief",
+  "form_version": "0.2.0",
+  "meta": {
+    "brief_id": "",
+    "created_at": "",
+    "created_by": "",
+    "language": "tr"
+  },
+  "target": {
+    "system": "",
+    "state": ""
+  },
+  "data": {
+    "project": null,
+    "repository": null,
+    "task_title": null,
+    "task_type": null,
+    "priority": null,
+    "severity": null,
+    "basis": [],
+    "related_modules": [],
+    "planned_modules": [],
+    "related_doctypes": [],
+    "tags": [],
+    "personas": [],
+    "problem_statement": [],
+    "user_stories": [],
+    "current_state": null,
+    "expected_result": null,
+    "success_metric": null,
+    "in_scope": [],
+    "out_of_scope": [],
+    "touched_paths": [],
+    "acceptance_criteria": [],
+    "dod_criteria": [],
+    "risks": [],
+    "rollback": null,
+    "related_files": [],
+    "screenshots": [],
+    "dependencies": [],
+    "open_questions": [],
+    "examples": [],
+    "sub_items": [],
+    "delivery": {
+      "rules_path": "",
+      "rules_version": ""
+    },
+    "reproduction_steps": [],
+    "research_question": null,
+    "output_format": null,
+    "moves_data": null
+  }
+}
