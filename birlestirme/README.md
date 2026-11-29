@@ -120,6 +120,9 @@ Kayıt dosyası şu biçimi kullanır:
   "sahip/depo#123": {
     "issue_id": "Paperclip iş kimliği",
     "author_agent_id": "Yazar ajanın kimliği"
+  },
+  "ci_inputs": {
+    "sahip/depo": ["scripts/ci/**", "checks/runner.py"]
   }
 }
 ```
@@ -144,7 +147,13 @@ Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
 
 İleri düzeltme, kırık denetimin nedenini yeni bir değişiklikle giderir.
 Betik, GitHub'dan zorunlu denetimleri okur.
+RTE, depo için CI dosyalarını `ci_inputs` listesine yazar.
+Liste, denetimleri başlatan dosyaları ve kullandıkları ayarları kapsar.
+Liste yoksa betik ileri düzeltmeye izin vermez.
+Ana dalın denetimleri başlamadıysa veya sürüyorsa betik birleştirmeyi bekletir.
 Depo, birleştirme sırasında dalın güncel olmasını zorunlu tutmalıdır.
+RTE, birleştirme hesabının bu kuralı atlayamadığını doğrular.
+Betik kırık denetimi çalıştıran uygulamayı doğrulayamazsa K-16 sürer.
 Betik, zorunlu ve kırık denetimleri PR'ın tam commit kodunda arar.
 Bir denetim eksikse, atlandıysa ya da eski commit'e aitse K-16 sürer.
 Diğer kabul kapıları da uygulanır.

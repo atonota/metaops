@@ -84,7 +84,7 @@ class CommitterAcceptance(unittest.TestCase):
 
 class ForwardFix(unittest.TestCase):
     def decide(self, *, distance=0, required=("ci",), observed="success",
-               observed_sha=HEAD, deleted=None, changed=None, incomplete=False, **overrides):
+               observed_sha=HEAD, deleted=None, changed=None, incomplete=False, ci_inputs=("scripts/ci/**",), **overrides):
         pr = pull(head=HEAD, **overrides)
         endpoints = {
             f"repos/{REPO}/branches/main": {"commit": {"sha": MAIN}, "protection": {
@@ -121,7 +121,7 @@ class ForwardFix(unittest.TestCase):
         if incomplete:
             del endpoints[f"repos/{REPO}/compare/{MAIN}...{HEAD}"]["behind_by"]
         with patch.object(pr_karar, "gh", side_effect=lambda _, path, *args: endpoints[path]):
-            pr["forward_fix"] = pr_karar.forward_fix_evidence(pr)
+            pr["forward_fix"] = pr_karar.forward_fix_evidence(pr, ci_inputs)
         return pr_karar.decide(pr, settings(), main_ci_red=True)
 
     @staticmethod
@@ -159,6 +159,8 @@ class ForwardFix(unittest.TestCase):
             ("tests/test_app.py", "-test_enabled()\n+test_skip()"),
             ("tests/test_app.py", "+@pytest.mark.skip"),
             (".github/workflows/ci.yml", "-run: pytest\n+run: true"),
+            ("package.json", '-"test": "pytest"\n+"test": "true"'),
+            ("scripts/ci/check", "-pytest\n+true"),
         ):
             with self.subTest(path=path, lines=lines):
                 file = {"filename": path, "status": "modified",
@@ -168,6 +170,7 @@ class ForwardFix(unittest.TestCase):
 
     def test_ac12_incomplete_response(self):
         self.assertEqual(self.decide(incomplete=True)["rule"], "K-16")
+        self.assertEqual(self.decide(ci_inputs=())["rule"], "K-16")
 
     def test_ac13_restore_remains_allowed(self):
         result = self.decide(distance=1, restores_green_main=True)
@@ -182,3 +185,15 @@ class ForwardFix(unittest.TestCase):
         rules = json.loads(rule_file.read_text())["decision_table"]["rules"]
         identifiers = [rule["id"] for rule in rules]
         self.assertEqual(len(identifiers), len(set(identifiers)))
+
+    def test_main_with_pending_or_absent_checks_remains_unverified(self):
+        success = self.check(MAIN, "success")
+        pending = {**self.check(MAIN, None), "status": "in_progress"}
+        failure = self.check(MAIN, "failure")
+        for checks, expected in (([], None), ([pending], None),
+                                 ([success, pending], None), ([success, failure], True),
+                                 ([success], False)):
+            with self.subTest(checks=checks):
+                with patch.object(pr_karar, "gh", return_value={"commit": {"sha": MAIN}}), \
+                     patch.object(pr_karar, "commit_checks", return_value=checks):
+                    self.assertIs(pr_karar.main_is_red(REPO), expected)

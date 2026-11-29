@@ -183,8 +183,15 @@ def main_is_red(repo):
     head = branch["commit"]["sha"]
     if not SHA.fullmatch(head):
         raise ValueError("main commit kodu geçersiz.")
-    return any(run["conclusion"].upper() in FAILED for run in commit_checks(repo, head)
-               if run["conclusion"])
+    checks = commit_checks(repo, head)
+    outcomes = {(run["conclusion"] or "").upper() for run in checks}
+    if outcomes & FAILED:
+        return True
+    if not outcomes or any(run["status"] != "completed" for run in checks) or "SUCCESS" not in outcomes:
+        return None
+    if not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
+        return None
+    return False
 
 
 BAD_RUN = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
@@ -222,7 +229,11 @@ def restores_green_main(repo, head, green_tree):
 
 
 SHA = re.compile(r"[0-9a-f]{40}")
-CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile")
+CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
+            "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
+            "**/pyproject.toml", "pytest.ini", "**/pytest.ini", "tox.ini", "**/tox.ini",
+            "setup.cfg", "**/setup.cfg", "conftest.py", "**/conftest.py",
+            "playwright.config.*", "**/playwright.config.*", "vitest.config.*", "**/vitest.config.*")
 TEST_BYPASS = re.compile(
     r"\b(?:skip\w*|xfail|todo|only|noqa|nosec)\b|pytestmark|continue-on-error",
     re.IGNORECASE,
@@ -274,11 +285,26 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
 
 
+def trusted_registry():
+    with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+        return json.load(source)
+
+
+def protected_ci_inputs(repo):
+    try:
+        paths = trusted_registry()["ci_inputs"][repo]
+        if isinstance(paths, list) and paths and all(
+                isinstance(path, str) and path.strip() for path in paths):
+            return tuple(paths)
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return ()
+
+
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
-        with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
-            record = json.load(source)[f"{pr['repo']}#{pr['number']}"]
+        record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
         if not isinstance(author, str) or not author:
             return "unknown"
@@ -291,9 +317,9 @@ def paperclip_evidence(pr, settings):
         return "unknown"
 
 
-def weakens_checks(files):
+def weakens_checks(files, ci_inputs):
     """Reject CI edits and test changes that remove lines or add skip markers."""
-    if any(path_matches(path, CI_PATHS) for file in files
+    if any(path_matches(path, CI_PATHS + ci_inputs) for file in files
            for path in (file["filename"], file.get("previous_filename", file["filename"]))):
         return True
     for file in files:
@@ -330,11 +356,11 @@ def commit_checks(repo, sha):
     ]
 
 
-def forward_fix_evidence(pr):
+def forward_fix_evidence(pr, ci_inputs=()):
     """Read GitHub evidence for a forward fix. Unknown evidence keeps K-16."""
     repo, head, number = pr["repo"], pr["head"], pr["number"]
     try:
-        if not SHA.fullmatch(head):
+        if not ci_inputs or not SHA.fullmatch(head):
             return {}
         root = f"repos/{repo}"
         branch = gh("api", f"{root}/branches/main")
@@ -357,7 +383,7 @@ def forward_fix_evidence(pr):
             return {}
         failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
                   if run["conclusion"] and run["conclusion"].upper() in FAILED]
-        if not required or not failed:
+        if not required or not failed or any(app is None for _, app in failed):
             return {}
         actual = commit_checks(repo, head)
         for name, app in required + failed:
@@ -374,10 +400,10 @@ def forward_fix_evidence(pr):
             return {}
         deleted = [file.get("previous_filename", file["filename"]) for file in files
                    if file["status"] in {"removed", "renamed"}
-                   and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + TEST_PATHS)]
+                   and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + ci_inputs + TEST_PATHS)]
         if deleted and "secops-onay" not in pr["labels"]:
             return {"deleted_sensitive": deleted}
-        if deleted or weakens_checks(files):
+        if deleted or weakens_checks(files, ci_inputs):
             return {}
         if gh("api", f"{root}/branches/main")["commit"]["sha"] != main:
             return {}
@@ -457,12 +483,12 @@ def main():
             pr["qa_at_head"] = qa_at_head(pr)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
-            result = decision("K-18", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
-        if result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
+            result = decision("K-16", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
+        if red is True and result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)
-        elif result["rule"] == "K-16":
-            pr["forward_fix"] = forward_fix_evidence(pr)
+        elif red is True and result["rule"] == "K-16":
+            pr["forward_fix"] = forward_fix_evidence(pr, protected_ci_inputs(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)

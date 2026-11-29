@@ -353,8 +353,7 @@
       {
         "id": "K-18",
         "conditions": [
-          "Paperclip yazar ya da kabul kaydını doğrulayamadı.",
-          "Betik main dalının denetimlerini doğrulayamadı."
+          "Paperclip yazar ya da kabul kaydını doğrulayamadı."
         ],
         "action": "Team SAFe RTE kaydı inceler.",
         "owner": "rte"
@@ -428,7 +427,8 @@
       {
         "id": "K-16",
         "conditions": [
-          "Birleşmeden sonra main dalının CI'ı kırmızı oldu."
+          "Birleşmeden sonra main dalının CI'ı kırmızı oldu.",
+          "Betik main dalının denetimlerini doğrulayamadı."
         ],
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
