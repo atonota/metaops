@@ -184,6 +184,16 @@ Bu rol şunları yapmaz:
 
 Kurallar sırayla denenir. İlk uyan kural geçerlidir.
 
+### K-19
+
+Bu kural şu koşulda çalışır:
+
+- PR birleşmiş ya da kapalı.
+
+İş yoktur. Betik birleşmiş PR için "PR birleşmiş, iş yok" der. Betik birleşme commit'inin kodunu da yazar. Betik kapalı PR için "PR kapalı, iş yok" der.
+
+Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu "bilinmiyor" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269).
+
 ### K-01
 
 Bu kural şu koşulda çalışır:
@@ -451,3 +461,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 - 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
+- 1.1.1: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
