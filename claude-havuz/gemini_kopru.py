@@ -10,6 +10,10 @@ QUOTA = re.compile(r"individual quota reached|resource_exhausted|quota (?:exceed
 RESET = re.compile(r"resets? in\s+(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?", re.I)
 
 
+class UnsupportedClaudeOptions(ValueError):
+    """Claude options whose behavior the Gemini bridge cannot preserve."""
+
+
 @contextmanager
 def command(binary, args, memory_config, state_dir):
     split = args.index("--") if "--" in args else len(args)
@@ -20,17 +24,23 @@ def command(binary, args, memory_config, state_dir):
     values = iter(options)
     for raw in values:
         flag, equals, value = raw.partition("=")
-        if flag == "--strict-mcp-config":
-            raise ValueError("Gemini strict MCP isolation is unverified")
-        if flag in ("--append-system-prompt-file", "--append-system-prompt", "--mcp-config"):
-            value = value if equals else next(values)
-            if flag == "--mcp-config":
-                mcp_configs.append(value)
-            elif flag == "--append-system-prompt-file":
-                with open(value, encoding="utf-8") as file:
-                    instructions.append(file.read())
-            else:
-                instructions.append(value)
+        if flag in ("--print", "-p", "--verbose") and not equals:
+            continue
+        if flag not in ("--model", "--output-format", "--append-system-prompt-file",
+                        "--append-system-prompt", "--mcp-config"):
+            raise UnsupportedClaudeOptions
+        value = value if equals else next(values, "")
+        if not value or (not equals and value.startswith("-")):
+            raise UnsupportedClaudeOptions
+        if flag == "--output-format" and value != "stream-json":
+            raise UnsupportedClaudeOptions
+        if flag == "--mcp-config":
+            mcp_configs.append(value)
+        elif flag == "--append-system-prompt-file":
+            with open(value, encoding="utf-8") as file:
+                instructions.append(file.read())
+        elif flag == "--append-system-prompt":
+            instructions.append(value)
 
     servers = {}
     for config in mcp_configs:

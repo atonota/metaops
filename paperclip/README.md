@@ -15,6 +15,21 @@ Paperclip bazı durumlarda kendini bilerek kapatır. Örneğin bilgisayar uykuda
 - Bekçi belli bir saatte çalışmaz. Bekçi zamanlanmış iş değildir.
 - Betik, başka bir Claude oturumuna ait değişkenleri siler.
 - Kapıda çalışan başka bir sunucu varsa betik bekler. İki sunucu aynı anda açılmaz.
+- Sunucu açılınca betik ölü çalışma kayıtlarını kapatır. Bu kuralın adı L-1'dir.
+
+## Ölü çalışma kaydı nedir?
+
+Paperclip her ajan çalışması için bir kayıt tutar. Sunucu çökerse bazı kayıtlar "çalışıyor" görünür. Oysa o kaydın süreci artık yoktur. Paperclip bu ajana yeni çalışma başlatmaz.
+
+Sunucu yanıt verince `run.sh` şu işi yapar:
+
+1. Betik `olu_calisma_kapat.cjs --apply` komutunu çalıştırır.
+2. Süreci olmayan kayıt kapanır. İş kuyruğa döner.
+3. Süreci olan kayıt açık kalır.
+
+Karar yalnız sürecin var olup olmadığına göre verilir. Bu kuralda süre sınırı yoktur. Kural bütün ajanları kapsar.
+
+Kapatma başarısız olursa sunucu yine çalışır. Betik hatayı bekçi kaydına yazar. Örneğin "recovery failed" satırı yazılır.
 
 ## Dosyalar
 
@@ -28,7 +43,7 @@ Paperclip bazı durumlarda kendini bilerek kapatır. Örneğin bilgisayar uykuda
 
 `launchd`, `~/Documents` altındaki betiği okuyamaz. Bu yüzden canlı kopya `~/.local/share/metapaperclip` klasöründe durur.
 
-1. `run.sh` dosyasını `~/.local/share/metapaperclip` klasörüne kopyalayın.
+1. `run.sh` dosyasını `~/.local/share/metapaperclip` klasörüne kopyalayın. `orkestrator/olu_calisma_kapat.cjs` dosyasını da aynı klasöre kopyalayın.
 2. `paperclip.env.example` dosyasını aynı klasöre `paperclip.local.env` adıyla kopyalayın ve düzenleyin.
 3. `macos-launchd.plist.ornek` dosyasını `~/Library/LaunchAgents/com.metaops.paperclip.plist` adıyla kopyalayın. `HOME_DIR` yazan yerlere ev klasörünüzü yazın.
 4. Servisi yükleyin:
@@ -64,3 +79,24 @@ python3 -I -m unittest discover -s paperclip/tests
 ```
 
 Testler sahte bir sunucu kullanır. Testler gerçek Paperclip'e dokunmaz.
+
+## Engel raporu
+
+Betik, en çok açık işi bekleten 10 engeli gösterir. Her satırda iş numarası ve bekleyen iş sayısı yer alır.
+
+```sh
+python3 -I paperclip/blocker_graph.py
+```
+
+Betik, adresi `PAPERCLIP_API_URL` ve şirket kimliğini `PAPERCLIP_COMPANY_ID` değişkeninden alır.
+Bu değerleri `--url` ve `--company` seçenekleriyle de verebilirsiniz.
+API anahtarı gerekiyorsa betik `PAPERCLIP_API_KEY` değişkenini kullanır.
+Hesap, şirketin iş listesinin tamamını okuyabilmelidir.
+
+Betik yalnız okuma isteği gönderir. Bir engel aynı işe birkaç yoldan ulaşırsa betik o işi bir kez sayar.
+Betik, `done` ve `cancelled` durumundaki işleri bağlantıdan çıkarır.
+Bir döngüde betik engelin kendisini saymaz. Sayılar eşitse iş numarasına göre sıralar.
+
+```sh
+python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
+```

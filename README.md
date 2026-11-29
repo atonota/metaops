@@ -28,8 +28,10 @@ Aynı sağlayıcıyla süren işler yeni geçiş kaydı üretmez.
 Sahte araç testleri standart girdiyi, araç olaylarını ve kullanım sayılarını dener.
 Testler geçici araç ayarının silindiğini de denetler.
 Gerçek `agy` ile bu davranışlar doğrulanana kadar geçişi kapalı tutun.
-Havuz, yalnız belirtilen araçlara izin veren `--strict-mcp-config` çağrısını durdurur.
-Yeni oturum önceki oturumun talimatlarını kendiliğinden almaz.
+Havuz, Gemini'de karşılığı doğrulanmamış Claude seçeneklerini durdurur.
+Örneğin Claude'a ait araç izinleri varsa havuz Gemini'yi başlatmaz.
+Havuz, bir sağlayıcının oturumunu diğer sağlayıcıda açmaz.
+Sağlayıcı değiştirecekseniz yeni çalışma isteğine ajan talimatlarını ve önceki işin özetini ekleyin.
 Paperclip, Gemini kullanımını Anthropic altında gösterebilir.
 Paperclip'in saat biçimi, bir günden uzun kota bekleyişini tam gösteremez.
 

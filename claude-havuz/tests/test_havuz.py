@@ -343,6 +343,34 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(run.returncode, 1)
         self.assertFalse(self.agy_record.exists())
 
+    def test_unsupported_tool_permissions_stop_before_running_agy(self):
+        for args in (
+            ("--allowedTools", "Read"),
+            ("--disallowedTools=Bash",),
+            ("--permission-mode", "plan"),
+            ("--tools=",),
+            ("--model", "--tools="),
+        ):
+            with self.subTest(args=args):
+                run = self.run_gemini(*args)
+                self.assertEqual(run.returncode, 1)
+                self.assertFalse(self.agy_record.exists())
+
+    def test_fresh_gemini_run_receives_instructions_and_handoff(self):
+        instructions = Path(self.root, "instructions.md")
+        instructions.write_text("fixture agent instructions")
+        run = self.run_gemini("--append-system-prompt-file", str(instructions),
+                              "--append-system-prompt=fixture previous work")
+        self.assertEqual(run.returncode, 0)
+        record = json.loads(self.agy_record.read_text())
+        self.assertEqual(record["stdin"],
+                         "fixture agent instructions\n\nfixture previous work\n\nfixture prompt")
+
+    def test_claude_resume_does_not_start_fresh_in_gemini(self):
+        run = self.run_gemini("--resume", "claude-session")
+        self.assertEqual(run.returncode, 1)
+        self.assertFalse(self.agy_record.exists())
+
     def test_zero_exit_with_provider_error_fails(self):
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "error"})
         self.assertEqual(run.returncode, 1)
@@ -376,12 +404,14 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(self.used_accounts(), ["02"])
         self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
 
-    def test_claude_does_not_resume_gemini_session(self):
+    def test_gemini_resume_does_not_start_fresh_in_claude(self):
         run = self.run_gemini()
         session = json.loads(run.stdout.splitlines()[-1])["session_id"]
         self.mark("02", -1)
-        self.run_gemini("--resume=" + session)
-        self.assertNotIn("--resume=" + session, self.records()[-1]["args"])
+        resumed = self.run_gemini("--resume=" + session)
+        self.assertEqual(resumed.returncode, 1)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
 
     def test_only_changes_are_logged(self):
         self.run_gemini()

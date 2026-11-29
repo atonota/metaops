@@ -374,21 +374,8 @@ def gemini_oturumu_yaz(sid):
             pass
 
 
-def resume_sil(args):
-    temiz = []
-    kalan = iter(args)
-    for arg in kalan:
-        if arg == "--":
-            return temiz + [arg] + list(kalan)
-        if arg in ("--resume", "-r"):
-            next(kalan, None)
-        elif not arg.startswith(("--resume=", "-r=")):
-            temiz.append(arg)
-    return temiz
-
-
 def gemini_calistir(args, claude_acilis):
-    from gemini_kopru import command, result, translate
+    from gemini_kopru import UnsupportedClaudeOptions, command, result, translate
 
     bellek = None
     cocuk = None
@@ -423,6 +410,9 @@ def gemini_calistir(args, claude_acilis):
             sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
         emit(sonuc)
         return int(sonuc["is_error"])
+    except UnsupportedClaudeOptions:
+        emit(result("Gemini fallback cannot preserve the supplied Claude options", True))
+        return 1
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         emit(result("Gemini could not start with the supplied configuration", True))
         return 1
@@ -450,13 +440,14 @@ def main():
     model_sirasi = ([istenen] if istenen else []) + [m for m in MODELLER if m != istenen]
     if not model_sirasi:
         model_sirasi = [None]
-    sid = arg_degeri(args, "--resume", "-r")
+    option_end = args.index("--") if "--" in args else len(args)
+    sid = arg_degeri(args[:option_end], "--resume", "-r")
+    yol = gemini_oturum_yolu(sid)
+    if yol and os.path.isfile(yol):
+        from gemini_kopru import result
 
-    if GEMINI:
-        yol = gemini_oturum_yolu(sid)
-        if yol and os.path.isfile(yol):
-            args = resume_sil(args)
-            sid = None
+        emit(result("Claude cannot resume a Gemini session. Start a fresh run with its instructions and handoff.", True))
+        return 1
 
     n, model = sec(model_sirasi, sid)
     if n is None:
