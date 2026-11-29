@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -197,6 +198,14 @@ def main():
         raws = [gh("pr", "view", str(args.pr), "-R", args.repo, "--json", fields)]
     else:
         raws = gh("pr", "list", "-R", args.repo, "--state", "open", "-L", "300", "--json", fields)
+    # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
+    for attempt in range(2):
+        unknown = [r for r in raws if r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
+        if not unknown:
+            break
+        time.sleep(4)
+        fresh = {r["number"]: gh("pr", "view", str(r["number"]), "-R", args.repo, "--json", fields) for r in unknown}
+        raws = [fresh.get(r["number"], r) for r in raws]
     red = main_is_red(args.repo)
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
