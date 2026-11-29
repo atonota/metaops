@@ -1,5 +1,5 @@
 # Bekler: izlenen işlerden biri done/in_review/cancelled olur ya da orkestratörü anan yeni yorum gelir. En çok 60 dakika.
-import os,json,urllib.request,time,re,os,sys
+import os,json,urllib.request,time,re,os,sys,subprocess
 B=os.environ.get('PAPERCLIP_API','http://127.0.0.1:3100/api');C=os.environ.get('PAPERCLIP_COMPANY','7a5ebc45-2e84-41af-a4ad-8d767b014f19')
 def get(u):
     try: return json.load(urllib.request.urlopen(B+u,timeout=25))
@@ -14,6 +14,13 @@ ek0=set(os.listdir(EKRAN)) if os.path.isdir(EKRAN) else set()
 a=issues(); hits=[]; done=[]
 for n in range(120):
     time.sleep(30); b=issues()
+    # Every five minutes close run records whose process died. They lock the agent after a server crash.
+    if n%10==0:
+        try:
+            arac=os.path.join(os.environ.get('ORKESTRATOR_ARAC',os.path.expanduser('~/Documents/metaops/orkestrator')),'olu_calisma_kapat.cjs')
+            cikti=subprocess.run(['node',arac,'--apply'],capture_output=True,text=True,timeout=60).stdout
+            done+=[l for l in cikti.splitlines() if l.startswith('OLU KAYIT')]
+        except Exception: pass
     for k,(s,u,t) in b.items():
         if k in a and a[k][0]!=s and s=='done': done.append(f'{k} {t[:70]}')
     for k,(s,u,t) in b.items():
