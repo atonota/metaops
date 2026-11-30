@@ -430,7 +430,10 @@ class SecondReviewFindings(unittest.TestCase):
                 self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), expected)
 
     def test_s2_dash_and_head_names_never_reach_a_decision_text(self):
-        for bad in ("-x", "HEAD", "-", "--force"):
+        # A lone "-" also appears in rule ids like "K-06", so it is checked by name only.
+        self.assertFalse(pr_karar.safe_ref("-"))
+        self.assertEqual(pr_karar.branch_label("-"), "Hedef")
+        for bad in ("-x", "HEAD", "--force"):
             with self.subTest(bad=bad):
                 self.assertFalse(pr_karar.safe_ref(bad))
                 self.assertEqual(pr_karar.branch_label(bad), "Hedef")

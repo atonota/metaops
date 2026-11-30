@@ -59,8 +59,9 @@ def decision(rule, action, owner, **extra):
 
 # The target name goes into decision texts and GitHub API paths. Anything outside this set is treated as unknown.
 # Every part also follows git check-ref-format: no part starts with "." or ends with ".lock", no "..", no trailing ".".
+# A branch name also never starts with "-" and is never "HEAD" (git check-ref-format --branch).
 _REF_PART = r"(?!\.)(?![A-Za-z0-9._-]*\.lock(?:/|$))[A-Za-z0-9._-]+"
-SAFE_REF = re.compile(r"(?!.*\.\.)(?!.*\.$)%s(/%s)*" % (_REF_PART, _REF_PART))
+SAFE_REF = re.compile(r"(?!-)(?!HEAD$)(?!.*\.\.)(?!.*\.$)%s(/%s)*" % (_REF_PART, _REF_PART))
 
 
 def safe_ref(base):
@@ -263,7 +264,10 @@ def behind_base(repo, base, head):
     """True when the head misses commits of the target branch. None when GitHub does not answer."""
     try:
         distance = gh("api", f"repos/{repo}/compare/{check_ref(base)}...{head}")["behind_by"]
-        return distance > 0 if isinstance(distance, int) else None
+        # bool is an int in Python and a negative distance is impossible. Both stay unknown.
+        if type(distance) is not int or distance < 0:
+            return None
+        return distance > 0
     except READ_ERRORS:
         return None
 
