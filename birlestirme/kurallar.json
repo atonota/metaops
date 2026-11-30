@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.3",
+    "version": "1.2.4",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -41,7 +41,8 @@
       "1.2.0 (AJA-4018): Ultrafix kuralları eklendi. U-1 ile U-8 kuralları bu dosyaya girdi. K-21 kuralı eklendi. PR'da `ultrafix` etiketi varken betik \"Ultrafix sürüyor, beklenir\" der. T-11 kuralına U-7 istisnası eklendi. Müşteri kararı AJA-3857 işindedir. Kuralı Team SAFe RTE yazdı (AJA-4010).",
       "1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri \"rapor\" olur (AJA-3259).",
       "1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.",
-      "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi."
+      "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
+      "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi."
     ]
   },
   "root_cause": {
@@ -280,13 +281,23 @@
     "evaluation": "Kurallar sırayla denenir. İlk uyan kural geçerlidir.",
     "rules": [
       {
+        "id": "K-20",
+        "conditions": [
+          "Betiğin kopyası origin/main dalının gerisinde.",
+          "Betik origin/main dalını okuyamadı."
+        ],
+        "action": "Betik karar vermez. Betik \"kopya eski\" der. Team SAFe RTE kopyayı günceller ya da inceler. Sonra betik yeniden çalışır.",
+        "owner": "rte",
+        "note": "Betik bu kuralı diğer bütün kurallardan önce dener. Eski kopyada yeni bir kural eksik olabilir (AJA-3793)."
+      },
+      {
         "id": "K-19",
         "conditions": [
           "PR birleşmiş ya da kapalı."
         ],
         "action": "İş yoktur. Betik birleşmiş PR için birleşme commit'inin kodunu yazar.",
         "owner": "none",
-        "note": "Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu \"bilinmiyor\" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269)."
+        "note": "Bu kural K-20 kuralından sonra ilk denenir. GitHub birleşmiş PR'ın durumunu \"bilinmiyor\" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269)."
       },
       {
         "id": "K-01",

@@ -236,11 +236,11 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(state="OPEN", is_draft=True)), "K-01")
         self.assertEqual(self.rule(pull(state="OPEN")), self.rule(pull()))
 
-    def test_19e_rule_file_lists_k19_first(self):
+    def test_19e_rule_file_lists_k19_right_after_k20(self):
         with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
             rules = json.load(fh)["decision_table"]["rules"]
-        self.assertEqual(rules[0]["id"], "K-19")
-        self.assertEqual(rules[0]["owner"], "none")
+        self.assertEqual([rule["id"] for rule in rules[:2]], ["K-20", "K-19"])
+        self.assertEqual(rules[1]["owner"], "none")
 
     def test_17_no_decision_ever_asks_the_user(self):
         samples = [pull(), pull(is_draft=True), pull(merge_state="UNKNOWN"), pull(labels=[], approval_labelled_at=None),
@@ -568,6 +568,7 @@ class ThirdReviewFindings(unittest.TestCase):
             stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", "r/x", "--pr", "7", "--json"]))
             stack.enter_context(patch.object(pr_karar, "gh_token", return_value=""))
             stack.enter_context(patch.object(pr_karar, "paperclip_evidence", return_value="unknown"))
+            stack.enter_context(patch.object(pr_karar, "copy_status", return_value={"state": "current"}))
             stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
             stack.enter_context(contextlib.redirect_stdout(output))
             pr_karar.main()
@@ -661,6 +662,7 @@ class CorrectedRevert(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", repo, "--pr", "149", "--json"]))
             for name, value in {
+                "copy_status": {"state": "current"},
                 "gh_token": "",
                 "load_settings": config,
                 "normalize": pr,

@@ -319,6 +319,7 @@ class MainPassesTheAliases(unittest.TestCase):
                 "gh_token": "", "load_settings": settings(propr_repositories=[]), "normalize": pr,
                 "paperclip_evidence": "accepted", "qa_at_head": True, "base_is_red": True,
                 "last_green_main": (None, None), "restores_green_main": False,
+                "copy_status": {"state": "current"},
             }.items():
                 stack.enter_context(patch.object(pr_karar, name, return_value=value))
             stack.enter_context(patch.object(

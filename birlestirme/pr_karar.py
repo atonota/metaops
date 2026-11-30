@@ -299,7 +299,60 @@ def decide(pr, settings, main_ci_red=False):
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
 
 
+def stale_copy_decision(status):
+    """K-20: a copy behind origin/main may miss newer rules. It makes no decision (AJA-3794)."""
+    state = (status or {}).get("state")
+    if state == "current":
+        return None
+    if state == "behind":
+        return decision("K-20", "Betiğin kopyası eski. Kopya origin/main dalının gerisinde. Betik karar vermez. RTE kopyayı günceller ve betiği yeniden çalıştırır.",
+                        "Team SAFe RTE")
+    return decision("K-20", "Betik origin/main dalını okuyamadı. Betik kopyanın güncel olduğunu doğrulayamadı. Betik karar vermez. RTE kopyayı inceler.",
+                    "Team SAFe RTE")
+
+
 # ---- Reading the real state. Everything below talks to gh or ProPR. ----
+
+# Git reads these before -C. An inherited value would point the check at another repository.
+GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
+def copy_status(directory=HERE):
+    """Compare the checkout that holds this script with main on its origin remote.
+
+    The remote is read with ls-remote, so a copy that was never fetched still counts as behind.
+    Returns {"state": "current" | "behind" | "unreadable", "head", "origin_main"}.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARIABLES}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+
+    def git(*args):
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, env=env, timeout=60)
+
+    try:
+        head = git("rev-parse", "--verify", "HEAD^{commit}")
+        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/main")
+        head_sha = head.stdout.strip()
+        fields = remote.stdout.split()
+        remote_sha = fields[0] if remote.returncode == 0 and len(fields) == 2 else ""
+        if head.returncode or not SHA.fullmatch(head_sha) or not SHA.fullmatch(remote_sha):
+            return {"state": "unreadable"}
+        status = {"head": head_sha, "origin_main": remote_sha}
+        if remote_sha == head_sha:
+            return {"state": "current", **status}
+        # The newest main commit is not in this copy at all: the copy is behind.
+        if git("cat-file", "-e", remote_sha + "^{commit}").returncode != 0:
+            return {"state": "behind", **status}
+        ancestor = git("merge-base", "--is-ancestor", remote_sha, head_sha).returncode
+    except (OSError, subprocess.SubprocessError):
+        return {"state": "unreadable"}
+    if ancestor == 0:
+        return {"state": "current", **status}
+    if ancestor == 1:
+        return {"state": "behind", **status}
+    return {"state": "unreadable", **status}
+
 
 def gh(*args):
     last = None
@@ -846,6 +899,15 @@ def main(argv=None):
         raws = [gh("pr", "view", str(args.pr), "-R", args.repo, "--json", fields)]
     else:
         raws = gh("pr", "list", "-R", args.repo, "--state", "open", "-L", "300", "--json", fields)
+    copy = copy_status()
+    stale = stale_copy_decision(copy)
+    if stale:
+        # K-20 comes before every other rule. The script reads nothing else and decides nothing.
+        results = [{**stale, "copy": copy, "repo": args.repo, "number": r["number"], "title": (r.get("title") or "")[:70]}
+                   for r in sorted(raws, key=lambda r: r["number"])]
+        # With no open pull request the refusal is still written, so RTE sees the stale copy.
+        results = results or [{**stale, "copy": copy, "repo": args.repo, "number": None, "title": ""}]
+        return report(results, args.json)
     # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
     for attempt in range(2):
         unknown = [r for r in raws if (r.get("state") or "OPEN") == "OPEN" and r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
@@ -901,13 +963,17 @@ def main(argv=None):
             result["strict"] = pr["forward_fix"]["strict"]
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
-    if args.json:
+    report(results, args.json)
+
+
+def report(results, as_json):
+    if as_json:
         json.dump(results, sys.stdout, ensure_ascii=False, indent=1)
         print()
         return 0
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
-        print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
+        print("#%s %s | %s | İşi yapan: %s" % ("-" if r["number"] is None else r["number"], r["rule"], r["action"], r["owner"]))
         if "strict" in r:
             print("    strict: %s" % json.dumps(r["strict"]))
         for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):

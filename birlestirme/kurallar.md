@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.3. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -192,6 +192,23 @@ Bu rol şunları yapmaz:
 
 Kurallar sırayla denenir. İlk uyan kural geçerlidir.
 
+### K-20
+
+Betik bu kuralı diğer bütün kurallardan önce dener.
+
+Bu kural şu koşullardan biri olunca çalışır:
+
+- Betiğin kopyası `origin/main` dalının gerisinde.
+- Betik `origin/main` dalını okuyamadı.
+
+Betik karar vermez. Betik "kopya eski" der.
+
+Team SAFe RTE kopyayı günceller ya da inceler. Sonra betik yeniden çalışır.
+
+Eski kopyada yeni bir kural eksik olabilir. Bu yüzden eski kopya yanlış karar verebilir.
+
+Örneğin eski kopya PR #151 için yanlış K-16 kararı verdi (AJA-3793).
+
 ### K-19
 
 Bu kural şu koşulda çalışır:
@@ -200,7 +217,7 @@ Bu kural şu koşulda çalışır:
 
 İş yoktur. Betik birleşmiş PR için "PR birleşmiş, iş yok" der. Betik birleşme commit'inin kodunu da yazar. Betik kapalı PR için "PR kapalı, iş yok" der.
 
-Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu "bilinmiyor" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269).
+Bu kural K-20 kuralından sonra ilk denenir. GitHub birleşmiş PR'ın durumunu "bilinmiyor" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269).
 
 ### K-01
 
@@ -643,3 +660,4 @@ Diğer her şey aynı kalır:
 - 1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri "rapor" olur (AJA-3259).
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
+- 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.

@@ -22,7 +22,7 @@ import pr_karar  # noqa: E402
 ME = "35493655+karacaismail@users.noreply.github.com"
 GREEN = [{"name": "build-and-test", "conclusion": "SUCCESS", "status": "COMPLETED"}]
 RED = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 IDENTITY_AUDIT_VERSION = "1.2.1"
 
 
@@ -205,8 +205,8 @@ class UltrafixWaits(unittest.TestCase):
 class UltrafixRuleFiles(unittest.TestCase):
     def test_decision_table_lists_k21_after_k19_and_k01(self):
         rules = rule_file()["decision_table"]["rules"]
-        self.assertEqual([rule["id"] for rule in rules[:3]], ["K-19", "K-01", "K-21"])
-        k21 = rules[2]
+        self.assertEqual([rule["id"] for rule in rules[:4]], ["K-20", "K-19", "K-01", "K-21"])
+        k21 = rules[3]
         self.assertEqual(k21["owner"], "none")
         self.assertIn("`ultrafix` etiketi", " ".join(k21["conditions"]))
         text = rule_text()
@@ -249,12 +249,14 @@ class UltrafixRuleFiles(unittest.TestCase):
         self.assertEqual(rules["meta"]["version"], VERSION)
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
         changes = rules["meta"]["changes"]
-        self.assertTrue(changes[-3].startswith(IDENTITY_AUDIT_VERSION + ":"))
-        self.assertIn("AJA-3259", changes[-3])
-        self.assertTrue(changes[-2].startswith("1.2.2 (AJA-4045):"))
-        self.assertTrue(changes[-1].startswith(VERSION + " (AJA-4128):"))
+        self.assertTrue(changes[-4].startswith(IDENTITY_AUDIT_VERSION + ":"))
+        self.assertIn("AJA-3259", changes[-4])
+        self.assertTrue(changes[-3].startswith("1.2.2 (AJA-4045):"))
+        self.assertTrue(changes[-2].startswith("1.2.3 (AJA-4128):"))
+        self.assertTrue(changes[-1].startswith(VERSION + ":"))
+        self.assertIn("AJA-3794", changes[-1])
         history = text.split("## Sürüm geçmişi", 1)[1]
-        self.assertEqual(history.strip().splitlines()[-3:], ["- " + line for line in changes[-3:]])
+        self.assertEqual(history.strip().splitlines()[-4:], ["- " + line for line in changes[-4:]])
 
 
 if __name__ == "__main__":
