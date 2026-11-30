@@ -71,7 +71,8 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(checks=[{"name": "ci", "conclusion": "", "status": "IN_PROGRESS"}])), "K-04")
 
     def test_05_stale_branch_or_missing_ci_is_updated(self):
-        self.assertEqual(self.rule(pull(merge_state="BLOCKED")), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BEHIND")), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True)), "K-05")
         self.assertEqual(self.rule(pull(checks=[])), "K-05")
 
     def test_06_unknown_state_is_retried(self):
@@ -201,6 +202,329 @@ class Decide(unittest.TestCase):
             self.assertNotIn("müşteri", text)
 
 
+def git_merge_target(action):
+    import re
+    return re.findall(r"git merge origin/[\w./-]+", action)
+
+
+class TargetBranch(unittest.TestCase):
+    """The decision follows the branch the pull request targets (AJA-3602)."""
+
+    def test_t1_fields_ask_github_for_the_target_branch(self):
+        self.assertIn("baseRefName", pr_karar.PR_FIELDS.split(","))
+
+    def test_t1b_normalize_keeps_the_target_branch(self):
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
+               "baseRefName": "backend"}
+        with patch.object(pr_karar, "gh", return_value=[]):
+            pr = pr_karar.normalize("metafrappe/backend", raw, settings(), "fixture")
+        self.assertEqual(pr["base"], "backend")
+
+    def test_t2_backend_conflict_and_update_name_origin_backend(self):
+        conflict = pr_karar.decide(pull(base="backend", mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+        self.assertEqual(conflict["rule"], "K-02")
+        self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/backend"])
+        behind = pr_karar.decide(pull(base="backend", merge_state="BEHIND"), settings())
+        self.assertEqual(behind["rule"], "K-05")
+        self.assertEqual(git_merge_target(behind["action"]), ["git merge origin/backend"])
+        self.assertNotIn("main", behind["action"])
+
+    def test_t3_main_conflict_and_update_still_name_origin_main(self):
+        for pr in (pull(base="main", mergeable="CONFLICTING", merge_state="DIRTY"), pull(merge_state="DIRTY")):
+            self.assertEqual(git_merge_target(pr_karar.decide(pr, settings())["action"]), ["git merge origin/main"])
+        for pr in (pull(base="main", merge_state="BEHIND"), pull(merge_state="BEHIND")):
+            result = pr_karar.decide(pr, settings())
+            self.assertEqual(result["rule"], "K-05")
+            self.assertEqual(git_merge_target(result["action"]), ["git merge origin/main"])
+
+    def test_t4_target_branch_ci_is_read_for_k16(self):
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args[1])
+            return {"commit": {"sha": "c" * 40}}
+
+        green = [{"status": "completed", "conclusion": "success"}]
+        with patch.object(pr_karar, "gh", side_effect=fake_gh), \
+                patch.object(pr_karar, "commit_checks", return_value=green):
+            self.assertIs(pr_karar.base_is_red("metafrappe/backend", "backend"), False)
+        self.assertEqual(calls, ["repos/metafrappe/backend/branches/backend"])
+
+    def test_t4b_red_target_branch_stops_merge_and_names_the_branch(self):
+        result = pr_karar.decide(pull(base="backend"), settings(), main_ci_red=True)
+        self.assertEqual(result["rule"], "K-16")
+        self.assertIn("backend dalının CI'ı kırmızı", result["action"])
+        self.assertNotIn("main", result["action"])
+
+    def test_t4c_each_target_branch_is_judged_by_its_own_ci(self):
+        verdicts = {"main": True, "backend": False}
+        with patch.object(pr_karar, "base_is_red", side_effect=lambda repo, base: verdicts[base]) as reader:
+            cache = {}
+            self.assertIs(pr_karar.red_for_base("r/x", "backend", cache), False)
+            self.assertIs(pr_karar.red_for_base("r/x", "main", cache), True)
+            self.assertIs(pr_karar.red_for_base("r/x", "backend", cache), False)
+        self.assertEqual(reader.call_count, 2)
+
+    def test_t4d_unreadable_target_ci_is_unknown(self):
+        with patch.object(pr_karar, "base_is_red", side_effect=SystemExit("gh hata verdi")):
+            self.assertIsNone(pr_karar.red_for_base("r/x", "backend", {}))
+
+    def test_t5_blocked_is_k05_only_when_really_behind(self):
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=False)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=None)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED")), "K-05")
+
+    def test_t5b_behind_reads_the_target_branch_distance(self):
+        seen = []
+
+        def fake_gh(*args):
+            seen.append(args[1])
+            return {"behind_by": 3}
+
+        with patch.object(pr_karar, "gh", side_effect=fake_gh):
+            self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), True)
+        self.assertEqual(seen, ["repos/r/x/compare/backend...%s" % ("a" * 40)])
+        with patch.object(pr_karar, "gh", return_value={"behind_by": 0}):
+            self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), False)
+        with patch.object(pr_karar, "gh", side_effect=SystemExit("gh hata verdi")):
+            self.assertIsNone(pr_karar.behind_base("r/x", "backend", "a" * 40))
+
+    def test_t6_unsafe_target_name_is_never_sent_to_github(self):
+        with patch.object(pr_karar, "gh", side_effect=AssertionError("gh çağrılmamalı")):
+            for bad in ("main&per_page=1", "../x", "a b", "x?y", ""):
+                self.assertIsNone(pr_karar.red_for_base("r/x", bad, {}))
+                self.assertIsNone(pr_karar.behind_base("r/x", bad, "a" * 40))
+                self.assertFalse(pr_karar.restores_green_main(pull(head="a" * 40, base=bad), ("b" * 40, "t"), bad))
+                self.assertEqual(pr_karar.forward_fix_evidence(
+                    pull(head="a" * 40, base=bad), ("scripts/ci/**",)), {})
+
+    def rule(self, pr):
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_t7_rule_history_has_the_script_fix_note(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.md"), encoding="utf-8") as fh:
+            history = fh.read().split("## Sürüm geçmişi", 1)[1]
+        notes = [line for line in history.splitlines() if "AJA-3602" in line]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Betik düzeltmesi", notes[0])
+
+
+BAD_NAMES = ("../x", "a b", "main;rm", "main$(id)")
+
+
+class UnsafeTargetName(unittest.TestCase):
+    """An unsafe target name never reaches a decision text (AJA-3650)."""
+
+    def assertClean(self, result, bad):
+        text = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn(bad, text)
+        self.assertNotIn("git merge", text)
+
+    def test_u1_conflict_k02_state_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            with self.subTest(bad=bad):
+                result = pr_karar.decide(pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+                self.assertEqual(result["rule"], "K-06")
+                self.assertEqual(result["owner"], "Team SAFe RTE")
+                self.assertClean(result, bad)
+
+    def test_u2_stale_k05_state_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            for pr in (pull(base=bad, merge_state="BEHIND"), pull(base=bad, merge_state="BLOCKED", behind=True),
+                       pull(base=bad, checks=[])):
+                with self.subTest(bad=bad, state=pr["merge_state"]):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertClean(result, bad)
+
+    def test_u3_red_target_k16_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            for pr in (pull(base=bad), pull(base=bad, merge_state="BEHIND"), pull(base=bad, restores_green_main=True)):
+                with self.subTest(bad=bad):
+                    result = pr_karar.decide(pr, settings(), main_ci_red=True)
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertClean(result, bad)
+            self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+            self.assertNotIn(bad, pr_karar.unverified_base_text(bad))
+
+    def test_u4_main_and_backend_still_work(self):
+        for good in ("main", "backend"):
+            conflict = pr_karar.decide(pull(base=good, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+            self.assertEqual(conflict["rule"], "K-02")
+            self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/%s" % good])
+            stale = pr_karar.decide(pull(base=good, merge_state="BEHIND"), settings())
+            self.assertEqual(stale["rule"], "K-05")
+            self.assertEqual(git_merge_target(stale["action"]), ["git merge origin/%s" % good])
+            red = pr_karar.decide(pull(base=good), settings(), main_ci_red=True)
+            self.assertEqual(red["rule"], "K-16")
+            self.assertIn("%s dalının CI'ı kırmızı" % good, red["action"])
+            self.assertIn("%s denetimleri" % good, pr_karar.unverified_base_text(good))
+        self.assertEqual(pr_karar.decide(pull(base="main"), settings()), pr_karar.decide(pull(), settings()))
+
+
+GIT_REJECTED_NAMES = (".x", "a/.b", "x.lock", "a..b", "a/b.lock", "x.", "a/", "/a", "a//b")
+
+
+class ReviewFindings(unittest.TestCase):
+    """The three findings of the AJA-3702 review (AJA-3714)."""
+
+    def rule(self, pr):
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_r1_blocked_without_checks_is_k05_only_when_behind(self):
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=False, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=None, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", checks=[])), "K-05")
+
+    def test_r1b_up_to_date_or_unknown_blocked_without_checks_is_retried(self):
+        for behind in (False, None):
+            with self.subTest(behind=behind):
+                self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=behind, checks=[])), "K-06")
+
+    def test_r1c_missing_ci_outside_blocked_is_still_k05(self):
+        self.assertEqual(self.rule(pull(checks=[])), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BEHIND", checks=[])), "K-05")
+
+    def test_r2_git_rejected_names_never_reach_a_decision_text(self):
+        for bad in GIT_REJECTED_NAMES:
+            with self.subTest(bad=bad):
+                self.assertFalse(pr_karar.safe_ref(bad))
+                for pr in (pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"),
+                           pull(base=bad, merge_state="BEHIND"), pull(base=bad, checks=[])):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertNotIn("git merge", json.dumps(result, ensure_ascii=False))
+                self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+
+    def test_r2b_old_bad_names_are_still_rejected_and_good_names_work(self):
+        for bad in BAD_NAMES:
+            self.assertFalse(pr_karar.safe_ref(bad))
+        for good in ("main", "backend", "release/1.2", "pc/aja3602-hedef-dal", "v1.0"):
+            self.assertTrue(pr_karar.safe_ref(good), good)
+
+    def test_r3_version_note_says_main_means_the_target_branch(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.md"), encoding="utf-8") as fh:
+            history = fh.read().split("## Sürüm geçmişi", 1)[1]
+        note = next(line for line in history.splitlines() if line.startswith("- 1.1.1:"))
+        self.assertIn("`main` yazan yerde PR'ın hedef dalı anlaşılır.", note)
+        for rule in ("K-02", "K-05", "K-16"):
+            self.assertIn(rule, note)
+
+
+class SecondReviewFindings(unittest.TestCase):
+    """The two findings of the AJA-3721 review (AJA-3714)."""
+
+    def test_s1_wrong_typed_distance_is_unknown(self):
+        for value in (True, False, -1, -5, "3", 3.0, None, [], {}):
+            with self.subTest(value=value):
+                with patch.object(pr_karar, "gh", return_value={"behind_by": value}):
+                    behind = pr_karar.behind_base("r/x", "backend", "a" * 40)
+                self.assertIsNone(behind)
+                pr = pull(merge_state="BLOCKED", behind=behind, checks=[])
+                self.assertNotEqual(pr_karar.decide(pr, settings())["rule"], "K-05")
+
+    def test_s1b_real_distances_still_work(self):
+        for value, expected in ((0, False), (1, True), (7, True)):
+            with patch.object(pr_karar, "gh", return_value={"behind_by": value}):
+                self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), expected)
+
+    def test_s2_dash_and_head_names_never_reach_a_decision_text(self):
+        self.assertFalse(pr_karar.safe_ref("-"))
+        self.assertEqual(pr_karar.branch_label("-"), "Hedef")
+        for bad in ("-x", "HEAD", "--force"):
+            with self.subTest(bad=bad):
+                self.assertFalse(pr_karar.safe_ref(bad))
+                self.assertEqual(pr_karar.branch_label(bad), "Hedef")
+                for pr in (pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"),
+                           pull(base=bad, merge_state="BEHIND"), pull(base=bad, checks=[])):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertNotIn(bad, json.dumps(result, ensure_ascii=False))
+                self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+                self.assertNotIn(bad, pr_karar.unverified_base_text(bad))
+
+    def test_s2b_names_that_only_contain_dash_or_head_still_work(self):
+        for good in ("main", "backend", "a-x", "HEADS", "feature/HEAD-fix", "x-y"):
+            with self.subTest(good=good):
+                self.assertTrue(pr_karar.safe_ref(good))
+
+    def test_s3_lone_dash_gives_the_same_texts_as_an_unsafe_name(self):
+        # A lone "-" also appears in rule ids like "K-06", so a plain text search cannot test it.
+        # Its output must equal the output of "-x", which test_s2 already proves clean.
+        for make in (lambda b: pull(base=b, mergeable="CONFLICTING", merge_state="DIRTY"),
+                     lambda b: pull(base=b, merge_state="BEHIND"), lambda b: pull(base=b, checks=[])):
+            with self.subTest(pr=make("-")):
+                result = pr_karar.decide(make("-"), settings())
+                self.assertEqual(result["rule"], "K-06")
+                self.assertEqual(result, pr_karar.decide(make("-x"), settings()))
+        red = pr_karar.decide(pull(base="-"), settings(), main_ci_red=True)
+        self.assertEqual(red, pr_karar.decide(pull(base="-x"), settings(), main_ci_red=True))
+        self.assertEqual(pr_karar.blocked_main("-"), pr_karar.blocked_main("-x"))
+        self.assertEqual(pr_karar.unverified_base_text("-"), pr_karar.unverified_base_text("-x"))
+        self.assertIn("Hedef dalının", pr_karar.blocked_main("-")["action"])
+        self.assertTrue(pr_karar.unverified_base_text("-").startswith("Hedef denetimleri"))
+
+
+class ThirdReviewFindings(unittest.TestCase):
+    """Findings of the review in AJA-3768."""
+
+    def test_v1_lone_dash_rule_is_checked_on_its_own_in_every_case(self):
+        # Equal outputs can be wrong together. The rule code is checked separately.
+        cases = ((pull(base="-", mergeable="CONFLICTING", merge_state="DIRTY"), False),
+                 (pull(base="-", merge_state="BEHIND"), False),
+                 (pull(base="-", checks=[]), False),
+                 (pull(base="-"), True))
+        for pr, red in cases:
+            with self.subTest(pr=pr, red=red):
+                self.assertEqual(pr_karar.decide(pr, settings(), main_ci_red=red)["rule"], "K-06")
+
+    def test_v2_empty_target_name_is_not_main(self):
+        for pr in (pull(base=""), pull(base="", merge_state="BEHIND"),
+                   pull(base="", mergeable="CONFLICTING", merge_state="DIRTY")):
+            with self.subTest(pr=pr):
+                self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-06")
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
+               "baseRefName": ""}
+        with patch.object(pr_karar, "gh", return_value=[]):
+            self.assertEqual(pr_karar.normalize("r/x", raw, settings(), "fixture")["base"], "")
+
+    def test_v2b_empty_target_name_asks_github_nothing_about_a_branch(self):
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "BLOCKED", "labels": [], "statusCheckRollup": GREEN, "files": [],
+               "baseRefName": ""}
+        asked = []
+
+        def github(*args):
+            asked.append(" ".join(args))
+            if args[0] == "pr":
+                return raw
+            if args[1].endswith("/commits"):
+                return []
+            raise AssertionError("dal sorulmamalı: %s" % args[1])
+
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", "r/x", "--pr", "7", "--json"]))
+            stack.enter_context(patch.object(pr_karar, "gh_token", return_value=""))
+            stack.enter_context(patch.object(pr_karar, "paperclip_evidence", return_value="unknown"))
+            stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            pr_karar.main()
+        self.assertEqual(json.loads(output.getvalue())[0]["rule"], "K-06")
+        self.assertFalse([a for a in asked if "branches/" in a or "compare/" in a or "branch=" in a], asked)
+
+    def test_v3_missing_target_field_still_means_main(self):
+        pr = pull(merge_state="BEHIND")
+        pr.pop("base", None)
+        result = pr_karar.decide(pr, settings())
+        self.assertEqual(result["rule"], "K-05")
+        self.assertIn("origin/main", result["action"])
+
+
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
@@ -249,7 +573,7 @@ class CorrectedRevert(unittest.TestCase):
                 "normalize": pr,
                 "paperclip_evidence": "accepted",
                 "qa_at_head": True,
-                "main_is_red": True,
+                "base_is_red": True,
                 "commit_checks": [{"status": "completed", "conclusion": "success"}]
                 if checks is None else checks,
                 "forward_fix_evidence": forward_fix or {},
@@ -301,6 +625,20 @@ class CorrectedRevert(unittest.TestCase):
 
     def test_exact_revert_still_allows_merge(self):
         self.assertEqual(self.run_decision(exact=True, ci_inputs=())["rule"], "K-14")
+
+    def test_exact_revert_reads_the_target_branch(self):
+        repo, tip, head, tree = "r/x", "1" * 40, "2" * 40, "5" * 40
+        responses = {
+            f"repos/{repo}/branches/backend": {"commit": {"sha": tip}},
+            f"repos/{repo}/compare/{tip}...{head}": {"behind_by": 0},
+            f"repos/{repo}/git/commits/{head}": {"tree": {"sha": tree}},
+        }
+        with patch.object(pr_karar, "gh", side_effect=lambda command, target, *a: responses[target]):
+            self.assertTrue(pr_karar.restores_green_main(pull(repo=repo, head=head, base="backend"),
+                                                         ("3" * 40, tree), "backend"))
+            # Backend evidence does not count as main evidence.
+            self.assertFalse(pr_karar.restores_green_main(pull(repo=repo, head=head, base="backend"),
+                                                          ("3" * 40, tree), "main"))
 
 
 if __name__ == "__main__":
