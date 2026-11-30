@@ -19,6 +19,13 @@ import uret  # noqa: E402
 BASLIK = "## Kesin kural: commit, PR ve birleştirme"
 ORNEK = os.path.join(ROOT, "ornek-yerel.json")
 BEKLENEN_SAYI = 47
+KURAL_16 = (
+    "16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. "
+    "Tek istisna kural dosyasındaki U-7 kuralıdır. "
+    "Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. "
+    "`/fix` yorumu yazmayın. Çakışan PR'a `/merge` yorumu yazmayın. "
+    "ProPR çakışma çözmez ve dal güncellemez."
+)
 YEREL_DESEN = [
     re.compile(r"/Users/"),
     re.compile(r"/home/"),
@@ -85,6 +92,15 @@ class Uretim(unittest.TestCase):
         with open(yol, encoding="utf-8") as fh:
             metin = fh.read()
         self.assertIn(ornek["METAOPS_DIZINI"] + "/birlestirme/pr_karar.py", metin)
+
+    def test_16_kural_u7_istisnasini_tasir(self):
+        # Kural dosyasındaki T-11 ve U-7 kurallarının şablondaki karşılığıdır.
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                satirlar = fh.read().split("\n")
+            bolum = satirlar[satirlar.index(BASLIK):]
+            kural = [s for s in bolum if s.startswith("16. ")][:1]
+            self.assertEqual(kural, [KURAL_16], yol)
 
 
 class ParcaGuvenligi(unittest.TestCase):
