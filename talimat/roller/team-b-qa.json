@@ -35,6 +35,9 @@
       "bicim": "uygulayici-b"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "commit-pr"
     },
     {
