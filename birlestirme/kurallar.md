@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.0.2. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -307,7 +307,7 @@ QA PR'ı dener. QA geçerse Committer inceler ve etiketi koyar.
 Bu kural şu koşulda çalışır:
 
 - `auto-merge` etiketinden sonra yeni commit geldi.
-- Yeni commit yalnız main dalını PR dalına alan commit değil.
+- Yeni commit yalnız PR'ın hedef dalını PR dalına alan commit değil.
 
 Kabul düşer. QA ve Committer yeniden kabul eder.
 
@@ -481,5 +481,6 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 - 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
 - 1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.
-- 1.1.1 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
-- 1.1.2: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
+- 1.1.2 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
+- 1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).
+- 1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).

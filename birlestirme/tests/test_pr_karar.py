@@ -132,6 +132,20 @@ class Decide(unittest.TestCase):
                    {"oid": "8", "message": "Merge branch 'main' into pc/x", "author_emails": [ME], "committed_at": "2026-11-28T14:00:00Z"}]
         self.assertEqual(self.rule(pull(commits=commits)), "K-15")
 
+    def test_11c_backend_update_keeps_the_approval(self):
+        commits = [{
+            "oid": "9", "message": "Merge branch 'origin/backend'",
+            "author_emails": [ME], "committed_at": "2026-11-28T13:00:00Z",
+        }]
+        self.assertEqual(self.rule(pull(base="backend", commits=commits)), "K-15")
+
+    def test_11d_main_update_drops_approval_for_backend_pr(self):
+        commits = [{
+            "oid": "9", "message": "Merge branch 'origin/main'",
+            "author_emails": [ME], "committed_at": "2026-11-28T13:00:00Z",
+        }]
+        self.assertEqual(self.rule(pull(base="backend", commits=commits)), "K-11")
+
     def test_12_propr_not_ready_goes_to_author(self):
         self.assertEqual(self.rule(pull(propr_verdict="blocked")), "K-12")
 
