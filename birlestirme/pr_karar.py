@@ -12,6 +12,7 @@ Needs the gh CLI. The script only reads from GitHub and from the local ProPR API
 """
 import argparse
 import collections
+import datetime
 import fnmatch
 import json
 import os
@@ -260,7 +261,7 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
     if main_ci_red and not restores and forward.get("verified") is not True:
-        return {**blocked_main(base), **strict}
+        return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
     if not in_propr or protected or (main_ci_red and forward.get("verified")):
@@ -294,8 +295,20 @@ def propr_verdict(repo, number, token):
         return "unavailable"
 
 
-def label_time(repo, number, label):
-    events = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate")
+def label_time(repo, number, label, *, all_pages=False):
+    endpoint = "repos/%s/issues/%s/events" % (repo, number)
+    if all_pages:
+        pages = gh("api", endpoint, "--paginate", "--slurp")
+        relevant = [
+            event for page in pages for event in page
+            if event.get("event") in {"labeled", "unlabeled"}
+            and (event.get("label") or {}).get("name") == label
+        ]
+        if not relevant:
+            return None
+        latest = max(relevant, key=lambda event: (event["created_at"], event["event"] == "unlabeled"))
+        return latest["created_at"] if latest["event"] == "labeled" else None
+    events = gh("api", endpoint, "--paginate")
     times = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
     return max(times) if times else None
 
@@ -393,8 +406,24 @@ def comparison_paths(comparison, *, allow_added):
     return paths
 
 
-def restores_green_main(pr, green, base="main"):
-    """Check for an exact revert or a green revert with scoped corrections on the target branch."""
+def fresh_revert_security_label(pr, label):
+    if label not in pr["labels"]:
+        return False
+    try:
+        committed_at = next(
+            (commit.get("committed_at") for commit in pr["commits"] if commit["oid"] == pr["head"]), None
+        )
+        labelled_at = label_time(pr["repo"], pr["number"], label, all_pages=True)
+        timestamp_format = "%Y-%m-%dT%H:%M:%SZ"
+        return datetime.datetime.strptime(labelled_at, timestamp_format) > datetime.datetime.strptime(
+            committed_at, timestamp_format
+        )
+    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def restores_green_main(pr, green, base="main", *, settings=None):
+    """Return True for a verified revert, a K-16 decision for a blocked correction, or False."""
     repo, head = pr["repo"], pr["head"]
     try:
         if not safe_ref(base):
@@ -428,16 +457,36 @@ def restores_green_main(pr, green, base="main"):
         ci_inputs = protected_ci_inputs(repo)
         if not ci_inputs:
             return False
-        sensitive_files = [
-            file for file in correction["files"]
-            if any(path_matches(path, CI_PATHS + ci_inputs + TEST_PATHS)
-                   for path in (file["filename"], file.get("previous_filename", file["filename"])))
+        files_with_paths = [
+            (file, (file["filename"], file.get("previous_filename", file["filename"])))
+            for file in correction["files"]
         ]
-        if any(file["status"] in {"removed", "renamed"} for file in sensitive_files):
+        if any(path_matches(path, CI_PATHS) for _, paths in files_with_paths for path in paths):
             return False
-        if weakens_checks(sensitive_files, ci_inputs):
+        sensitive_files = []
+        protected_inputs = set()
+        for file, paths in files_with_paths:
+            inputs = {path for path in paths if path_matches(path, ci_inputs)}
+            if inputs or any(path_matches(path, TEST_PATHS) for path in paths):
+                if file["status"] in {"removed", "renamed"}:
+                    return False
+                sensitive_files.append(file)
+                protected_inputs.update(inputs)
+        if weakens_checks(sensitive_files, ()):
             return False
-        return gh("api", f"{root}/branches/{base}")["commit"]["sha"] == main
+        if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
+            return False
+        if protected_inputs:
+            if settings is None:
+                return False
+            label = settings["security_label"]
+            if not fresh_revert_security_label(pr, label):
+                return decision(
+                    "K-16", "Beklenir. Düzeltmeli geri alma korunan CI girdisine dokunuyor. "
+                    "SecOps farkı inceler. Uygunsa `%s` etiketini koyar." % label,
+                    "SecOps", paths=sorted(protected_inputs),
+                )
+        return True
     except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
         return False
 
@@ -795,12 +844,17 @@ def main(argv=None):
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
-        if red is True and result["rule"] == "K-16" and not is_stale(pr) and restores_green_main(pr, green, base):
-            pr["restores_green_main"] = True
-            result = decide(pr, settings, main_ci_red=red)
-        elif red is True and result["rule"] == "K-16":
-            pr["forward_fix"] = forward_fix_evidence(
-                pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
+        if red is True and result["rule"] == "K-16":
+            restore = False
+            if pr.get("checks") and not is_stale(pr):
+                restore = restores_green_main(pr, green, base, settings=settings)
+            if restore is True:
+                pr["restores_green_main"] = True
+            else:
+                if isinstance(restore, dict):
+                    pr["revert_decision"] = restore
+                pr["forward_fix"] = forward_fix_evidence(
+                    pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         if "strict" in pr.get("forward_fix", {}):
             result["strict"] = pr["forward_fix"]["strict"]
