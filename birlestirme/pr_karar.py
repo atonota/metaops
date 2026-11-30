@@ -464,6 +464,18 @@ def protected_ci_inputs(repo):
     return ()
 
 
+def check_aliases(repo):
+    """Trusted map from a check name on the target branch to its name on a pull request."""
+    try:
+        names = trusted_registry()["check_aliases"][repo]
+        if isinstance(names, dict) and all(
+                isinstance(name, str) and name.strip() for pair in names.items() for name in pair):
+            return dict(names)
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return {}
+
+
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
@@ -519,7 +531,10 @@ def commit_checks(repo, sha):
     ]
 
 
-def forward_fix_evidence(pr, ci_inputs=()):
+GREEN_OR_NOT_RUN = {"success", "skipped", "neutral"}
+
+
+def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
     """Read GitHub evidence for a forward fix. Unreadable evidence routes K-16 to RTE."""
     repo, head, number = pr["repo"], pr["head"], pr["number"]
     base = pr.get("base", "main")
@@ -559,12 +574,18 @@ def forward_fix_evidence(pr, ci_inputs=()):
             return evidence
         failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
                   if run["conclusion"] and run["conclusion"].upper() in FAILED]
-        if not required or not failed:
+        if not failed:
             return {**evidence, "unreadable": True}
         actual = commit_checks(repo, head)
+        if not required:
+            # The target branch has no required check. Then every check at the head must be green.
+            results = [(run["conclusion"] or "").lower() for run in actual]
+            if (any(run["status"] != "completed" for run in actual)
+                    or not set(results) <= GREEN_OR_NOT_RUN or "success" not in results):
+                return evidence
         for name, app, any_app in (
             [(name, app, app is None) for name, app in required]
-            + [(name, app, False) for name, app in failed]
+            + [((aliases or {}).get(name, name), app, False) for name, app in failed]
         ):
             matches = [run for run in actual if run["name"] == name
                        and (any_app or run["app"]["id"] == app)]
@@ -677,7 +698,8 @@ def main():
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)
         elif red is True and result["rule"] == "K-16":
-            pr["forward_fix"] = forward_fix_evidence(pr, protected_ci_inputs(pr["repo"]))
+            pr["forward_fix"] = forward_fix_evidence(
+                pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         if "strict" in pr.get("forward_fix", {}):
             result["strict"] = pr["forward_fix"]["strict"]

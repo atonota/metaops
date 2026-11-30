@@ -384,6 +384,14 @@ Geliştirici güncellenen dalı GitHub'a gönderir.
 
 Betik otomatik denetimleri PR'ın son commit'inde kontrol eder.
 Zorunlu denetimler ve main dalında düşen denetimler geçmelidir.
+Hedef dalda zorunlu denetim tanımlı olmayabilir.
+Bu durumda betik PR'ın son commit'indeki tüm denetimlere bakar.
+Tüm denetimler bitmiş olmalıdır. Hiçbir denetim kırmızı olmamalıdır.
+En az bir denetim yeşil olmalıdır.
+Bir denetimin adı dalda ve PR'da farklı olabilir.
+Örneğin dalda `Build and test`, PR'da `build-and-test` yazar.
+Betik bu eşlemeyi yalnız RTE'nin güvenilen kaydından okur.
+Eşleme yoksa betik işi Team SAFe RTE'ye verir.
 Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
 Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
 Bu ayar kapalıyken de ileri düzeltme için aynı koşullar geçerlidir.
@@ -472,3 +480,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
 - 1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.
 - 1.1.1 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
+- 1.1.2 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.

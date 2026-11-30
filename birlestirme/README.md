@@ -123,6 +123,9 @@ Kayıt dosyası şu biçimi kullanır:
   },
   "ci_inputs": {
     "sahip/depo": ["scripts/ci/**", "checks/runner.py"]
+  },
+  "check_aliases": {
+    "sahip/depo": {"Build and test": "build-and-test"}
   }
 }
 ```
@@ -156,6 +159,11 @@ RTE, birleştirme hesabının bu kuralı atlayamadığını doğrular.
 Betik kırık denetimi çalıştıran uygulamayı doğrulayamazsa K-16 sürer.
 Betik, zorunlu ve kırık denetimleri PR'ın tam commit kodunda arar.
 Bir denetim eksikse, atlandıysa ya da eski commit'e aitse K-16 sürer.
+Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar.
+Tüm denetimler bitmiş olmalıdır. Hiçbir denetim kırmızı olmamalıdır. En az bir denetim yeşil olmalıdır.
+Kırık denetimin adı dalda ve PR'da farklıysa RTE eşlemeyi `check_aliases` listesine yazar.
+Soldaki ad hedef daldaki addır. Sağdaki ad PR'daki addır.
+Eşleme yoksa betik K-16 kararı verir ve işi RTE'ye gönderir.
 Diğer kabul kapıları da uygulanır.
 
 CI dosyası ya da test dosyası silinirse SecOps etiketi gerekir.
