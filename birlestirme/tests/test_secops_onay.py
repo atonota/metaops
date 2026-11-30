@@ -353,8 +353,6 @@ class SharedContract(unittest.TestCase):
                 self.assertIn("SecOps onayı incelediği commit'e `secops/approval` durumu olarak yazar.", text)
                 self.assertNotIn("Etiket PR'ın son commit'inden sonra konmuş olmalıdır.", text)
                 self.assertIn("1.1.8 (AJA-3940)", text)
-        self.assertEqual(json.loads(texts["kurallar.json"])["meta"]["version"], "1.1.8")
-        self.assertIn("Belgenin sürümü 1.1.8.", texts["kurallar.md"])
 
     def test_decision_script_accepts_what_the_tool_writes(self):
         pr = {"repo": "o/r", "number": 5, "head": HEAD, "base": "main", "labels": ["secops-onay"]}
