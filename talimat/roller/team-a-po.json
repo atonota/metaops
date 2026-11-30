@@ -1,0 +1,50 @@
+{
+  "ad": "Team A PO",
+  "anahtar": "team-a-po",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Ürün sahibi",
+    "yonetici": "Team SAFe PM",
+    "bagli_ajanlar": [
+      "Team A QA",
+      "Team A UX Designer",
+      "Team A UX Developer",
+      "Team A DevOps",
+      "Team A Architect",
+      "Team A Prompt Engineer",
+      "Team A Frontend Developer",
+      "Team A Backend Developer",
+      "Team A Full Stack Developer",
+      "Team A Oracle",
+      "Team A Committer"
+    ]
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "po"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

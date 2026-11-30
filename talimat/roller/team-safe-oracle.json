@@ -1,0 +1,33 @@
+{
+  "ad": "Team SAFe Oracle",
+  "anahtar": "team-safe-oracle",
+  "takim": "Team SAFe",
+  "giris": {
+    "bicim": "safe",
+    "unvan": "Problem tanımlayıcı",
+    "yonetici": "Team SAFe Business Owner"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

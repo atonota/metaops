@@ -1,0 +1,41 @@
+{
+  "ad": "Team B Committer",
+  "anahtar": "team-b-committer",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Birleştirme sorumlusu",
+    "yonetici": "Team B PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "propr-birlestirme"
+    },
+    {
+      "ortak": "commit-pr",
+      "ek": "committer"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "committer-b"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

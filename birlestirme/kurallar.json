@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.0.4",
+    "version": "1.1.5",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -26,7 +26,13 @@
       "1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.",
       "1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).",
       "1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.",
-      "1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi."
+      "1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.",
+      "1.1.0: Diğer takımın Committer onayı ve ileri düzeltme kuralları eklendi (AJA-3391, AJA-3466).",
+      "1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.",
+      "1.1.2 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.",
+      "1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).",
+      "1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).",
+      "1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi."
     ]
   },
   "root_cause": {
@@ -258,6 +264,15 @@
     "evaluation": "Kurallar sırayla denenir. İlk uyan kural geçerlidir.",
     "rules": [
       {
+        "id": "K-19",
+        "conditions": [
+          "PR birleşmiş ya da kapalı."
+        ],
+        "action": "İş yoktur. Betik birleşmiş PR için birleşme commit'inin kodunu yazar.",
+        "owner": "none",
+        "note": "Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu \"bilinmiyor\" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269)."
+      },
+      {
         "id": "K-01",
         "conditions": [
           "PR taslak durumunda."
@@ -350,9 +365,18 @@
         "note": "Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
+        "id": "K-18",
+        "conditions": [
+          "Paperclip yazar ya da kabul kaydını doğrulayamadı."
+        ],
+        "action": "Team SAFe RTE kaydı inceler.",
+        "owner": "rte"
+      },
+      {
         "id": "K-10",
         "conditions": [
-          "PR'da `auto-merge` etiketi yok."
+          "PR'da `auto-merge` etiketi yok.",
+          "Yazar Committer ise diğer takımın Paperclip kabulü eksik."
         ],
         "action": "QA PR'ı dener. QA geçerse Committer inceler ve etiketi koyar.",
         "owner": "qa, sonra committer"
@@ -361,7 +385,7 @@
         "id": "K-11",
         "conditions": [
           "`auto-merge` etiketinden sonra yeni commit geldi.",
-          "Yeni commit yalnız main dalını PR dalına alan commit değil."
+          "Yeni commit yalnız PR'ın hedef dalını PR dalına alan commit değil."
         ],
         "action": "Kabul düşer. QA ve Committer yeniden kabul eder.",
         "owner": "qa, sonra committer",
@@ -417,12 +441,13 @@
       {
         "id": "K-16",
         "conditions": [
-          "Birleşmeden sonra main dalının CI'ı kırmızı oldu."
+          "Birleşmeden sonra main dalının CI'ı kırmızı oldu.",
+          "Betik main dalının denetimlerini doğrulayamadı."
         ],
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Betik bu koşulu kendisi denetler."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
@@ -677,11 +702,15 @@
     "security_label": "secops-onay",
     "risky_paths": [
       ".github/**",
-      ".propr/**"
+      ".propr/**",
+      "birlestirme/pr_karar.py",
+      "birlestirme/kurallar.json"
     ],
     "propr_protected_paths": [
+      ".github/**",
       ".propr/**"
     ],
+    "propr_protected_paths_note": "Bu liste metafrappe depolarındaki .propr/workflow.yml dosyasının auto_merge.protected_paths listesiyle aynı kalır.",
     "propr_repositories": [
       "metafrappe/backend",
       "metafrappe/frontend"
@@ -696,6 +725,14 @@
       "claude code",
       "^model\\s*:",
       "🤖"
-    ]
+    ],
+    "committer_teams": {
+      "team-a": [
+        "da9fed0d-e65f-48fe-a967-6dec8b551ad0"
+      ],
+      "team-b": [
+        "ccdf5fcc-a737-491b-b881-46c78b4af8fc"
+      ]
+    }
   }
 }
