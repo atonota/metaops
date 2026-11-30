@@ -8,6 +8,7 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - `claude-havuz/`: Paperclip ajanlarını Claude hesaplarına dağıtan havuz programı ve testleri.
 - `claude-havuz/sinirlar.json`: Havuzun L-2, L-3 ve L-4 sınırları. Dosyada sürüm numarası vardır. Kurallar şimdilik yalnız kayıt yazar. Betik hiçbir çalışmayı bekletmez ve durdurmaz. Kayıtlar `durum/sinir-kayit.jsonl` dosyasına düşer.
 - `orkestrator/`: Paperclip'i izleyen ve yöneten yardımcı betikler.
+- `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
 
 ## Kurallar
 
@@ -66,6 +67,12 @@ PAPERCLIP_CLAUDE_PARSE_JS=/tam/yol/parse.js \
 ```
 
 `parse.js` yolunu kurulu `@paperclipai/adapter-claude-local` paketinden alın.
+
+Nöbet betiklerinin testlerini çalıştırmak için:
+
+```bash
+python3 -I -m unittest discover -s nobet/tests
+```
 
 ## Lisans
 
