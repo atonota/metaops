@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -68,7 +69,8 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(checks=[{"name": "ci", "conclusion": "", "status": "IN_PROGRESS"}])), "K-04")
 
     def test_05_stale_branch_or_missing_ci_is_updated(self):
-        self.assertEqual(self.rule(pull(merge_state="BLOCKED")), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BEHIND")), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True)), "K-05")
         self.assertEqual(self.rule(pull(checks=[])), "K-05")
 
     def test_06_unknown_state_is_retried(self):
@@ -196,6 +198,106 @@ class Decide(unittest.TestCase):
             text = (result["action"] + " " + result["owner"]).lower()
             self.assertNotIn("kullanıcı", text)
             self.assertNotIn("müşteri", text)
+
+
+def git_merge_target(action):
+    import re
+    return re.findall(r"git merge origin/[\w./-]+", action)
+
+
+class TargetBranch(unittest.TestCase):
+    """The decision follows the branch the pull request targets (AJA-3602)."""
+
+    def test_t1_fields_ask_github_for_the_target_branch(self):
+        self.assertIn("baseRefName", pr_karar.PR_FIELDS.split(","))
+
+    def test_t1b_normalize_keeps_the_target_branch(self):
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
+               "baseRefName": "backend"}
+        with patch.object(pr_karar, "gh", return_value=[]):
+            pr = pr_karar.normalize("metafrappe/backend", raw, settings(), "fixture")
+        self.assertEqual(pr["base"], "backend")
+
+    def test_t2_backend_conflict_and_update_name_origin_backend(self):
+        conflict = pr_karar.decide(pull(base="backend", mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+        self.assertEqual(conflict["rule"], "K-02")
+        self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/backend"])
+        behind = pr_karar.decide(pull(base="backend", merge_state="BEHIND"), settings())
+        self.assertEqual(behind["rule"], "K-05")
+        self.assertEqual(git_merge_target(behind["action"]), ["git merge origin/backend"])
+        self.assertNotIn("main", behind["action"])
+
+    def test_t3_main_conflict_and_update_still_name_origin_main(self):
+        for pr in (pull(base="main", mergeable="CONFLICTING", merge_state="DIRTY"), pull(merge_state="DIRTY")):
+            self.assertEqual(git_merge_target(pr_karar.decide(pr, settings())["action"]), ["git merge origin/main"])
+        for pr in (pull(base="main", merge_state="BEHIND"), pull(merge_state="BEHIND")):
+            result = pr_karar.decide(pr, settings())
+            self.assertEqual(result["rule"], "K-05")
+            self.assertEqual(git_merge_target(result["action"]), ["git merge origin/main"])
+
+    def test_t4_target_branch_ci_is_read_for_k16(self):
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args[1])
+            return {"commit": {"sha": "c" * 40}}
+
+        green = [{"status": "completed", "conclusion": "success"}]
+        with patch.object(pr_karar, "gh", side_effect=fake_gh), \
+                patch.object(pr_karar, "commit_checks", return_value=green):
+            self.assertIs(pr_karar.base_is_red("metafrappe/backend", "backend"), False)
+        self.assertEqual(calls, ["repos/metafrappe/backend/branches/backend"])
+
+    def test_t4b_red_target_branch_stops_merge_and_names_the_branch(self):
+        result = pr_karar.decide(pull(base="backend"), settings(), main_ci_red=True)
+        self.assertEqual(result["rule"], "K-16")
+        self.assertIn("backend dalının CI'ı kırmızı", result["action"])
+        self.assertNotIn("main", result["action"])
+
+    def test_t4c_each_target_branch_is_judged_by_its_own_ci(self):
+        verdicts = {"main": True, "backend": False}
+        with patch.object(pr_karar, "base_is_red", side_effect=lambda repo, base: verdicts[base]) as reader:
+            cache = {}
+            self.assertIs(pr_karar.red_for_base("r/x", "backend", cache), False)
+            self.assertIs(pr_karar.red_for_base("r/x", "main", cache), True)
+            self.assertIs(pr_karar.red_for_base("r/x", "backend", cache), False)
+        self.assertEqual(reader.call_count, 2)
+
+    def test_t4d_unreadable_target_ci_is_unknown(self):
+        with patch.object(pr_karar, "base_is_red", side_effect=SystemExit("gh hata verdi")):
+            self.assertIsNone(pr_karar.red_for_base("r/x", "backend", {}))
+
+    def test_t5_blocked_is_k05_only_when_really_behind(self):
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=False)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=None)), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED")), "K-05")
+
+    def test_t5b_behind_reads_the_target_branch_distance(self):
+        seen = []
+
+        def fake_gh(*args):
+            seen.append(args[1])
+            return {"behind_by": 3}
+
+        with patch.object(pr_karar, "gh", side_effect=fake_gh):
+            self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), True)
+        self.assertEqual(seen, ["repos/r/x/compare/backend...%s" % ("a" * 40)])
+        with patch.object(pr_karar, "gh", return_value={"behind_by": 0}):
+            self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), False)
+        with patch.object(pr_karar, "gh", side_effect=SystemExit("gh hata verdi")):
+            self.assertIsNone(pr_karar.behind_base("r/x", "backend", "a" * 40))
+
+    def rule(self, pr):
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_t7_rule_history_has_the_script_fix_note(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.md"), encoding="utf-8") as fh:
+            history = fh.read().split("## Sürüm geçmişi", 1)[1]
+        notes = [line for line in history.splitlines() if "AJA-3602" in line]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Betik düzeltmesi", notes[0])
 
 
 if __name__ == "__main__":
