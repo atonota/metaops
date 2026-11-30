@@ -18,6 +18,7 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - `orkestrator/`: Paperclip'i izleyen ve yöneten yardımcı betikler.
 - `kurulum/canli-kurulum-kurali.md`: Depodaki dosyanın canlı kopyaya nasıl kurulacağını anlatır. Kuralın sahibi Team SAFe RM ajanıdır.
 - `claude-havuz/havuz-ayari-kurali.md`: Hangi hesabın yedek olduğunu ve ne zaman açılacağını anlatır. Kuralın sahibi Team SAFe RTE ajanıdır.
+- `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
 
 ## Kurallar
 
@@ -76,6 +77,12 @@ PAPERCLIP_CLAUDE_PARSE_JS=/tam/yol/parse.js \
 ```
 
 `parse.js` yolunu kurulu `@paperclipai/adapter-claude-local` paketinden alın.
+
+Nöbet betiklerinin testlerini çalıştırmak için:
+
+```bash
+python3 -I -m unittest discover -s nobet/tests
+```
 
 ## Lisans
 
