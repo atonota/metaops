@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.1.3",
+    "version": "1.1.4",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -30,7 +30,8 @@
       "1.1.0: Diğer takımın Committer onayı ve ileri düzeltme kuralları eklendi (AJA-3391, AJA-3466).",
       "1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.",
       "1.1.2 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.",
-      "1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789)."
+      "1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).",
+      "1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511)."
     ]
   },
   "root_cause": {
@@ -261,6 +262,15 @@
   "decision_table": {
     "evaluation": "Kurallar sırayla denenir. İlk uyan kural geçerlidir.",
     "rules": [
+      {
+        "id": "K-19",
+        "conditions": [
+          "PR birleşmiş ya da kapalı."
+        ],
+        "action": "İş yoktur. Betik birleşmiş PR için birleşme commit'inin kodunu yazar.",
+        "owner": "none",
+        "note": "Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu \"bilinmiyor\" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269)."
+      },
       {
         "id": "K-01",
         "conditions": [

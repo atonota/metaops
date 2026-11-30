@@ -102,6 +102,16 @@ def decide(pr, settings, main_ci_red=False):
     paths = pr.get("paths") or []
     commits = pr.get("commits") or []
 
+    # A merged or closed pull request has no work. GitHub reports UNKNOWN mergeability for it,
+    # so this rule must come before K-06 and every other rule (AJA-3269).
+    state = (pr.get("state") or "OPEN").upper()
+    if state == "MERGED":
+        merge_commit = pr.get("merge_commit") or ""
+        return decision("K-19", "PR birleşmiş, iş yok. Birleşme commit'i: %s." % (merge_commit or "bilinmiyor"), "Kimse",
+                        merge_commit=merge_commit)
+    if state == "CLOSED":
+        return decision("K-19", "PR kapalı, iş yok.", "Kimse")
+
     if pr.get("is_draft"):
         return decision("K-01", "Beklenir. Yazar taslağı bitirir.", "Geliştirici")
     if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
@@ -606,6 +616,7 @@ def normalize(repo, raw, settings, token):
     commits = gh("api", "repos/%s/pulls/%s/commits" % (repo, raw["number"]), "--paginate")
     pr = {
         "repo": repo, "number": raw["number"], "title": raw["title"], "head": raw["headRefOid"],
+        "state": raw.get("state") or "OPEN", "merge_commit": (raw.get("mergeCommit") or {}).get("oid"),
         "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
@@ -635,7 +646,7 @@ def qa_at_head(pr):
         return False
 
 
-PR_FIELDS = "number,title,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
+PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
 
 
 def main():
@@ -653,7 +664,7 @@ def main():
         raws = gh("pr", "list", "-R", args.repo, "--state", "open", "-L", "300", "--json", fields)
     # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
     for attempt in range(2):
-        unknown = [r for r in raws if r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
+        unknown = [r for r in raws if (r.get("state") or "OPEN") == "OPEN" and r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
         if not unknown:
             break
         time.sleep(4)
@@ -662,6 +673,14 @@ def main():
     red_cache, green_by_base = {}, {}
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
+        if (raw.get("state") or "OPEN") != "OPEN":
+            # Merged or closed: no GitHub or Paperclip evidence is needed for "no work".
+            pr = {"number": raw["number"], "title": raw["title"], "state": raw["state"],
+                  "merge_commit": (raw.get("mergeCommit") or {}).get("oid")}
+            result = decide(pr, settings)
+            result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
+            results.append(result)
+            continue
         pr = normalize(args.repo, raw, settings, token)
         base = pr.get("base", "main")
         # K-16 looks at the CI of the branch this pull request targets.
@@ -699,7 +718,7 @@ def main():
         print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
         if "strict" in r:
             print("    strict: %s" % json.dumps(r["strict"]))
-        for key in ("command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
+        for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
