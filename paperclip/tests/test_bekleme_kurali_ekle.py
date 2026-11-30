@@ -348,8 +348,9 @@ class TestKosul6AtomikYazma(Base):
     def test_script_uses_replace(self):
         with open(SCRIPT, encoding="utf-8") as fh:
             source = fh.read()
-        self.assertIn("os.replace(", source)
-        self.assertIn("tempfile.mkstemp(", source)
+        self.assertIn("os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)", source)
+        # The temp file is created with O_EXCL inside the checked folder fd (AJA-3710).
+        self.assertIn("os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", source)
 
 
 class TestKosul7TamEslesme(Base):
@@ -469,6 +470,151 @@ class TestTekrarCalisma(Base):
             self.assertEqual(self.read(p), text)
             self.assertEqual(os.stat(p).st_ino, inode)
             self.assertEqual(text.count(rule_lines()[0]), 1)
+
+
+def crlf(text):
+    return text.replace("\n", "\r\n")
+
+
+class TestCrlfSatirSonu(Base):
+    """AJA-3710: CRLF files match like LF files and keep CRLF line ends."""
+
+    def write_bytes(self, agent_id, data):
+        target = self.add_agent(agent_id, "Ajan CRLF", "")
+        with open(target, "wb") as fh:
+            fh.write(data)
+        return target
+
+    def read_bytes(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def assert_only_crlf(self, data):
+        self.assertEqual(data.count(b"\n"), data.count(b"\r\n"), "bare LF found")
+        self.assertNotIn(b"\r\r", data)
+
+    def test_crlf_devri_item_replaced_not_appended(self):
+        a = self.write_bytes(AID[1], crlf(WITH_DEVRI).encode("utf-8"))
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("eklendi", proc.stdout)
+        data = self.read_bytes(a)
+        self.assert_only_crlf(data)
+        after = data.decode("utf-8").replace("\r\n", "\n")
+        self.assertNotIn(OLD_LINE, after)
+        self.assertEqual(undo_parts(after, replaced_line=True), WITH_DEVRI)
+        self.assertLess(after.index(rule_lines()[0]),
+                        after.index("## Kesin kural: Co-Authored-By satırı eklenmez"))
+
+    def test_crlf_under_herkes(self):
+        a = self.write_bytes(AID[1], crlf(WITHOUT_DEVRI).encode("utf-8"))
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = self.read_bytes(a)
+        self.assert_only_crlf(data)
+        after = data.decode("utf-8").replace("\r\n", "\n")
+        self.assertEqual(undo_parts(after, replaced_line=False), WITHOUT_DEVRI)
+        self.assertLess(after.index(rule_lines()[0]), after.index("## Kesin kural: Co-Authored-By"))
+
+    def test_crlf_without_trailing_newline(self):
+        original = crlf(ONLY_TAIL.rstrip("\n"))
+        a = self.write_bytes(AID[1], original.encode("utf-8"))
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = self.read_bytes(a)
+        self.assert_only_crlf(data)
+        text = data.decode("utf-8")
+        self.assertTrue(text.startswith(original + "\r\n"))
+        self.assertTrue(text.endswith("\r\n".join(rule_lines()) + "\r\n"))
+
+    def test_crlf_second_run_is_zaten_var(self):
+        a = self.write_bytes(AID[1], crlf(WITH_DEVRI).encode("utf-8"))
+        self.assertEqual(self.run_script("--yaz").returncode, 0)
+        first = self.read_bytes(a)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("zaten-var\t", proc.stdout)
+        self.assertEqual(self.read_bytes(a), first)
+
+
+def load_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bekleme_kurali_ekle_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestUstKlasorSymlinkYarisi(Base):
+    """AJA-3710: a folder swapped for a symlink after the checks is refused at write time."""
+
+    def test_instructions_folder_swapped_before_write(self):
+        module = load_module()
+        target = self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI)
+        folder = os.path.dirname(target)
+        elsewhere = os.path.join(self.tmp.name, "baska")
+        os.makedirs(elsewhere)
+        decoy = os.path.join(elsewhere, "AGENTS.md")
+        with open(decoy, "w", encoding="utf-8") as fh:
+            fh.write(WITH_DEVRI)
+        moved = os.path.join(self.tmp.name, "tasinan")
+        real_transform = module.transform
+
+        def swapping_transform(text, rule):
+            result = real_transform(text, rule)
+            # Checks are done. Now swap the folder for a symlink.
+            os.rename(folder, moved)
+            os.symlink(elsewhere, folder)
+            return result
+
+        module.transform = swapping_transform
+        with FakeApi(self.agents) as api:
+            old_err, old_out = sys.stderr, sys.stdout
+            sys.stderr = sys.stdout = open(os.devnull, "w")
+            try:
+                code = module.main(["--url", api.url, "--sirket", COMPANY,
+                                    "--ajan-koku", self.root, "--yedek-klasoru", self.backup,
+                                    "--yaz"])
+            finally:
+                sys.stderr.close()
+                sys.stderr, sys.stdout = old_err, old_out
+        self.assertEqual(code, 1)
+        self.assertEqual(self.read(decoy), WITH_DEVRI)
+        self.assertEqual(sorted(os.listdir(elsewhere)), ["AGENTS.md"])
+        self.assertEqual(self.read(os.path.join(moved, "AGENTS.md")), WITH_DEVRI)
+
+    def test_agent_folder_swapped_before_write(self):
+        module = load_module()
+        target = self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI)
+        agent_dir = os.path.dirname(os.path.dirname(target))
+        elsewhere = os.path.join(self.tmp.name, "baska")
+        os.makedirs(os.path.join(elsewhere, "instructions"))
+        decoy = os.path.join(elsewhere, "instructions", "AGENTS.md")
+        with open(decoy, "w", encoding="utf-8") as fh:
+            fh.write(WITH_DEVRI)
+        moved = os.path.join(self.tmp.name, "tasinan")
+        real_transform = module.transform
+
+        def swapping_transform(text, rule):
+            result = real_transform(text, rule)
+            os.rename(agent_dir, moved)
+            os.symlink(elsewhere, agent_dir)
+            return result
+
+        module.transform = swapping_transform
+        with FakeApi(self.agents) as api:
+            old_err, old_out = sys.stderr, sys.stdout
+            sys.stderr = sys.stdout = open(os.devnull, "w")
+            try:
+                code = module.main(["--url", api.url, "--sirket", COMPANY,
+                                    "--ajan-koku", self.root, "--yedek-klasoru", self.backup,
+                                    "--yaz"])
+            finally:
+                sys.stderr.close()
+                sys.stderr, sys.stdout = old_err, old_out
+        self.assertEqual(code, 1)
+        self.assertEqual(self.read(decoy), WITH_DEVRI)
+        self.assertEqual(sorted(os.listdir(os.path.join(elsewhere, "instructions"))), ["AGENTS.md"])
 
 
 if __name__ == "__main__":

@@ -16,7 +16,6 @@ import re
 import shutil
 import stat
 import sys
-import tempfile
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -121,8 +120,14 @@ def sections(lines):
 
 
 def transform(text, rule):
-    """Return (status, new_text). Status is zaten-var, eslesme-yok or eklenecek."""
-    lines = text.split("\n")
+    """Return (status, new_text). Status is zaten-var, eslesme-yok or eklenecek.
+
+    Lines are compared without their line end, so LF and CRLF files match alike.
+    Inserted lines use CRLF when the file already has CRLF, otherwise LF.
+    """
+    raw = text.split("\n")
+    lines = [part[:-1] if part.endswith("\r") else part for part in raw]
+    cr = "\r" if "\r\n" in text else ""
     found = sections(lines)
     if rule[0] in found:
         return "zaten-var", text
@@ -131,7 +136,7 @@ def transform(text, rule):
         hits = [i for i in range(start, end) if lines[i] == OLD_LINE]
         if len(hits) != 1:
             return "eslesme-yok", text
-        lines[hits[0]] = NEW_LINE
+        raw[hits[0]] = NEW_LINE + raw[hits[0]][len(OLD_LINE):]
         anchor_end = end
     elif HERKES_HEADING in found:
         anchor_end = found[HERKES_HEADING][1]
@@ -140,11 +145,12 @@ def transform(text, rule):
     k = anchor_end
     while k > 0 and lines[k - 1] == "":
         k -= 1
+    block = [cr] + [line + cr for line in rule]
     if k == len(lines):
         # File has no trailing newline: keep the block separated and end with one.
-        new = lines[:k] + [""] + rule + [""]
+        new = raw[:k - 1] + [raw[k - 1] + cr] + block + [""]
     else:
-        new = lines[:k] + [""] + rule + lines[k:]
+        new = raw[:k] + block + raw[k:]
     return "eklenecek", "\n".join(new)
 
 
@@ -159,31 +165,83 @@ def check_backup_dir(path):
         probe = parent
 
 
-def write_file(path, agent_id, new_text, backup_dir):
-    mode = stat.S_IMODE(os.lstat(path).st_mode)
-    os.makedirs(backup_dir, mode=0o700, exist_ok=True)
-    backup = os.path.join(backup_dir, f"{agent_id}-AGENTS.md")
-    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
-        shutil.copyfileobj(src, out)
-        out.flush()
-        os.fsync(out.fileno())
-    os.chmod(backup, 0o600)
-    folder = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(prefix=".AGENTS.md.", dir=folder)
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_folder(root, path):
+    """Open the folder of `path` one part at a time, refusing any symlink.
+
+    Returns a directory fd. Every part from `root` down is opened with
+    O_NOFOLLOW relative to the previous fd, so a part swapped for a symlink
+    after the earlier checks makes the open fail.
+    """
+    rel = os.path.relpath(os.path.dirname(path), root)
+    parts = [] if rel == os.curdir else rel.split(os.sep)
+    if any(part in ("", os.curdir, os.pardir) for part in parts):
+        raise Stop(f"Hedef ajan klasörünün dışında: {path}")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
-            out.write(new_text)
-            out.flush()
-            os.fsync(out.fileno())
-        os.chmod(tmp, mode)
-        if os.path.islink(path):
-            raise Stop(f"Hedef yazma sırasında symlink oldu: {path}")
-        os.replace(tmp, path)
+        fd = os.open(root, DIR_FLAGS)
+    except OSError as exc:
+        raise Stop(f"Ajan kökü açılamadı ya da symlink: {root} ({exc.strerror})")
+    try:
+        for part in parts:
+            try:
+                next_fd = os.open(part, DIR_FLAGS, dir_fd=fd)
+            except OSError as exc:
+                raise Stop(f"Yolda symlink var ya da klasör değil, yazılmadı: {path} ({exc.strerror})")
+            os.close(fd)
+            fd = next_fd
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        os.close(fd)
         raise
+    return fd
+
+
+def write_file(path, agent_id, new_text, backup_dir, root):
+    name = os.path.basename(path)
+    dir_fd = open_folder(root, path)
+    try:
+        info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode):
+            raise Stop(f"Hedef yazma sırasında normal dosya değil: {path}")
+        mode = stat.S_IMODE(info.st_mode)
+        os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+        backup = os.path.join(backup_dir, f"{agent_id}-AGENTS.md")
+        src_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        with os.fdopen(src_fd, "rb") as src:
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                shutil.copyfileobj(src, out)
+                out.flush()
+                os.fsync(out.fileno())
+        os.chmod(backup, 0o600)
+        tmp = None
+        for _ in range(100):
+            candidate = f".AGENTS.md.{os.urandom(6).hex()}"
+            try:
+                fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=dir_fd)
+            except FileExistsError:
+                continue
+            tmp = candidate
+            break
+        if tmp is None:
+            raise Stop(f"Geçici dosya açılamadı: {path}")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
+                out.write(new_text)
+                out.flush()
+                os.fchmod(out.fileno(), mode)
+                os.fsync(out.fileno())
+            os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+            raise
+    finally:
+        os.close(dir_fd)
 
 
 def main(argv=None):
@@ -207,6 +265,7 @@ def main(argv=None):
         rule = read_rule()
         agents = read_agents(args.url, args.sirket, os.environ.get("PAPERCLIP_API_KEY"))
         targets = resolve_targets(agents, root, args.sirket)
+        real_root = os.path.realpath(root)
         if args.yaz:
             check_backup_dir(backup_dir)
         plans = []
@@ -226,7 +285,15 @@ def main(argv=None):
     for agent, path, status, text, new_text in plans:
         shown = status
         if status == "eklenecek" and args.yaz:
-            write_file(path, agent["id"], new_text, backup_dir)
+            try:
+                write_file(path, agent["id"], new_text, backup_dir, real_root)
+            except Stop as exc:
+                print(f"DURDU: {exc}", file=sys.stderr)
+                print(f"Bu dosya yazılmadı. Önce yazılan dosya sayısı: {counts.get('eklendi', 0)}",
+                      file=sys.stderr)
+                if counts.get("eklendi"):
+                    print(f"Yedek klasörü: {backup_dir}", file=sys.stderr)
+                return 1
             shown = "eklendi"
         counts[shown] = counts.get(shown, 0) + 1
         print(f"{shown}\t{agent.get('name', '')}\t{agent['id']}\t{path}")
