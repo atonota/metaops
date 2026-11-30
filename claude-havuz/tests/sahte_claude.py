@@ -22,11 +22,14 @@ def emit(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
 
-if scenario in {"result_then_hang", "error_then_hang", "result_then_init", "large_result_then_hang"}:
+if scenario in {"result_then_hang", "error_then_hang", "result_then_init", "result_then_waiting",
+                "large_result_then_hang"}:
     emit({"type": "result", "subtype": "success", "is_error": scenario == "error_then_hang",
           "result": "x" * (2 * 1024 * 1024) if scenario == "large_result_then_hang" else "tamam"})
     if scenario == "result_then_init":
         emit({"type": "system", "subtype": "init", "session_id": "s2"})
+    if scenario == "result_then_waiting":
+        emit("waiting")
     time.sleep(60)
     sys.exit(0)
 

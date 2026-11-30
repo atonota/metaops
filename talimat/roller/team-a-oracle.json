@@ -1,0 +1,33 @@
+{
+  "ad": "Team A Oracle",
+  "anahtar": "team-a-oracle",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Problem fark edici",
+    "yonetici": "Team A PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

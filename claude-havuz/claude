@@ -15,8 +15,16 @@ on macOS and in a Linux container:
   CLAUDE_HAVUZ_SIRA       optional per-agent preference order (tie-break only)
   CLAUDE_HAVUZ_01         "1" allows account 01 (the owner's own login)
   CLAUDE_HAVUZ_MODELLER   model fallback list
+  CLAUDE_HAVUZ_GEMINI    "1" enables the Gemini fallback
+  GEMINI_GERCEK_BIN       Gemini CLI path
   CLAUDE_HAVUZ_TZ         time zone used in limit messages
   MEMORY_HOME, MEMORY_MCP_CONFIG, MEMORY_SECRET_FILE  shared memory wiring
+  CLAUDE_HAVUZ_SINIRLAR   limits file for L-2, L-3 and L-4 (default <dir>/sinirlar.json)
+  CLAUDE_HAVUZ_YUK_TEST   tests only: replaces the measured 1-minute load
+
+Limits L-2 (load), L-3 (silence) and L-4 (run ceiling) run in record mode
+("kayit"): they write to the log and to durum/sinir-kayit.jsonl, one line per
+run. They never delay or stop a run. Customer decision, 29 Nov 2026.
 
 Markers in <dir>/durum:
   NN.dolu            account-wide limit until <epoch>
@@ -24,15 +32,19 @@ Markers in <dir>/durum:
   NN.giris           login broken until <epoch>
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
+from uuid import UUID
 
 try:
     from zoneinfo import ZoneInfo
@@ -55,7 +67,10 @@ BELLEK_GIZLI = os.environ.get("MEMORY_SECRET_FILE", os.path.join(BELLEK_DIR, "me
 DURUM = os.path.join(D, "durum")
 ROLLER = os.environ.get("CLAUDE_HAVUZ_ROLLER", os.path.join(D, "roller.json"))
 AJAN_ROLLER = os.environ.get("CLAUDE_HAVUZ_AJAN_ROLLER", os.path.join(D, "ajan-roller.json"))
+SINIRLAR = os.environ.get("CLAUDE_HAVUZ_SINIRLAR", os.path.join(D, "sinirlar.json"))
 LOG = os.path.join(D, "havuz.log")
+GEMINI = os.environ.get("CLAUDE_HAVUZ_GEMINI") == "1"
+GEMINI_BIN = os.environ.get("GEMINI_GERCEK_BIN", os.path.join(HOME, ".gemini/bin/agy"))
 LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
 GIRIS_SURE = 24 * 3600
@@ -170,7 +185,7 @@ def kullanim_yaz(veri):
     os.replace(yol + ".tmp", yol)
 
 
-def sec(model_sirasi, sid):
+def sec(model_sirasi, sid, *, kullanim_kaydet=True):
     """Pick (account, model). Prefer the session's account, then the least used one."""
     sira = hesaplar()
     with Kilit():
@@ -183,8 +198,9 @@ def sec(model_sirasi, sid):
             n = oturum_hesabi(sid, bos)
             if n is None:
                 n = min(bos, key=lambda h: (len(kul.get(h, [])), sira.index(h)))
-            kul.setdefault(n, []).append(t)
-            kullanim_yaz(kul)
+            if kullanim_kaydet:
+                kul.setdefault(n, []).append(t)
+                kullanim_yaz(kul)
             return n, model
     return None, None
 
@@ -302,8 +318,293 @@ def rol_ayari(n):
     return yol
 
 
+def sinirlari_oku():
+    """Limits file, or None when it is missing or broken. Never raises."""
+    try:
+        with open(SINIRLAR) as fh:
+            cfg = json.load(fh)
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("kurallar"), dict):
+            raise ValueError("kurallar yok")
+        return cfg
+    except (OSError, ValueError) as e:
+        if not isinstance(e, FileNotFoundError):
+            log("SINIRLAR OKUNAMADI %s: %s" % (SINIRLAR, e))
+        return None
+
+
+def ajan_rolu(cfg):
+    """Limit role of the agent, from its name in the agent-role mapping."""
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID", "")
+    try:
+        with open(AJAN_ROLLER) as fh:
+            ad = (json.load(fh).get(ajan) or {}).get("ad") or ""
+    except (OSError, ValueError, AttributeError):
+        ad = ""
+    roller = cfg.get("roller", {})
+    for rol, desenler in roller.get("sira", []):
+        if any(d in ad for d in desenler):
+            return rol
+    return roller.get("varsayilan_rol", "gelistirici")
+
+
+def sayi(deger):
+    """Number from a config value, or None when it is not a number."""
+    if isinstance(deger, bool):
+        return None
+    try:
+        return float(deger)
+    except (TypeError, ValueError):
+        return None
+
+
+def yuk_1dk():
+    test = os.environ.get("CLAUDE_HAVUZ_YUK_TEST")
+    if test:
+        return sayi(test)
+    try:
+        return round(os.getloadavg()[0], 2)
+    except OSError:
+        return None
+
+
+class SinirKaydi:
+    """Record-mode watcher for L-2, L-3 and L-4. It only writes records."""
+
+    def __init__(self, cfg, ajan):
+        self.cfg = cfg
+        self.kural = cfg["kurallar"]
+        self.ajan = ajan
+        self.rol = ajan_rolu(cfg)
+        self.basla = time.time()
+        self.son_cikti = self.basla
+        self.en_uzun = 0.0
+        self.l4 = "gecer"
+        self.kilit = threading.Lock()
+        self.izleyici = None
+        self.dur = threading.Event()
+        self.kayit = {"zaman": time.strftime("%Y-%m-%d %H:%M:%S"), "surum": cfg.get("surum"),
+                      "ajan": ajan, "rol": self.rol}
+
+    def baslangic(self):
+        k = self.kural.get("L-2")
+        if not k:
+            return
+        yuk = yuk_1dk()
+        esik = sayi(k.get("yuk_esigi", 36))
+        self.kayit["yuk_1dk"] = yuk
+        if self.rol not in k.get("kapsam", []):
+            self.kayit["L-2"] = "kapsam_disi"
+        elif esik is None:
+            self.kayit["L-2"] = "ayar_hatali"
+        elif yuk is not None and yuk > esik:
+            self.kayit["L-2"] = "bekletirdim"
+            log("L-2 bekletirdim kip=%s ajan=%s rol=%s yuk_1dk=%s esik=%s bekleme_payi_dk=%s" % (
+                k.get("kip"), self.ajan, self.rol, yuk, esik, k.get("bekleme_payi_dk")))
+        else:
+            self.kayit["L-2"] = "gecer"
+
+    def tavan_ham(self):
+        k = self.kural.get("L-4") or {}
+        tavanlar = k.get("tavan_dk")
+        return tavanlar.get(self.rol) if isinstance(tavanlar, dict) else None
+
+    def tavan_sn(self):
+        dk = sayi(self.tavan_ham())
+        return None if dk is None else dk * 60
+
+    def cikti(self):
+        t = time.time()
+        self.en_uzun = max(self.en_uzun, t - self.son_cikti)
+        self.son_cikti = t
+
+    def tavan_bak(self):
+        tavan = self.tavan_sn()
+        if tavan is None:
+            return
+        sure = time.time() - self.basla
+        with self.kilit:
+            if self.l4 != "gecer" or sure <= tavan:
+                return
+            self.l4 = "durdururdum"
+        log("L-4 durdururdum kip=%s ajan=%s rol=%s sure_dk=%.2f tavan_dk=%.2f" % (
+            self.kural["L-4"].get("kip"), self.ajan, self.rol, sure / 60, tavan / 60))
+
+    def izle(self):
+        aralik = max(0.1, sayi(self.cfg.get("kontrol_sn")) or 30.0)  # 0 would busy-spin
+        while not self.dur.wait(aralik):
+            try:
+                self.tavan_bak()
+            except Exception:
+                return
+
+    def baslat(self):
+        if self.tavan_sn() is not None:
+            self.izleyici = threading.Thread(target=self.izle, daemon=True)
+            self.izleyici.start()
+
+    def bitir(self, kod):
+        self.dur.set()
+        if self.izleyici:
+            self.izleyici.join(1)
+        self.cikti()
+        self.tavan_bak()
+        sure = time.time() - self.basla
+        self.kayit.update({"sure_sn": round(sure, 1), "en_uzun_sessizlik_sn": round(self.en_uzun, 1),
+                           "kod": kod})
+        if self.kural.get("L-4"):
+            if self.tavan_sn() is not None:
+                self.kayit["L-4"] = self.l4
+            else:
+                self.kayit["L-4"] = "kapsam_disi" if self.tavan_ham() is None else "ayar_hatali"
+        if self.kural.get("L-3"):
+            log("L-3 en_uzun_sessizlik_sn=%.1f ajan=%s rol=%s sure_sn=%.1f" % (
+                self.en_uzun, self.ajan, self.rol, sure))
+        yol = os.path.join(DURUM, "sinir-kayit.jsonl")
+        os.makedirs(DURUM, exist_ok=True)
+        try:
+            if os.path.getsize(yol) > LOG_MAX:
+                os.replace(yol, yol + ".1")
+        except OSError:
+            pass
+        with open(yol, "a") as fh:
+            fh.write(json.dumps(self.kayit, sort_keys=True) + "\n")
+
+
+def sinir_kaydi_ac():
+    try:
+        cfg = sinirlari_oku()
+        if cfg is None:
+            return None
+        sk = SinirKaydi(cfg, os.environ.get("PAPERCLIP_AGENT_ID", "yok"))
+        sk.baslangic()
+        sk.baslat()
+        return sk
+    except Exception as e:  # limits must never break a run
+        log("SINIR KAYDI HATASI %s" % e)
+        return None
+
+
 def sonuc_satiri(metin):
     return json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": metin})
+
+
+def emit(event):
+    print(json.dumps(event), flush=True)
+
+
+def kota_satiri(acilis):
+    print(sonuc_satiri("You've hit your limit · resets %s (%s)" % (saat_metni(acilis), TZ)), flush=True)
+
+
+def gecis(saglayici, neden):
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID")
+    if not ajan:
+        return
+    anahtar = hashlib.sha256(ajan.encode()).hexdigest()
+    with Kilit():
+        yol = os.path.join(DURUM, "yon-" + anahtar)
+        try:
+            with open(yol) as fh:
+                eski = fh.read()
+        except FileNotFoundError:
+            eski = "claude"
+        if eski == saglayici:
+            return
+        kayit = {
+            "zaman": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "ajan_id": ajan,
+            "is_id": os.environ.get("PAPERCLIP_TASK_ID"),
+            "calisma_id": os.environ.get("PAPERCLIP_RUN_ID"),
+            "yon": eski + ">" + saglayici,
+            "neden": neden,
+        }
+        try:
+            with open(AJAN_ROLLER) as fh:
+                ad = (json.load(fh).get(ajan) or {}).get("ad")
+                if isinstance(ad, str):
+                    kayit["ajan_adi"] = ad
+        except (OSError, ValueError):
+            pass
+        with open(os.path.join(D, "gecis.log"), "a") as fh:
+            fh.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+        with open(yol + ".tmp", "w") as fh:
+            fh.write(saglayici)
+        os.replace(yol + ".tmp", yol)
+
+
+def gemini_oturum_yolu(sid):
+    if not sid:
+        return None
+    try:
+        kimlik = str(UUID(sid))
+    except ValueError:
+        return None
+    return os.path.join(DURUM, "gemini-oturumlar", kimlik)
+
+
+def gemini_oturumu_yaz(sid):
+    yol = gemini_oturum_yolu(sid)
+    if yol:
+        os.makedirs(os.path.dirname(yol), exist_ok=True)
+        with open(yol, "a"):
+            pass
+
+
+def gemini_calistir(args, claude_acilis, gemini_session=None):
+    from gemini_kopru import UnsupportedClaudeOptions, command, translate
+
+    cocuk = None
+
+    def durdur(signum, _frame):
+        if cocuk and cocuk.poll() is None:
+            try:
+                cocuk.send_signal(signum)
+            except ProcessLookupError:
+                pass
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, durdur)
+    try:
+        with command(GEMINI_BIN, args, DURUM, gemini_session) as (argv, stdin):
+            env = dict(os.environ)
+            env.pop("MEMORY_API_KEY", None)
+            env.pop("CLAUDE_CONFIG_DIR", None)
+            cocuk = subprocess.Popen(argv, env=env, stdin=stdin, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors="replace")
+            with cocuk.stdout:
+                sonuc, kota, saniye = translate(cocuk.stdout, emit, gemini_oturumu_yaz)
+            kod = cocuk.wait()
+        if sonuc.get("session_id"):
+            gecis("gemini", "bütün Claude hesapları dolu")
+        if kota:
+            gemini_acilis = simdi() + saniye if saniye else claude_acilis
+            kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
+            return 1
+        if sonuc["is_error"] and not sonuc.get("session_id"):
+            sys.stderr.write("Gemini exited before starting a session\n")
+            kota_satiri(claude_acilis)
+            return 1
+        if kod and not sonuc["is_error"]:
+            sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
+        emit(sonuc)
+        return int(sonuc["is_error"])
+    except UnsupportedClaudeOptions:
+        sys.stderr.write("Gemini fallback cannot preserve the supplied Claude options\n")
+        kota_satiri(claude_acilis)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        sys.stderr.write("Gemini could not start with the supplied configuration\n")
+        kota_satiri(claude_acilis)
+        return 1
+    finally:
+        if cocuk and cocuk.poll() is None:
+            cocuk.terminate()
+            try:
+                cocuk.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                cocuk.kill()
+                cocuk.wait()
 
 
 def main():
@@ -315,16 +616,25 @@ def main():
     model_sirasi = ([istenen] if istenen else []) + [m for m in MODELLER if m != istenen]
     if not model_sirasi:
         model_sirasi = [None]
-    sid = arg_degeri(args, "--resume", "-r")
+    option_end = args.index("--") if "--" in args else len(args)
+    sid = arg_degeri(args[:option_end], "--resume", "-r")
+    yol = gemini_oturum_yolu(sid)
+    gemini_session = sid if yol and os.path.isfile(yol) else None
+    n, model = sec(model_sirasi, sid, kullanim_kaydet=not gemini_session)
+    if gemini_session and (not GEMINI or n is not None):
+        from gemini_kopru import result
 
-    n, model = sec(model_sirasi, sid)
+        # Paperclip recognizes this error and retries without --resume.
+        emit(result("No conversation found with session id: Claude cannot resume a Gemini session.", True))
+        return 1
+
     if n is None:
         acilis = en_erken_acilis(model_sirasi)
-        metin = "You've hit your limit · resets %s (%s)" % (saat_metni(acilis), TZ)
+        if GEMINI:
+            return gemini_calistir(args, acilis, gemini_session)
         log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar()),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
-        sys.stdout.write(sonuc_satiri(metin) + "\n")
-        sys.stdout.flush()
+        kota_satiri(acilis)
         sys.stderr.write("Claude havuzu: butun hesaplar ve modeller kullanim sinirinda\n")
         return 1
 
@@ -353,22 +663,60 @@ def main():
         args = ["--settings", ayar] + args
 
     log("hesap=%s model=%s ajan=%s" % (n, model or "varsayilan", os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
+    sk = sinir_kaydi_ac()
 
     cocuk = None
     son_sonuc = None
+    basarili_sonuc = False
     basarili_sonuc_yazildi = False
+    sonuc_yaziliyor = False
+    bekleyen_sigterm = False
     son_satir = ""
     json_cikti = False
+    kod = None
 
     def durdur(signum, _frame):
-        if cocuk and cocuk.poll() is None:
+        nonlocal bekleyen_sigterm
+        if signum == signal.SIGTERM and sonuc_yaziliyor:
+            bekleyen_sigterm = True
+            return
+        cocuk_kodu = cocuk.poll() if cocuk else None
+        if cocuk and cocuk_kodu is None:
             try:
                 cocuk.send_signal(signum)
             except OSError:
                 pass
-        if signum == signal.SIGTERM and basarili_sonuc_yazildi:
+        if signum == signal.SIGTERM and basarili_sonuc_yazildi and cocuk_kodu in (None, 0):
             raise SystemExit(0)
         raise SystemExit(128 + signum)
+
+    def basarili_satir_yaz(satir):
+        nonlocal basarili_sonuc_yazildi, sonuc_yaziliyor
+
+        # Publish the final byte without blocking. Defer SIGTERM only during
+        # this attempt, when the reader can see the completed result.
+        fd = sys.stdout.fileno()
+        son_bayt = satir[-1:].encode(sys.stdout.encoding, sys.stdout.errors)
+        sys.stdout.write(satir[:-1])
+        sys.stdout.flush()
+        while not basarili_sonuc_yazildi:
+            bloklu = os.get_blocking(fd)
+            sonuc_yaziliyor = True
+            try:
+                os.set_blocking(fd, False)
+                if not bekleyen_sigterm:
+                    yazilan = os.write(fd, son_bayt)
+                    son_bayt = son_bayt[yazilan:]
+                    basarili_sonuc_yazildi = not son_bayt
+            except BlockingIOError:
+                pass
+            finally:
+                os.set_blocking(fd, bloklu)
+                sonuc_yaziliyor = False
+            if bekleyen_sigterm:
+                durdur(signal.SIGTERM, None)
+            if not basarili_sonuc_yazildi:
+                select.select([], [fd], [])
 
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, durdur)
@@ -376,37 +724,44 @@ def main():
     try:
         cocuk = subprocess.Popen([GERCEK] + args, env=env, stdout=subprocess.PIPE, bufsize=1,
                                  universal_newlines=True, errors="replace")
+        if GEMINI:
+            gecis("claude", "hesap %s açıldı" % n)
         for satir in cocuk.stdout:
             s = satir.strip()
+            terminal = False
             if s:
                 son_satir = s
-            olay = None
-            if s.startswith("{"):
                 try:
-                    olay = json.loads(s)
+                    o = json.loads(s) if s.startswith("{") else None
                 except ValueError:
-                    pass
-                else:
+                    o = None
+                if isinstance(o, dict):
                     json_cikti = True
-            basarili_sonuc = False
-            if isinstance(olay, dict):
-                if olay.get("type") == "result":
-                    son_sonuc = olay
+                    terminal = o.get("type") == "result"
                     basarili_sonuc_yazildi = False
-                    basarili_sonuc = olay.get("subtype") == "success" and olay.get("is_error") is False
-                elif olay.get("type") == "system" and olay.get("subtype") == "init":
-                    basarili_sonuc_yazildi = False
-            sys.stdout.write(satir)
-            sys.stdout.flush()
-            if basarili_sonuc:
-                basarili_sonuc_yazildi = True
+                    basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
+                    if terminal:
+                        son_sonuc = o
+            if not (GEMINI and terminal):
+                if basarili_sonuc and terminal:
+                    basarili_satir_yaz(satir)
+                else:
+                    sys.stdout.write(satir)
+                    sys.stdout.flush()
+            if sk:
+                sk.cikti()
         kod = cocuk.wait()
     finally:
-        if bellek:
+        if bellek:  # remove the secret-bearing file before anything else
             try:
                 os.remove(bellek)
             except OSError:
                 pass
+        if sk:
+            try:
+                sk.bitir(kod)
+            except Exception as e:
+                log("SINIR KAYDI HATASI %s" % e)
 
     if son_sonuc is not None:
         hata = bool(son_sonuc.get("is_error")) or kod != 0
@@ -417,6 +772,7 @@ def main():
     else:
         hata, metin = False, ""
 
+    normalize_quota = GEMINI and son_sonuc is not None and hata and LIMIT_RE.search(metin)
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -427,11 +783,19 @@ def main():
         else:
             yaz(n + ".dolu", bitis)
             log("hesap=%s DOLU (hesap geneli) acilis=%s" % (n, time.strftime("%Y-%m-%d %H:%M", time.localtime(bitis))))
+
         if kod == 0:
             kod = 1
     elif hata and AUTH_RE.search(metin):
         yaz(n + ".giris", simdi() + GIRIS_SURE)
         log("hesap=%s GIRIS BOZUK; 24 saat atlanacak, elle giris gerekiyor" % n)
+    if normalize_quota:
+        kota_satiri(en_erken_acilis(model_sirasi))
+    elif GEMINI and son_sonuc is not None:
+        if basarili_sonuc and kod == 0:
+            basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
+        else:
+            emit(son_sonuc)
     return kod
 
 

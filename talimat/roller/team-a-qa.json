@@ -1,0 +1,47 @@
+{
+  "ad": "Team A QA",
+  "anahtar": "team-a-qa",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Kalite kontrol mühendisi",
+    "yonetici": "Team A PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "propr-cozum-denetleme"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "yerel-test",
+      "ek": "qa"
+    },
+    {
+      "ortak": "propr-review"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "uygulayici-a"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}
