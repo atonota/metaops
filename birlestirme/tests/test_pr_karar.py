@@ -691,13 +691,11 @@ class CorrectedRevert(unittest.TestCase):
             (True, "2026-11-30T09:59:59Z"), (True, "2026-11-30T10:00:00Z"),
         ):
             with self.subTest(labelled=labelled, timestamp=timestamp):
-                for acceptance in ("accepted", "unknown"):
-                    result = self.run_decision(path=path, changed_files=[file], labelled=labelled,
-                                               security_labelled_at=timestamp, risky_paths=(path,),
-                                               acceptance=acceptance)
-                    self.assertEqual(result["rule"], "K-16")
-                    self.assertEqual(result["owner"], "SecOps")
-                    self.assertEqual(result["paths"], [path])
+                result = self.run_decision(path=path, changed_files=[file], labelled=labelled,
+                                           security_labelled_at=timestamp)
+                self.assertEqual(result["rule"], "K-16")
+                self.assertEqual(result["owner"], "SecOps")
+                self.assertEqual(result["paths"], [path])
         result = self.run_decision(path=path, changed_files=[file], labelled=True,
                                    security_labelled_at="2026-11-30T10:00:01Z")
         self.assertEqual(result["rule"], "K-14")
@@ -714,14 +712,46 @@ class CorrectedRevert(unittest.TestCase):
             github.return_value = [[early], [fresh, removed]]
             self.assertIsNone(pr_karar.label_time("r/x", 149, "secops-onay", all_pages=True))
 
-    def test_ci_workflow_correction_keeps_k16_with_or_without_label(self):
+    def test_ci_workflow_correction_preserves_security_gate(self):
         path = ".github/workflows/ci.yml"
         for labelled in (False, True):
             with self.subTest(labelled=labelled):
                 result = self.run_decision(path=path, labelled=labelled, risky_paths=(".github/**",),
                                            security_labelled_at="2026-11-30T10:00:01Z")
-                self.assertEqual(result["rule"], "K-16")
-                self.assertEqual(result["owner"], "Committer")
+                self.assertEqual(result["rule"], "K-16" if labelled else "K-09")
+                self.assertEqual(result["owner"], "Committer" if labelled else "SecOps")
+
+    def test_forward_fix_takes_priority_over_corrected_revert(self):
+        for path in (".github/workflows/ci.yml", "scripts/ci/runner.sh"):
+            file = {"filename": path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                    "additions": 1, "deletions": 1}
+            for evidence, expected in {
+                "verified": ("K-14", "Committer"),
+                "unreadable": ("K-16", "Team SAFe RTE"),
+                "behind": ("K-05", "Geliştirici"),
+            }.items():
+                with self.subTest(path=path, evidence=evidence):
+                    result = self.run_decision(path=path, changed_files=[file], labelled=True,
+                                               security_labelled_at="2026-11-30T09:59:59Z",
+                                               forward_fix={evidence: True})
+                    self.assertEqual((result["rule"], result["owner"]), expected)
+
+    def test_corrected_revert_is_skipped_for_other_initial_decisions(self):
+        with patch.object(pr_karar, "restores_green_main") as restore:
+            result = self.run_decision(acceptance="unknown")
+        restore.assert_not_called()
+        self.assertEqual(result["rule"], "K-18")
+
+    def test_security_label_is_ignored_when_event_read_fails(self):
+        pr = pull(labels=["secops-onay"], head="a" * 40,
+                  commits=[{"oid": "a" * 40, "committed_at": "2026-11-30T10:00:00Z"}])
+        with patch.object(pr_karar, "label_time", side_effect=OSError):
+            self.assertFalse(pr_karar.fresh_revert_security_label(pr, "secops-onay"))
+
+    def test_security_label_is_ignored_when_head_is_missing(self):
+        pr = pull(labels=["secops-onay"], head="a" * 40)
+        with patch.object(pr_karar, "label_time", return_value="2026-11-30T10:00:01Z"):
+            self.assertFalse(pr_karar.fresh_revert_security_label(pr, "secops-onay"))
 
     def test_security_label_cannot_approve_invalid_corrections(self):
         for path, changes in (
