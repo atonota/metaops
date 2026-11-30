@@ -362,12 +362,20 @@ Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.
 
 main yeşil olunca birleştirme sürer. RTE bilgilendirilir.
 
-Bu duruş geri alma PR'ını kapsamaz. Koşul şudur:
+PR'ın son commit'i güncel main dalını içeriyorsa betik geri almayı denetler.
 
-- PR'ın ucu main dalını içerir.
-- PR'ın ucu son yeşil commit ile aynı içeriği taşır.
+PR'ın son commit'i son yeşil commit ile aynı içeriği taşıyorsa tam geri alma geçer.
 
-Betik bu koşulu kendisi denetler.
+Betik düzeltmeli geri alma için şu koşulları da denetler.
+
+- PR'daki bir commit son yeşil commit ile aynı içeriği taşır.
+- PR'ın son commit'indeki tüm CI denetimleri yeşildir.
+- Düzeltme yalnız son yeşil commit ile güncel main arasında değişen dosyalara dokunur.
+- Düzeltme son yeşil içeriğe yeni dosya eklemez.
+- Betik deponun CI dosyalarını güvenilen kayıttan okur.
+- Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz.
+
+Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
 
 İleri düzeltme, hatayı yeni bir değişiklikle gideren PR'dır.
 Betik PR dalını güncel main ile karşılaştırır.
@@ -462,3 +470,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 - 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
+- 1.1.1 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
