@@ -3,11 +3,14 @@
 
 Run: python3 -I -m unittest discover -s birlestirme/tests
 """
+import contextlib
 import copy
+import io
 import json
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -196,6 +199,93 @@ class Decide(unittest.TestCase):
             text = (result["action"] + " " + result["owner"]).lower()
             self.assertNotIn("kullanıcı", text)
             self.assertNotIn("müşteri", text)
+
+
+class CorrectedRevert(unittest.TestCase):
+    def run_decision(self, *, changed_files=None, checks=None, behind=0,
+                     matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None):
+        repo = "metafrappe/backend"
+        main, green, revert, head = (digit * 40 for digit in "1234")
+        green_tree, corrected_tree = (digit * 40 for digit in "56")
+        path = "apps/model/renamed.py"
+        root = f"repos/{repo}"
+        raw = {"number": 149, "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE"}
+        pr = pull(repo=repo, number=149, head=head, title="Geri alma",
+                  checks=pr_checks, commits=[{"oid": revert}, {"oid": head}])
+        if changed_files is None:
+            changed_files = [{"filename": path, "status": "modified"}]
+        responses = {
+            f"{root}/branches/main": {"commit": {"sha": main}},
+            f"{root}/compare/main...{head}": {"behind_by": behind},
+            f"{root}/actions/runs?branch=main&status=completed&per_page=40": {
+                "workflow_runs": [{"head_sha": green, "conclusion": "success"}],
+            },
+            f"{root}/git/commits/{green}": {"tree": {"sha": green_tree}},
+            f"{root}/git/commits/{head}": {
+                "tree": {"sha": green_tree if exact else corrected_tree},
+            },
+            f"{root}/compare/{main}...{head}": {"behind_by": behind, "total_commits": 2,
+                "commits": [
+                    {"sha": revert, "commit": {"tree": {
+                        "sha": green_tree if matching_commit else corrected_tree}}},
+                    {"sha": head, "commit": {"tree": {"sha": corrected_tree}}},
+                ]},
+            f"{root}/compare/{green}...{main}": {
+                "behind_by": 0, "files": [{"filename": path, "status": "modified"}],
+            },
+            f"{root}/compare/{green}...{head}": {"behind_by": 0, "files": changed_files},
+        }
+
+        def github(command, target, *args):
+            return raw if command == "pr" else responses[target]
+
+        output = io.StringIO()
+        config = settings(propr_repositories=[])
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", repo, "--pr", "149", "--json"]))
+            for name, value in {
+                "gh_token": "",
+                "load_settings": config,
+                "normalize": pr,
+                "paperclip_evidence": "accepted",
+                "qa_at_head": True,
+                "main_is_red": True,
+                "commit_checks": [{"status": "completed", "conclusion": "success"}]
+                if checks is None else checks,
+                "forward_fix_evidence": forward_fix or {},
+            }.items():
+                stack.enter_context(patch.object(pr_karar, name, return_value=value))
+            stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            pr_karar.main()
+        return json.loads(output.getvalue())[0]
+
+    def test_corrected_revert_allows_merge(self):
+        result = self.run_decision()
+        self.assertEqual(result["rule"], "K-14")
+        self.assertIn("gh pr merge 149", result["command"])
+
+    def test_ineligible_corrected_reverts_stay_blocked(self):
+        for name, inputs in {
+            "unrelated": {"changed_files": [{"filename": "other.py", "status": "modified"}]},
+            "added": {"changed_files": [{"filename": "new.py", "status": "added"}]},
+            "copied": {"changed_files": [{"filename": "apps/model/renamed.py", "status": "copied"}]},
+            "red": {"checks": [{"status": "completed", "conclusion": "failure"}]},
+            "no checks": {"checks": []},
+            "behind": {"behind": 1},
+            "no revert": {"matching_commit": False},
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.run_decision(**inputs)["rule"], "K-16")
+
+    def test_existing_red_and_outdated_branch_decisions_keep_priority(self):
+        red_checks = [{"status": "COMPLETED", "conclusion": "FAILURE"}]
+        self.assertEqual(self.run_decision(pr_checks=red_checks)["rule"], "K-03")
+        result = self.run_decision(behind=1, forward_fix={"behind": True})
+        self.assertEqual(result["rule"], "K-05")
+
+    def test_exact_revert_still_allows_merge(self):
+        self.assertEqual(self.run_decision(exact=True)["rule"], "K-14")
 
 
 if __name__ == "__main__":
