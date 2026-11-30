@@ -412,5 +412,41 @@ class ReviewFindings(unittest.TestCase):
             self.assertIn(rule, note)
 
 
+class SecondReviewFindings(unittest.TestCase):
+    """The two findings of the AJA-3721 review (AJA-3714)."""
+
+    def test_s1_wrong_typed_distance_is_unknown(self):
+        for value in (True, False, -1, -5, "3", 3.0, None, [], {}):
+            with self.subTest(value=value):
+                with patch.object(pr_karar, "gh", return_value={"behind_by": value}):
+                    behind = pr_karar.behind_base("r/x", "backend", "a" * 40)
+                self.assertIsNone(behind)
+                pr = pull(merge_state="BLOCKED", behind=behind, checks=[])
+                self.assertNotEqual(pr_karar.decide(pr, settings())["rule"], "K-05")
+
+    def test_s1b_real_distances_still_work(self):
+        for value, expected in ((0, False), (1, True), (7, True)):
+            with patch.object(pr_karar, "gh", return_value={"behind_by": value}):
+                self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), expected)
+
+    def test_s2_dash_and_head_names_never_reach_a_decision_text(self):
+        for bad in ("-x", "HEAD", "-", "--force"):
+            with self.subTest(bad=bad):
+                self.assertFalse(pr_karar.safe_ref(bad))
+                self.assertEqual(pr_karar.branch_label(bad), "Hedef")
+                for pr in (pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"),
+                           pull(base=bad, merge_state="BEHIND"), pull(base=bad, checks=[])):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertNotIn(bad, json.dumps(result, ensure_ascii=False))
+                self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+                self.assertNotIn(bad, pr_karar.unverified_base_text(bad))
+
+    def test_s2b_names_that_only_contain_dash_or_head_still_work(self):
+        for good in ("main", "backend", "a-x", "HEADS", "feature/HEAD-fix", "x-y"):
+            with self.subTest(good=good):
+                self.assertTrue(pr_karar.safe_ref(good))
+
+
 if __name__ == "__main__":
     unittest.main()
