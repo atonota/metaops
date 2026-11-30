@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.1.8. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.9. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -289,9 +289,13 @@ GitHub'ın dal güncelleme düğmesi committer alanına GitHub yazar. Yazar bu c
 Bu kural şu koşulda çalışır:
 
 - PR riskli bir yolu değiştiriyor.
-- PR'da `secops-onay` etiketi yok.
+- PR'da `secops-onay` etiketi yok ya da son commit'te başarılı `secops/approval` durumu yok.
 
-SecOps PR'ı inceler. Uygunsa etiketi koyar.
+SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.
+
+`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır.
+
+Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
 
 Riskli yol listesini System Architect ve SecOps genişletir.
 
@@ -507,3 +511,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.1.6 (AJA-3886): Betik düzeltmesi. K-16 denetim adı eşlemesi sıkılaştı. Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer. İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar. Bir PR denetimi iki kırık denetimi karşılamaz. Bulgular AJA-3879 incelemesinden geldi.
 - 1.1.7 (AJA-3921): K-16 düzeltmeli geri alma koşulu değişti. Düzeltme korunan CI girdisine dokunabilir. Koşul güncel `secops-onay` etiketidir. Etiket yoksa ya da eskiyse betik ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir. CI dosyaları bu istisnaya girmez. Test kuralı değişmedi. Karar Team SAFe RTE'nindir (AJA-3920). Öneri System Architect'indir. İleri düzeltme yolu değişmedi.
 - 1.1.8 (AJA-3940): K-16 düzeltmeli geri alma koşulu değişti. SecOps onayı PR'ın son commit'ine bağlandı. SecOps onayı `secops_onay.py` aracıyla `secops/approval` durumu olarak yazar. Betik etiketi ve durumu birlikte arar. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. İleri düzeltme yolu değişmedi. Bulgu AJA-3934 işindedir. Tasarım System Architect'indir (AJA-3939).
+- 1.1.9 (AJA-4001): K-09 kural metni değişti. Metin son commit'teki `secops/approval` durumunu anlatır. `secops-onay` etiketi tek başına yetmez. Betiğin davranışı değişmedi. Betik bu denetimi AJA-3989 işinde aldı. Karar Team SAFe RTE'nindir (AJA-3999).
