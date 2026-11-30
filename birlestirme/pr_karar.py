@@ -110,8 +110,17 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
         return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
-    if main_ci_red and is_stale(pr):
-        return blocked_main(base)
+    forward = pr.get("forward_fix") or {}
+    strict = {"strict": forward["strict"]} if "strict" in forward else {}
+    if main_ci_red and not pr.get("restores_green_main") and forward.get("behind"):
+        return decision("K-05", "Geliştirici dalı yerelde günceller ve GitHub'a gönderir.",
+                        "Geliştirici", command="git merge origin/%s" % base, **strict)
+    if main_ci_red and not pr.get("restores_green_main"):
+        if forward.get("unreadable"):
+            return decision("K-16", "Betik dalı veya CI sonucunu doğrulayamadı. RTE kaydı inceler.",
+                            "Team SAFe RTE", **strict)
+        if is_stale(pr) or not checks:
+            return {**blocked_main(base), **strict}
     # BLOCKED without checks updates the branch only when it is really behind. Otherwise K-06 retries.
     if is_stale(pr) or (not checks and pr.get("merge_state") != "BLOCKED"):
         return decision("K-05", "Dal yerelde `git merge origin/%s` ile güncel %s dalıyla birleştirilir ve GitHub'a gönderilir." % (base, base),
@@ -139,7 +148,6 @@ def decide(pr, settings, main_ci_red=False):
                 return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
                                 "Geliştirici", commit=(commit.get("oid") or "")[:8])
             return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
-    forward = pr.get("forward_fix") or {}
     risky = sorted(
         {p for p in paths if path_matches(p, settings["risky_paths"])}
         | set(forward.get("deleted_sensitive") or [])
@@ -170,11 +178,11 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
     if main_ci_red and not restores and forward.get("verified") is not True:
-        return blocked_main(base)
+        return {**blocked_main(base), **strict}
     # K-16 must not stop the one pull request that returns main to its last green content.
     note = ("%s dalı kırmızı. Bu PR %s dalını son yeşil içeriğe döndürür. " % (base, base)) if main_ci_red and restores else ""
     if not in_propr or protected or (main_ci_red and forward.get("verified")):
-        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
+        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
     if settings.get("propr_merge_access") != "ready":
         return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
@@ -424,60 +432,77 @@ def commit_checks(repo, sha):
 
 
 def forward_fix_evidence(pr, ci_inputs=()):
-    """Read GitHub evidence for a forward fix. Unknown evidence keeps K-16."""
+    """Read GitHub evidence for a forward fix. Unreadable evidence routes K-16 to RTE."""
     repo, head, number = pr["repo"], pr["head"], pr["number"]
     base = pr.get("base", "main")
+    evidence = {}
     try:
-        if not ci_inputs or not SHA.fullmatch(head) or not SAFE_REF.fullmatch(base or ""):
+        if not SAFE_REF.fullmatch(base or ""):
             return {}
+        if not SHA.fullmatch(head):
+            return {"unreadable": True}
         root = f"repos/{repo}"
         branch = gh("api", f"{root}/branches/{base}")
         main = branch["commit"]["sha"]
-        if not SHA.fullmatch(main) or gh("api", f"{root}/compare/{main}...{head}")["behind_by"] != 0:
-            return {}
+        if not SHA.fullmatch(main):
+            return {"unreadable": True}
+        behind = gh("api", f"{root}/compare/{main}...{head}")["behind_by"]
+        if type(behind) is not int or behind < 0:
+            return {"unreadable": True}
         rules = gh("api", f"{root}/rules/branches/{base}")
         protections = [rule["parameters"] for rule in rules if rule["type"] == "required_status_checks"]
         required = [(check["context"], check.get("integration_id"))
                     for policy in protections for check in policy["required_status_checks"]]
-        classic = branch["protection"].get("required_status_checks") or {"enforcement_level": "off"}
-        if classic.get("enforcement_level") != "off":
+        classic_summary = branch["protection"].get("required_status_checks") or {}
+        strict = False
+        if classic_summary and classic_summary.get("enforcement_level") != "off":
             classic = gh("api", f"{root}/branches/{base}/protection/required_status_checks")
+            strict = classic["strict"]
             required.extend((check["context"], (check.get("app_id") if check.get("app_id") != -1 else None)) for check in classic.get("checks", []))
             names = {name for name, _ in required}
             required.extend((name, None) for name in classic["contexts"] if name not in names)
-        if not (classic.get("strict") is True or any(
-                policy["strict_required_status_checks_policy"] is True
-                and policy["required_status_checks"] for policy in protections)):
-            return {}
+        ruleset_strict = [policy["strict_required_status_checks_policy"] for policy in protections]
+        if not all(isinstance(value, bool) for value in [strict, *ruleset_strict]):
+            return {"unreadable": True}
+        evidence["strict"] = strict or any(ruleset_strict)
+        if behind:
+            return {**evidence, "behind": True}
+        if not ci_inputs:
+            return evidence
         failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
                   if run["conclusion"] and run["conclusion"].upper() in FAILED]
-        if not required or not failed or any(app is None for _, app in failed):
-            return {}
+        if not required or not failed:
+            return {**evidence, "unreadable": True}
         actual = commit_checks(repo, head)
-        for name, app in required + failed:
+        for name, app, any_app in (
+            [(name, app, app is None) for name, app in required]
+            + [(name, app, False) for name, app in failed]
+        ):
             matches = [run for run in actual if run["name"] == name
-                       and (app is None or run["app"]["id"] == app)]
-            if len(matches) != 1 or (matches[0]["status"], matches[0]["conclusion"]) != ("completed", "success"):
-                return {}
+                       and (any_app or run["app"]["id"] == app)]
+            if len(matches) != 1:
+                return {**evidence, "unreadable": True}
+            if (matches[0]["status"], matches[0]["conclusion"]) != ("completed", "success"):
+                return evidence
         raw = gh("api", f"{root}/pulls/{number}")
         files = gh("api", f"{root}/pulls/{number}/files?per_page=100")
         if (raw["head"]["sha"] != head or raw["base"]["ref"] != base
                 or raw["base"]["sha"] != main or not files or raw["changed_files"] != len(files)):
-            return {}
+            return evidence
         if is_stale(pr):
-            return {}
+            return evidence
         deleted = [file.get("previous_filename", file["filename"]) for file in files
                    if file["status"] in {"removed", "renamed"}
                    and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + ci_inputs + TEST_PATHS)]
         if deleted and "secops-onay" not in pr["labels"]:
-            return {"deleted_sensitive": deleted}
+            return {**evidence, "deleted_sensitive": deleted}
         if deleted or weakens_checks(files, ci_inputs):
-            return {}
+            return evidence
         if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
-            return {}
-        return {"verified": True}
+            return {**evidence, "unreadable": True}
+        return {**evidence, "verified": True}
     except (SystemExit, OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, AttributeError):
-        return {}
+        return {**evidence, "unreadable": True}
 
 
 def normalize(repo, raw, settings, token):
@@ -566,6 +591,8 @@ def main():
         elif red is True and result["rule"] == "K-16":
             pr["forward_fix"] = forward_fix_evidence(pr, protected_ci_inputs(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
+        if "strict" in pr.get("forward_fix", {}):
+            result["strict"] = pr["forward_fix"]["strict"]
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
     if args.json:
@@ -575,6 +602,8 @@ def main():
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
         print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
+        if "strict" in r:
+            print("    strict: %s" % json.dumps(r["strict"]))
         for key in ("command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
