@@ -20,4 +20,4 @@ Kuralların tamamı `{{METAOPS_DIZINI}}/birlestirme/kurallar.md` dosyasındadır
 13. Kabulün işareti `auto-merge` etiketidir. SecOps onayının işareti `secops-onay` etiketidir.
 14. Orkestratör birleştirme yapmaz. Orkestratörden birleştirme istemeyin.
 15. PR'da çakışma varsa yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir. ProPR çakışma çözmez.
-16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. Çakışan PR'a `/merge` yorumu yazmayın. ProPR yalnız inceler ve birleştirir.
+16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. Tek istisna kural dosyasındaki U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazmayın. Çakışan PR'a `/merge` yorumu yazmayın. ProPR çakışma çözmez ve dal güncellemez.

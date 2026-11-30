@@ -1,0 +1,46 @@
+# Ortak kimlik ve mesaj denetimi (K-07 ve K-08).
+# Kural kodu yalnız birlestirme/pr_karar.py içindedir. Bu dosya kuralı yazmaz, yalnız çağırır.
+# Kip birlestirme/kurallar.json içindeki commit_audit_mode ayarından okunur.
+# Çağıran depo bu dosyayı sabit commit koduyla çağırır ve aynı kodu metaops-ref olarak verir.
+name: Kimlik denetimi
+
+on:
+  workflow_call:
+    inputs:
+      metaops-ref:
+        description: Denetim kodunun alınacağı metaops commit kodu (tam SHA).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  kimlik-denetimi:
+    name: kimlik-denetimi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Denetim kodunu al
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: karacaismail/metaops
+          ref: ${{ inputs.metaops-ref }}
+          path: .metaops-denetim
+          persist-credentials: false
+      - name: PR commit listesini indir
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/pulls/$PR/commits" --paginate > "$RUNNER_TEMP/commits.json"
+      - name: K-07 ve K-08 denetimi
+        if: github.event_name == 'pull_request'
+        run: |
+          set -o pipefail
+          python3 -I .metaops-denetim/birlestirme/pr_karar.py denetim --commits "$RUNNER_TEMP/commits.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: PR dışı olay
+        if: github.event_name != 'pull_request'
+        run: echo "Bu olay bir PR değil. Denetim yalnız PR'da çalışır." | tee -a "$GITHUB_STEP_SUMMARY"

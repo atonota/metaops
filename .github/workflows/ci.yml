@@ -31,3 +31,32 @@ jobs:
         run: python3 -I -B -m unittest discover -s talimat/tests
       - name: Task template tests
         run: python3 -I -m unittest discover -s gorev-sablonu/tests
+
+  kimlik-denetimi:
+    name: kimlik-denetimi
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/kimlik-denetimi.yml
+    with:
+      metaops-ref: ${{ github.event.pull_request.head.sha }}
+
+  havuz-testleri:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Paperclip ayrıştırıcısını kur
+        run: npm install --ignore-scripts --no-audit --no-fund --prefix "${RUNNER_TEMP}/paperclip-parser" @paperclipai/adapter-claude-local@2026.1117.0
+      - name: Havuz testlerini çalıştır
+        env:
+          PAPERCLIP_CLAUDE_PARSE_JS: ${{ runner.temp }}/paperclip-parser/node_modules/@paperclipai/adapter-claude-local/dist/server/parse.js
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          test -f "$PAPERCLIP_CLAUDE_PARSE_JS"
+          python3 -B -m unittest discover -s claude-havuz/tests -v
