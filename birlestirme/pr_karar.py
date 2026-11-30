@@ -7,6 +7,7 @@ that matched, the work to do and the role that does it. It never returns
 
 Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
+  pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -56,6 +57,84 @@ def decision(rule, action, owner, **extra):
     result = {"rule": rule, "action": action, "owner": owner}
     result.update(extra)
     return result
+
+
+AUDIT_MODES = ("rapor", "durdur")
+
+
+def commit_violations(commits, settings):
+    """Every K-07 and K-08 violation, K-07 first. decide() and the audit both use this code."""
+    found = []
+    for commit in commits:
+        line = forbidden_line(commit.get("message") or "", settings["forbidden_commit_line_patterns"])
+        if line:
+            found.append(decision("K-07", "Yazar commit mesajındaki yasak satırı siler ve dalı --force-with-lease ile gönderir.", "Geliştirici",
+                                  commit=(commit.get("oid") or "")[:8], line=line))
+    for commit in commits:
+        oid = (commit.get("oid") or "")[:8]
+        emails = set(commit.get("author_emails") or [])
+        if emails and emails != {settings["allowed_author_email"]}:
+            found.append(decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
+                                  commit=oid))
+            continue
+        committer = commit.get("committer_email")
+        if committer and committer != settings["allowed_author_email"]:
+            # GitHub writes itself as committer. That is accepted only on the merge commit of a pull request.
+            if commit.get("committer_name") == "GitHub" and MERGED_PULL_REQUEST.match(commit.get("message") or ""):
+                continue
+            if commit.get("committer_name") == "GitHub":
+                found.append(decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
+                                      "Geliştirici", commit=oid))
+            else:
+                found.append(decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=oid))
+    return found
+
+
+def commit_from_api(c):
+    """One commit from the GitHub REST list, in the shape the rules read."""
+    commit = c.get("commit") or {}
+    author = commit.get("author") or {}
+    committer = commit.get("committer") or {}
+    return {"oid": c.get("sha") or "", "message": commit.get("message") or "",
+            "author_emails": [author.get("email")], "committer_email": committer.get("email"),
+            "committer_name": committer.get("name"), "committed_at": committer.get("date")}
+
+
+def read_commit_pages(path):
+    """`gh api --paginate` writes one JSON array per page. Join the pages into one list."""
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    decoder, pos, commits = json.JSONDecoder(), 0, []
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            return commits
+        page, pos = decoder.raw_decode(text, pos)
+        commits.extend(page if isinstance(page, list) else [page])
+
+
+def audit(commits_path, mode):
+    """Print K-07 and K-08 violations. Return 1 only in "durdur" mode with a violation."""
+    settings = load_settings()
+    mode = mode or settings.get("commit_audit_mode")
+    if mode not in AUDIT_MODES:
+        raise SystemExit("Bilinmeyen kip: %r. Kip \"rapor\" ya da \"durdur\" olur." % mode)
+    commits = [commit_from_api(c) for c in read_commit_pages(commits_path)]
+    found = commit_violations(commits, settings)
+    level = "error" if mode == "durdur" else "warning"
+    print("Kimlik ve mesaj denetimi. Kip: %s. %d commit denetlendi." % (mode, len(commits)))
+    for v in found:
+        detail = " Satır: %s" % v["line"] if v.get("line") else ""
+        print("::%s title=%s::Commit %s. %s%s" % (level, v["rule"], v["commit"], v["action"], detail))
+    if not found:
+        print("İhlal yok.")
+        return 0
+    print("%d ihlal bulundu." % len(found))
+    if mode == "durdur":
+        return 1
+    print("Kip \"rapor\" olduğu için PR durdurulmadı.")
+    return 0
 
 
 # The target name goes into decision texts and GitHub API paths. Anything outside this set is treated as unknown.
@@ -164,25 +243,9 @@ def decide(pr, settings, main_ci_red=False):
     if (pr.get("merge_state") == "UNKNOWN" or pr.get("mergeable") == "UNKNOWN"
             or (pr.get("merge_state") == "BLOCKED" and (pr.get("behind") is None or not checks))):
         return decision("K-06", "Betik 10 dakika sonra yeniden çalıştırılır. Üçüncü denemede PR RTE'ye gider.", "Kimse, sonra RTE")
-    for commit in commits:
-        line = forbidden_line(commit.get("message") or "", settings["forbidden_commit_line_patterns"])
-        if line:
-            return decision("K-07", "Yazar commit mesajındaki yasak satırı siler ve dalı --force-with-lease ile gönderir.", "Geliştirici",
-                            commit=(commit.get("oid") or "")[:8], line=line)
-    for commit in commits:
-        emails = set(commit.get("author_emails") or [])
-        if emails and emails != {settings["allowed_author_email"]}:
-            return decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
-                            commit=(commit.get("oid") or "")[:8])
-        committer = commit.get("committer_email")
-        if committer and committer != settings["allowed_author_email"]:
-            # GitHub writes itself as committer. That is accepted only on the merge commit of a pull request.
-            if commit.get("committer_name") == "GitHub" and MERGED_PULL_REQUEST.match(commit.get("message") or ""):
-                continue
-            if commit.get("committer_name") == "GitHub":
-                return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
-                                "Geliştirici", commit=(commit.get("oid") or "")[:8])
-            return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
+    violations = commit_violations(commits, settings)
+    if violations:
+        return violations[0]
     risky = sorted(
         {p for p in paths if path_matches(p, settings["risky_paths"])}
         | set(forward.get("deleted_sensitive") or [])
@@ -732,11 +795,7 @@ def normalize(repo, raw, settings, token):
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": [f["path"] for f in raw.get("files") or []],
-        "commits": [{"oid": c["sha"], "message": c["commit"].get("message") or "",
-                     "author_emails": [(c["commit"].get("author") or {}).get("email")],
-                     "committer_email": (c["commit"].get("committer") or {}).get("email"),
-                     "committer_name": (c["commit"].get("committer") or {}).get("name"),
-                     "committed_at": (c["commit"].get("committer") or {}).get("date")} for c in commits],
+        "commits": [commit_from_api(c) for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
     ultrafix_label = settings.get("ultrafix_label")
@@ -767,12 +826,19 @@ def qa_at_head(pr):
 PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["denetim"]:
+        audit_parser = argparse.ArgumentParser(prog="pr_karar.py denetim", description="K-07 ve K-08 kurallarını commit listesinde denetler.")
+        audit_parser.add_argument("--commits", required=True, help="GitHub REST commit listesi (JSON dosyası)")
+        audit_parser.add_argument("--mode", help="rapor ya da durdur. Verilmezse kurallar.json değeri kullanılır.")
+        audit_args = audit_parser.parse_args(argv[1:])
+        return audit(audit_args.commits, audit_args.mode)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
     parser.add_argument("--json", action="store_true", help="çıktıyı JSON yaz")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     settings = load_settings()
     token = gh_token()
     fields = PR_FIELDS
@@ -838,7 +904,7 @@ def main():
     if args.json:
         json.dump(results, sys.stdout, ensure_ascii=False, indent=1)
         print()
-        return
+        return 0
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
         print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
@@ -848,7 +914,8 @@ def main():
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
