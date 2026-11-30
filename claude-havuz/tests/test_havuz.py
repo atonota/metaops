@@ -989,3 +989,124 @@ class HesapSiniri(PoolFixture):
         self.assertIsNone(self.marker("02.dolu"))
         self.assertEqual(self.olcum("02")["oran"], 0.99)
         self.assertEqual(self.used_accounts(), ["02"] * 4)
+
+
+class EnErkenAcilis(PoolFixture):
+    """Earliest reopening time in every mode (AJA-4435, design AJA-4267 section 3, pool tests 9-11)."""
+
+    LIMIT_5H = "You've hit your 5-hour limit · resets 3am (Europe/Istanbul)"
+    SAAT_RE = r"resets (\d{1,2})(?::(\d{2}))?(am|pm) \(Europe/Istanbul\)"
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, ".claude", "projects", "p"))
+
+    def run_off(self, scenario="ok", extra=None):
+        ek = {"CLAUDE_HAVUZ_GEMINI": "0"}
+        ek.update(extra or {})
+        return self.run_pool("--print", "--output-format", "stream-json", "--verbose",
+                             "--model", "claude-fable-5-2", "--", "x", scenario=scenario, extra=ek)
+
+    def results(self, stdout):
+        out = []
+        for line in stdout.splitlines():
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("type") == "result":
+                out.append(o)
+        return out
+
+    def weekly_limit_far(self):
+        target = self.next_clock(4, days=3)
+        return "You've hit your weekly limit · resets %s %d at 4am (Europe/Istanbul)" % (
+            target.strftime("%b"), target.day)
+
+    def assert_clock(self, metin, epoch):
+        """The reset clock in the text names the minute of epoch (one minute of slack)."""
+        import re
+        m = re.search(self.SAAT_RE, metin)
+        self.assertIsNotNone(m, metin)
+        saat = int(m.group(1)) % 12 + (12 if m.group(3) == "pm" else 0)
+        dakika = int(m.group(2) or 0)
+        beklenen = datetime.fromtimestamp(epoch, ZoneInfo(TZ))
+        adaylar = [beklenen + timedelta(minutes=d) for d in (-1, 0, 1)]
+        self.assertIn((saat, dakika), [(a.hour, a.minute) for a in adaylar], metin)
+
+    def config_01(self, acik_son):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        cfg["hesaplar"] = {"01": {"sahip": True, "haftalik_sinir": 0.58,
+                                  "acik_son": acik_son.isoformat(timespec="seconds"), "olcumsuz_kapat": 3}}
+        yol = os.path.join(self.root, "sinirlar-l5.json")
+        with open(yol, "w") as fh:
+            json.dump(cfg, fh)
+        return {"CLAUDE_HAVUZ_SINIRLAR": yol, "CLAUDE_HAVUZ_01": "1"}
+
+    def test_09_gemini_off_one_full_other_free_retries_in_one_minute(self):
+        p = self.run_off("limit:" + self.LIMIT_5H, {"CLAUDE_HAVUZ_HESAPLAR": "02 03", "CLAUDE_HAVUZ_SIRA": "02 03"})
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(p.returncode, 1)
+        self.assertIsNotNone(self.marker("02.dolu"), "the full account is still marked")
+        res = self.results(p.stdout)
+        self.assertEqual(len(res), 1, p.stdout)
+        self.assertTrue(res[0]["is_error"])
+        self.assertRegex(res[0]["result"], r"You've hit your limit")
+        self.assert_clock(res[0]["result"], time.time() + 60)
+
+    def test_10_gemini_off_all_full_uses_earliest_reopening(self):
+        self.mark("03", 2 * 3600)
+        acilis_03 = self.marker("03.dolu")
+        p = self.run_off("limit:" + self.weekly_limit_far(),
+                         {"CLAUDE_HAVUZ_HESAPLAR": "02 03", "CLAUDE_HAVUZ_SIRA": "02 03"})
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(p.returncode, 1)
+        self.assertGreater(self.marker("02.dolu"), acilis_03)
+        res = self.results(p.stdout)
+        self.assertEqual(len(res), 1, p.stdout)
+        self.assert_clock(res[0]["result"], acilis_03)
+
+    def test_10b_closed_owner_account_is_not_counted(self):
+        # 01 is closed: "acik_son" passed. It has no marker, so it must not look free.
+        gecmis = datetime.now(ZoneInfo(TZ)) - timedelta(minutes=1)
+        extra = self.config_01(gecmis)
+        extra.update(CLAUDE_HAVUZ_HESAPLAR="01 02 03", CLAUDE_HAVUZ_SIRA="02 03 01")
+        self.mark("03", 2 * 3600)
+        acilis_03 = self.marker("03.dolu")
+        p = self.run_off("limit:" + self.weekly_limit_far(), extra)
+        self.assertEqual(self.used_accounts(), ["02"])
+        res = self.results(p.stdout)
+        self.assertEqual(len(res), 1, p.stdout)
+        self.assert_clock(res[0]["result"], acilis_03)
+
+    def test_10c_owner_account_at_measured_limit_is_not_counted_as_free(self):
+        # 01 is open but its last measurement reached the limit (race: no marker yet).
+        extra = self.config_01(datetime.now(ZoneInfo(TZ)) + timedelta(days=1))
+        extra.update(CLAUDE_HAVUZ_HESAPLAR="01 02 03", CLAUDE_HAVUZ_SIRA="02 03 01")
+        yenilenme = int(time.time()) + 5 * 3600
+        with open(os.path.join(self.dir, "durum", "01.olcum"), "w") as fh:
+            json.dump({"oran": 0.6, "yenilenme": yenilenme, "durum": "allowed"}, fh)
+        self.mark("03", 2 * 3600)
+        acilis_03 = self.marker("03.dolu")
+        p = self.run_off("limit:" + self.weekly_limit_far(), extra)
+        self.assertEqual(self.used_accounts(), ["02"])
+        res = self.results(p.stdout)
+        self.assertEqual(len(res), 1, p.stdout)
+        self.assert_clock(res[0]["result"], acilis_03)
+
+    def test_11_gemini_off_success_output_and_exit_code_unchanged(self):
+        p = self.run_off("ok")
+        self.assertEqual(p.returncode, 0)
+        lines = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
+        self.assertEqual(lines, [
+            {"type": "system", "subtype": "init", "session_id": "s1"},
+            {"type": "result", "subtype": "success", "is_error": False, "result": "tamam"},
+        ])
+
+    def test_11b_gemini_off_other_errors_pass_through_unchanged(self):
+        p = self.run_off("auth")
+        self.assertEqual(p.returncode, 1)
+        res = self.results(p.stdout)
+        self.assertEqual(res, [{"type": "result", "subtype": "success", "is_error": True,
+                                "result": "Invalid API key · Please run /login"}])
