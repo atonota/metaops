@@ -289,11 +289,11 @@ GitHub'ın dal güncelleme düğmesi committer alanına GitHub yazar. Yazar bu c
 Bu kural şu koşulda çalışır:
 
 - PR riskli bir yolu değiştiriyor.
-- PR'ın son commit'inde başarılı `secops/approval` durumu yok.
+- PR'da `secops-onay` etiketi yok ya da son commit'te başarılı `secops/approval` durumu yok.
 
 SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.
 
-`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar.
+`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır.
 
 Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
 

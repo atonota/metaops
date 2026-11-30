@@ -359,7 +359,7 @@
         "id": "K-09",
         "conditions": [
           "PR riskli bir yolu değiştiriyor.",
-          "PR'ın son commit'inde başarılı `secops/approval` durumu yok."
+          "PR'da `secops-onay` etiketi yok ya da son commit'te başarılı `secops/approval` durumu yok."
         ],
         "action": "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
         "owner": "secops",
@@ -367,7 +367,7 @@
           ".github/**",
           ".propr/**"
         ],
-        "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. Riskli yol listesini System Architect ve SecOps genişletir."
+        "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
         "id": "K-18",
