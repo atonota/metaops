@@ -203,11 +203,10 @@ class Decide(unittest.TestCase):
 
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
-                     matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None):
+                     matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py"):
         repo = "metafrappe/backend"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
-        path = "apps/model/renamed.py"
         root = f"repos/{repo}"
         raw = {"number": 149, "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE"}
         pr = pull(repo=repo, number=149, head=head, title="Geri alma",
@@ -277,6 +276,18 @@ class CorrectedRevert(unittest.TestCase):
         }.items():
             with self.subTest(name=name):
                 self.assertEqual(self.run_decision(**inputs)["rule"], "K-16")
+
+    def test_correction_cannot_weaken_checks(self):
+        for path, file in {
+            "tests/test_model.py": {"status": "modified", "patch": "@@ -1 +1 @@\n-assert ready()\n+pass",
+                                    "additions": 1, "deletions": 1},
+            "tests/test_removed.py": {"status": "removed", "patch": "@@ -1 +0,0 @@\n-assert ready()",
+                                      "additions": 0, "deletions": 1},
+            ".github/workflows/ci.yml": {"status": "modified"},
+        }.items():
+            with self.subTest(path=path):
+                result = self.run_decision(path=path, changed_files=[{"filename": path, **file}])
+                self.assertEqual(result["rule"], "K-16")
 
     def test_existing_red_and_outdated_branch_decisions_keep_priority(self):
         red_checks = [{"status": "COMPLETED", "conclusion": "FAILURE"}]

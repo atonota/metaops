@@ -372,6 +372,7 @@ Betik düzeltmeli geri alma için şu koşulları da denetler.
 - PR'ın son commit'indeki tüm CI denetimleri yeşildir.
 - Düzeltme yalnız son yeşil commit ile güncel main arasında değişen dosyalara dokunur.
 - Düzeltme son yeşil içeriğe yeni dosya eklemez.
+- Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz.
 
 Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
 

@@ -268,8 +268,20 @@ def restores_green_main(pr, green):
         ):
             return False
         main_paths = comparison_paths(gh("api", f"{root}/compare/{green_sha}...{main}"), allow_added=True)
-        head_paths = comparison_paths(gh("api", f"{root}/compare/{green_sha}...{head}"), allow_added=False)
-        return head_paths <= main_paths
+        correction = gh("api", f"{root}/compare/{green_sha}...{head}")
+        if not comparison_paths(correction, allow_added=False) <= main_paths:
+            return False
+        ci_inputs = protected_ci_inputs(repo)
+        sensitive_files = [
+            file for file in correction["files"]
+            if any(path_matches(path, CI_PATHS + ci_inputs + TEST_PATHS)
+                   for path in (file["filename"], file.get("previous_filename", file["filename"])))
+        ]
+        if any(file["status"] in {"removed", "renamed"} for file in sensitive_files):
+            return False
+        if weakens_checks(sensitive_files, ci_inputs):
+            return False
+        return gh("api", f"{root}/branches/main")["commit"]["sha"] == main
     except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
         return False
 
