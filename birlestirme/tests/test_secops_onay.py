@@ -30,10 +30,35 @@ FAKE_GH = textwrap.dedent('''\
     with open(os.environ["FAKE_GH_DATA"], encoding="utf-8") as fh:
         data = json.load(fh)
     path = next(a for a in args[1:] if a.startswith("repos/"))
-    if path in data.get("fail", []):
+    method = args[args.index("-X") + 1]
+    if path in data.get("fail", []) or method + " " + path in data.get("fail", []):
         sys.exit(7)
-    if "/statuses/" in path or path.endswith("/labels"):
+
+    def save():
+        with open(os.environ["FAKE_GH_DATA"], "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    labels = data.get("labels", [])
+    if "/statuses/" in path:
         print(json.dumps({"state": "ok"}))
+    elif path.endswith("/labels") and method == "POST":
+        new = [a.split("=", 1)[1] for a in args if a.startswith("labels[]=")]
+        data["labels"] = labels + [name for name in new if name not in labels]
+        save()
+        print(json.dumps({"state": "ok"}))
+    elif "/labels/" in path and method == "DELETE":
+        name = path.rsplit("/", 1)[1]
+        if name not in labels:
+            sys.stderr.write("gh: Label does not exist (HTTP 404)")
+            sys.exit(1)
+        data["labels"] = [label for label in labels if label != name]
+        save()
+        print(json.dumps([{"name": label} for label in data["labels"]]))
+    elif "/labels" in path and method == "GET":
+        if "labels_answer" in data:
+            print(json.dumps(data["labels_answer"]))
+        else:
+            print(json.dumps([{"name": label} for label in labels]))
     elif "/pulls/" in path:
         print(json.dumps({"head": {"sha": data["head"]}, "base": {"ref": data.get("base", "main")},
                           "state": data.get("state", "open")}))
@@ -148,6 +173,91 @@ class SecopsOnay(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.field(self.status_writes()[0], "state"), "failure")
         self.assertEqual(self.label_writes(), [])
+
+    def labels_on_pr(self):
+        with open(self.data, encoding="utf-8") as fh:
+            return json.load(fh).get("labels", [])
+
+    def label_removals(self):
+        return [c for c in self.calls() if "DELETE" in c]
+
+    def test_rejection_removes_the_security_label(self):
+        # AJA-3989: after a rejection the old label must not stay on the pull request.
+        self.set_data(head=HEAD, labels=["auto-merge", "secops-onay"])
+        result = self.approve(sonuc="ret")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.field(self.status_writes()[0], "state"), "failure")
+        removals = self.label_removals()
+        self.assertEqual(len(removals), 1)
+        self.assertIn("repos/o/r/issues/5/labels/secops-onay", removals[0])
+        self.assertEqual(self.labels_on_pr(), ["auto-merge"])
+        self.assertIn("kaldırıldı", result.stdout)
+
+    def test_rejection_json_reports_the_removed_label(self):
+        self.set_data(head=HEAD, labels=["secops-onay"])
+        result = self.run_tool("o/r", "--pr", "5", "--commit", HEAD, "--sonuc", "ret", "--kanit", URL, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        answer = json.loads(result.stdout)
+        self.assertEqual(answer["state"], "failure")
+        self.assertIsNone(answer["label"])
+        self.assertEqual(answer["label_removed"], "secops-onay")
+        self.assertEqual(self.labels_on_pr(), [])
+
+    def test_rejection_without_the_label_removes_nothing(self):
+        self.set_data(head=HEAD, labels=["auto-merge"])
+        result = self.run_tool("o/r", "--pr", "5", "--commit", HEAD, "--sonuc", "ret", "--kanit", URL, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.label_removals(), [])
+        self.assertIsNone(json.loads(result.stdout)["label_removed"])
+        self.assertEqual(self.labels_on_pr(), ["auto-merge"])
+
+    def test_rejection_reads_the_labels_of_this_pull_request(self):
+        self.set_data(head=HEAD, labels=["secops-onay"])
+        self.approve(sonuc="ret")
+        reads = [c for c in self.calls() if any(a.startswith("repos/o/r/issues/5/labels?") for a in c)]
+        self.assertEqual(len(reads), 1)
+        self.assertIn("GET", reads[0])
+
+    def test_failed_label_removal_is_reported(self):
+        self.set_data(head=HEAD, labels=["secops-onay"], fail=["DELETE repos/o/r/issues/5/labels/secops-onay"])
+        result = self.approve(sonuc="ret")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("HATA", result.stderr)
+        self.assertIn("secops-onay", result.stderr)
+        # The failure status is the stronger sign. It is written before the label is touched.
+        self.assertEqual(self.field(self.status_writes()[0], "state"), "failure")
+
+    def test_unreadable_labels_are_reported_after_a_rejection(self):
+        for name, data in {
+            "failed read": {"fail": ["GET repos/o/r/issues/5/labels?per_page=100"]},
+            "not a list": {"labels_answer": {"name": "secops-onay"}},
+            "not objects": {"labels_answer": ["secops-onay"]},
+        }.items():
+            with self.subTest(name=name):
+                self.set_data(head=HEAD, labels=["secops-onay"], **data)
+                result = self.approve(sonuc="ret")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("HATA", result.stderr)
+
+    def test_refused_rejection_keeps_the_label(self):
+        self.set_data(head=HEAD, labels=["secops-onay"])
+        self.assertNotEqual(self.approve(commit=OLD, sonuc="ret").returncode, 0)
+        self.assertNotEqual(self.approve(sonuc="ret", kanit="").returncode, 0)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.labels_on_pr(), ["secops-onay"])
+
+    def test_approval_never_removes_a_label(self):
+        self.set_data(head=HEAD, labels=["auto-merge"])
+        self.assertEqual(self.approve().returncode, 0)
+        self.assertEqual(self.label_removals(), [])
+        self.assertEqual(self.labels_on_pr(), ["auto-merge", "secops-onay"])
+
+    def test_approval_after_a_rejection_puts_the_label_back(self):
+        self.set_data(head=HEAD, labels=["secops-onay"])
+        self.assertEqual(self.approve(sonuc="ret").returncode, 0)
+        self.assertEqual(self.labels_on_pr(), [])
+        self.assertEqual(self.approve().returncode, 0)
+        self.assertEqual(self.labels_on_pr(), ["secops-onay"])
 
     def test_bad_result_or_repo_is_refused(self):
         self.assertNotEqual(self.approve(sonuc="belki").returncode, 0)
