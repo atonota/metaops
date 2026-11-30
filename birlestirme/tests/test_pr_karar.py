@@ -468,6 +468,63 @@ class SecondReviewFindings(unittest.TestCase):
         self.assertTrue(pr_karar.unverified_base_text("-").startswith("Hedef denetimleri"))
 
 
+class ThirdReviewFindings(unittest.TestCase):
+    """Findings of the review in AJA-3768."""
+
+    def test_v1_lone_dash_rule_is_checked_on_its_own_in_every_case(self):
+        # Equal outputs can be wrong together. The rule code is checked separately.
+        cases = ((pull(base="-", mergeable="CONFLICTING", merge_state="DIRTY"), False),
+                 (pull(base="-", merge_state="BEHIND"), False),
+                 (pull(base="-", checks=[]), False),
+                 (pull(base="-"), True))
+        for pr, red in cases:
+            with self.subTest(pr=pr, red=red):
+                self.assertEqual(pr_karar.decide(pr, settings(), main_ci_red=red)["rule"], "K-06")
+
+    def test_v2_empty_target_name_is_not_main(self):
+        for pr in (pull(base=""), pull(base="", merge_state="BEHIND"),
+                   pull(base="", mergeable="CONFLICTING", merge_state="DIRTY")):
+            with self.subTest(pr=pr):
+                self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-06")
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
+               "baseRefName": ""}
+        with patch.object(pr_karar, "gh", return_value=[]):
+            self.assertEqual(pr_karar.normalize("r/x", raw, settings(), "fixture")["base"], "")
+
+    def test_v2b_empty_target_name_asks_github_nothing_about_a_branch(self):
+        raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
+               "mergeStateStatus": "BLOCKED", "labels": [], "statusCheckRollup": GREEN, "files": [],
+               "baseRefName": ""}
+        asked = []
+
+        def github(*args):
+            asked.append(" ".join(args))
+            if args[0] == "pr":
+                return raw
+            if args[1].endswith("/commits"):
+                return []
+            raise AssertionError("dal sorulmamalı: %s" % args[1])
+
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", "r/x", "--pr", "7", "--json"]))
+            stack.enter_context(patch.object(pr_karar, "gh_token", return_value=""))
+            stack.enter_context(patch.object(pr_karar, "paperclip_evidence", return_value="unknown"))
+            stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            pr_karar.main()
+        self.assertEqual(json.loads(output.getvalue())[0]["rule"], "K-06")
+        self.assertFalse([a for a in asked if "branches/" in a or "compare/" in a or "branch=" in a], asked)
+
+    def test_v3_missing_target_field_still_means_main(self):
+        pr = pull(merge_state="BEHIND")
+        pr.pop("base", None)
+        result = pr_karar.decide(pr, settings())
+        self.assertEqual(result["rule"], "K-05")
+        self.assertIn("origin/main", result["action"])
+
+
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
