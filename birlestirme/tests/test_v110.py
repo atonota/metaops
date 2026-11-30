@@ -22,12 +22,18 @@ def comment(agent, action, sha=HEAD):
 
 
 class CommitterAcceptance(unittest.TestCase):
-    def evidence(self, votes, status=200):
+    def evidence(self, votes, status=200, runs=None):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(status)
+                if self.path == "/api/issues/issue/comments":
+                    payload = votes
+                    response_status = status
+                else:
+                    payload = (runs or {}).get(self.path)
+                    response_status = 200 if payload is not None else 404
+                self.send_response(response_status)
                 self.end_headers()
-                self.wfile.write(json.dumps(votes).encode())
+                self.wfile.write(json.dumps(payload).encode())
 
             def log_message(self, *_):
                 pass
@@ -57,6 +63,49 @@ class CommitterAcceptance(unittest.TestCase):
             self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")],
                         qa_at_head=False)["owner"], "QA",
         )
+
+    def test_local_board_agent_comments_count(self):
+        votes = []
+        runs = {}
+        for agent, action, run_id in (
+            ("a1", "PR-YAZAR", "11111111-1111-4111-8111-111111111111"),
+            ("b1", "PR-KABUL", "22222222-2222-4222-8222-222222222222"),
+        ):
+            votes.append(dict(comment(agent, action), onBehalfOfUserId="local-board",
+                              authorUserId=None, createdByRunId=run_id))
+            runs[f"/api/heartbeat-runs/{run_id}"] = dict(
+                id=run_id, agentId=agent, companyId="company", issueId="another-issue",
+            )
+        self.assertEqual(self.evidence(votes, runs=runs), "accepted")
+
+    def test_human_delegation_does_not_count(self):
+        author = comment("a1", "PR-YAZAR")
+        run_id = "22222222-2222-4222-8222-222222222222"
+        approval = dict(comment("b1", "PR-KABUL"), onBehalfOfUserId="local-board",
+                        authorUserId="local-board", createdByRunId=run_id)
+        runs = {f"/api/heartbeat-runs/{run_id}": dict(
+            id=run_id, agentId="b1", companyId="company",
+        )}
+        self.assertEqual(self.evidence([author, approval], runs=runs), "unknown")
+
+    def test_missing_old_run_does_not_hide_valid_markers(self):
+        old_vote = dict(comment("b1", "PR-KABUL", MAIN), onBehalfOfUserId="local-board",
+                        createdByRunId="22222222-2222-4222-8222-222222222222")
+        votes = [old_vote, comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")]
+        self.assertEqual(self.evidence(votes), "accepted")
+
+    def test_local_board_run_must_belong_to_comment_agent_and_company(self):
+        run_id = "22222222-2222-4222-8222-222222222222"
+        author = comment("a1", "PR-YAZAR")
+        approval = dict(comment("b1", "PR-KABUL"), onBehalfOfUserId="local-board",
+                        authorUserId=None, createdByRunId=run_id)
+        for agent, company in (("a2", "company"), ("b1", "other-company")):
+            with self.subTest(agent=agent, company=company):
+                runs = {f"/api/heartbeat-runs/{run_id}": dict(
+                    id=run_id, agentId=agent, companyId=company,
+                )}
+                self.assertEqual(self.evidence([author, approval], runs=runs), "unknown")
+        self.assertEqual(self.evidence([author, approval]), "unknown")
 
     def test_ac02_stale_acceptance(self):
         result = self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL", MAIN)])
@@ -134,7 +183,7 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(labels=[])["rule"], "K-10")
 
     def test_ac07_head_does_not_contain_current_main(self):
-        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-16")
+        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-05")
 
     def test_ac08_missing_check(self):
         self.assertEqual(self.decide(observed=None)["rule"], "K-16")
@@ -146,7 +195,10 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(observed_sha=MAIN)["rule"], "K-16")
 
     def test_ac09_no_required_check(self):
-        self.assertEqual(self.decide(required=())["rule"], "K-16")
+        # 1.1.5 (AJA-3833): without a required check every head check must be green.
+        self.assertEqual(self.decide(required=())["rule"], "K-14")
+        self.assertEqual(self.decide(required=(), observed="skipped")["rule"], "K-16")
+        self.assertEqual(self.decide(required=(), observed=None, checks=[])["rule"], "K-16")
 
     def test_ac10_ci_file_deletion_requires_secops(self):
         self.assertEqual(self.decide(deleted=".github/workflows/ci.yml")["rule"], "K-09")

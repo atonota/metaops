@@ -1,0 +1,18 @@
+{
+  "ad": "Gemini 01",
+  "anahtar": "gemini-01",
+  "giris": {
+    "dosya": "giris.md"
+  },
+  "bolumler": [
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

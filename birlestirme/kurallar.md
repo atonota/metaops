@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.0.2. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.7. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -184,6 +184,16 @@ Bu rol şunları yapmaz:
 
 Kurallar sırayla denenir. İlk uyan kural geçerlidir.
 
+### K-19
+
+Bu kural şu koşulda çalışır:
+
+- PR birleşmiş ya da kapalı.
+
+İş yoktur. Betik birleşmiş PR için "PR birleşmiş, iş yok" der. Betik birleşme commit'inin kodunu da yazar. Betik kapalı PR için "PR kapalı, iş yok" der.
+
+Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu "bilinmiyor" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269).
+
 ### K-01
 
 Bu kural şu koşulda çalışır:
@@ -297,7 +307,7 @@ QA PR'ı dener. QA geçerse Committer inceler ve etiketi koyar.
 Bu kural şu koşulda çalışır:
 
 - `auto-merge` etiketinden sonra yeni commit geldi.
-- Yeni commit yalnız main dalını PR dalına alan commit değil.
+- Yeni commit yalnız PR'ın hedef dalını PR dalına alan commit değil.
 
 Kabul düşer. QA ve Committer yeniden kabul eder.
 
@@ -362,12 +372,42 @@ Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.
 
 main yeşil olunca birleştirme sürer. RTE bilgilendirilir.
 
-Bu duruş geri alma PR'ını kapsamaz. Koşul şudur:
+PR'ın son commit'i güncel main dalını içeriyorsa betik geri almayı denetler.
 
-- PR'ın ucu main dalını içerir.
-- PR'ın ucu son yeşil commit ile aynı içeriği taşır.
+PR'ın son commit'i son yeşil commit ile aynı içeriği taşıyorsa tam geri alma geçer.
 
-Betik bu koşulu kendisi denetler.
+Betik düzeltmeli geri alma için şu koşulları da denetler.
+
+- PR'daki bir commit son yeşil commit ile aynı içeriği taşır.
+- PR'ın son commit'indeki tüm CI denetimleri yeşildir.
+- Düzeltme yalnız son yeşil commit ile güncel main arasında değişen dosyalara dokunur.
+- Düzeltme son yeşil içeriğe yeni dosya eklemez.
+- Betik deponun CI dosyalarını güvenilen kayıttan okur.
+- Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz.
+
+Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
+
+İleri düzeltme, hatayı yeni bir değişiklikle gideren PR'dır.
+Betik PR dalını güncel main ile karşılaştırır.
+Dal gerideyse geliştirici `git merge origin/main` komutunu çalıştırır.
+Geliştirici güncellenen dalı GitHub'a gönderir.
+
+Betik otomatik denetimleri PR'ın son commit'inde kontrol eder.
+Zorunlu denetimler ve main dalında düşen denetimler geçmelidir.
+Hedef dalda zorunlu denetim tanımlı olmayabilir.
+Bu durumda betik PR'ın son commit'indeki tüm denetimlere bakar.
+Tüm denetimler bitmiş olmalıdır. Hiçbir denetim kırmızı olmamalıdır.
+En az bir denetim yeşil olmalıdır.
+Bir denetimin adı dalda ve PR'da farklı olabilir.
+Örneğin dalda `Build and test`, PR'da `build-and-test` yazar.
+Betik bu eşlemeyi yalnız RTE'nin güvenilen kaydından okur.
+Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer.
+İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar.
+Bir PR denetimi iki kırık denetimi karşılamaz. Bu durumda betik işi Team SAFe RTE'ye verir.
+Eşleme yoksa betik işi Team SAFe RTE'ye verir.
+Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
+Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
+Bu ayar kapalıyken de ileri düzeltme için aynı koşullar geçerlidir.
 
 ### K-17
 
@@ -451,3 +491,10 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 - 1.0.4: Betik düzeltmesi. K-16 kuralı, main dalını son yeşil içeriğe döndüren geri alma PR'ını durdurmaz. Kilit AJA-3206 işinde bildirildi.
+- 1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.
+- 1.1.2 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
+- 1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).
+- 1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
+- 1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.
+- 1.1.6 (AJA-3886): Betik düzeltmesi. K-16 denetim adı eşlemesi sıkılaştı. Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer. İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar. Bir PR denetimi iki kırık denetimi karşılamaz. Bulgular AJA-3879 incelemesinden geldi.
+- 1.1.7: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri "rapor" olur (AJA-3259).
