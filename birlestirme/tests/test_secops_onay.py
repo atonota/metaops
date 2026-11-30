@@ -231,6 +231,21 @@ class SharedContract(unittest.TestCase):
         with open(os.path.join(ROOT, "kurallar.json"), encoding="utf-8") as fh:
             self.assertEqual(self.secops_onay.LABEL, json.load(fh)["settings"]["security_label"])
 
+    def test_rule_files_bind_the_approval_to_the_head_commit(self):
+        texts = {}
+        for name in ("kurallar.md", "kurallar.json"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+                texts[name] = fh.read()
+        for name, text in texts.items():
+            with self.subTest(name=name):
+                self.assertIn("PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır.", text)
+                self.assertIn("Betik durumu okuyamazsa da K-16 sürer.", text)
+                self.assertIn("SecOps onayı incelediği commit'e `secops/approval` durumu olarak yazar.", text)
+                self.assertNotIn("Etiket PR'ın son commit'inden sonra konmuş olmalıdır.", text)
+                self.assertIn("1.1.8 (AJA-3940)", text)
+        self.assertEqual(json.loads(texts["kurallar.json"])["meta"]["version"], "1.1.8")
+        self.assertIn("Belgenin sürümü 1.1.8.", texts["kurallar.md"])
+
     def test_decision_script_accepts_what_the_tool_writes(self):
         pr = {"repo": "o/r", "number": 5, "head": HEAD, "base": "main", "labels": ["secops-onay"]}
         answer = {"sha": HEAD, "total_count": 1, "statuses": [{
