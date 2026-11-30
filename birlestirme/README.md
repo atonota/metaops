@@ -105,3 +105,63 @@ Bu iş için iş akışına `statuses: write` izni gerekir. İş akışı `.gith
 ```bash
 python3 -I -m unittest discover -s birlestirme/tests
 ```
+
+## 1.1.0 kabul kaydı
+
+RTE, sürümü devreye almadan önce açık PR'ların yazar kayıtlarını hazırlar.
+PR, bir dalı ana dala alma isteğidir.
+RTE kayıt dosyasının yolunu `BIRLESTIRME_PR_KAYITLARI` değişkenine verir.
+RTE dosyayı çalışma dalının dışında tutar.
+RTE dosyayı PR yazarının değiştiremeyeceği bir yerde tutar.
+Kayıt dosyası şu biçimi kullanır:
+
+```json
+{
+  "sahip/depo#123": {
+    "issue_id": "Paperclip iş kimliği",
+    "author_agent_id": "Yazar ajanın kimliği"
+  },
+  "ci_inputs": {
+    "sahip/depo": ["scripts/ci/**", "checks/runner.py"]
+  }
+}
+```
+
+Betik Paperclip bağlantısını çalışma ortamından alır.
+Gerekli değişkenler `PAPERCLIP_API_URL`, `PAPERCLIP_API_KEY` ve `PAPERCLIP_COMPANY_ID` olur.
+Betik yazar kaydı eksikse K-18 kararı verir.
+Team SAFe RTE kaydı inceler.
+Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
+
+### Ajan talimatlarına eklenecek metin
+
+1. Yazar, Paperclip işine `PR-YAZAR sahip/depo#123 <40 haneli commit kodu>` yazar.
+2. QA, PR'ın son commit kodunu dener.
+3. QA, sonucu `qa/acceptance` denetimine yazar.
+4. Yazar Committer ise diğer takımın Committer'ı PR'ı inceler.
+5. İnceleyen Committer, Paperclip işine `PR-KABUL sahip/depo#123 <40 haneli commit kodu>` yazar.
+6. İnceleyen Committer, PR'a `auto-merge` etiketini koyar.
+7. PR'a yeni commit gelirse yazar ve inceleyen Committer yeni kodu yazar.
+
+### Kırmızı ana dalda ileri düzeltme
+
+İleri düzeltme, kırık denetimin nedenini yeni bir değişiklikle giderir.
+Betik, GitHub'dan zorunlu denetimleri okur.
+RTE, depo için CI dosyalarını `ci_inputs` listesine yazar.
+Liste, denetimleri başlatan dosyaları ve kullandıkları ayarları kapsar.
+Liste yoksa betik ileri düzeltmeye izin vermez.
+Ana dalın denetimleri başlamadıysa veya sürüyorsa betik birleştirmeyi bekletir.
+Depo, birleştirme sırasında dalın güncel olmasını zorunlu tutmalıdır.
+RTE, birleştirme hesabının bu kuralı atlayamadığını doğrular.
+Betik kırık denetimi çalıştıran uygulamayı doğrulayamazsa K-16 sürer.
+Betik, zorunlu ve kırık denetimleri PR'ın tam commit kodunda arar.
+Bir denetim eksikse, atlandıysa ya da eski commit'e aitse K-16 sürer.
+Diğer kabul kapıları da uygulanır.
+
+CI dosyası ya da test dosyası silinirse SecOps etiketi gerekir.
+Etiket, denetimi zayıflatan değişikliği ileri düzeltme olarak geçirmez.
+Betik CI yapılandırması değişirse ileri düzeltme yolunu kapatır.
+Betik test dosyasından satır silinirse bu yolu kapatır.
+Betik eklenen test satırlarında bilinen atlama işaretlerini arar.
+Betik GitHub tam dosya farkını vermezse K-16 kararı verir.
+Bu denetim, kodun test davranışını değiştirdiği her durumu kanıtlayamaz.

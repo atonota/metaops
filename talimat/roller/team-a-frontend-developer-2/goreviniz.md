@@ -1,0 +1,5 @@
+## Göreviniz
+
+- Ekran tarafının kodunu siz yazarsınız. Buna frontend denir.
+- İşi ayrı küçük bir Git dalında yaparsınız.
+- Bitince işi “Team A QA” ajanına verirsiniz.

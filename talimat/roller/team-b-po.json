@@ -1,0 +1,56 @@
+{
+  "ad": "Team B PO",
+  "anahtar": "team-b-po",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Ürün sahibi",
+    "yonetici": "Team SAFe PM",
+    "bagli_ajanlar": [
+      "Team B QA",
+      "Team B UX Designer",
+      "Team B UX Developer",
+      "Team B DevOps",
+      "Team B Architect",
+      "Team B Prompt Engineer",
+      "Team B Frontend Developer",
+      "Team B Backend Developer",
+      "Team B Full Stack Developer",
+      "Team B Oracle",
+      "Team B Committer"
+    ]
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "rol": "kabul-hizli-test"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "po"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "rol": "kabul-review"
+    }
+  ]
+}
