@@ -872,7 +872,7 @@ class HesapSiniri(PoolFixture):
         self.assertIsNone(self.marker("01.dolu"))
         self.assertEqual(self.olcum()["oran"], 0.57)
         self.assertEqual(self.olcum()["yenilenme"], self.reset)
-        self.run01(extra, oran=0.57)
+        self.run01(dict(extra, CLAUDE_HAVUZ_HESAPLAR="01"), oran=0.57)
         self.assertEqual(self.used_accounts(), ["01", "01"])
 
     def test_l5_02_at_limit_marks_until_reset_plus_five_minutes(self):
