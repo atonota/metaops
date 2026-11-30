@@ -12,7 +12,6 @@ Needs the gh CLI. The script only reads from GitHub and from the local ProPR API
 """
 import argparse
 import collections
-import datetime
 import fnmatch
 import json
 import os
@@ -171,7 +170,7 @@ def decide(pr, settings, main_ci_red=False):
     """Return the single decision for one pull request. The first matching rule wins.
 
     `pr` is a plain dict: repo, number, head, base, is_draft, mergeable, merge_state,
-    behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict.
+    behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict, secops_at_head.
     `main_ci_red` is the CI result of the target branch `base`. The default target is main.
     """
     base = pr.get("base", "main")
@@ -229,6 +228,11 @@ def decide(pr, settings, main_ci_red=False):
     )
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
+    # The label stays on the pull request when a new commit arrives. Only the status of the
+    # newest commit proves that SecOps saw it. An unread status counts as no approval (AJA-3989).
+    if risky and pr.get("secops_at_head") is not True:
+        return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
+                        "SecOps", paths=risky[:5])
     acceptance = pr.get("committer_acceptance")
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
@@ -295,20 +299,8 @@ def propr_verdict(repo, number, token):
         return "unavailable"
 
 
-def label_time(repo, number, label, *, all_pages=False):
-    endpoint = "repos/%s/issues/%s/events" % (repo, number)
-    if all_pages:
-        pages = gh("api", endpoint, "--paginate", "--slurp")
-        relevant = [
-            event for page in pages for event in page
-            if event.get("event") in {"labeled", "unlabeled"}
-            and (event.get("label") or {}).get("name") == label
-        ]
-        if not relevant:
-            return None
-        latest = max(relevant, key=lambda event: (event["created_at"], event["event"] == "unlabeled"))
-        return latest["created_at"] if latest["event"] == "labeled" else None
-    events = gh("api", endpoint, "--paginate")
+def label_time(repo, number, label):
+    events = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate")
     times = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
     return max(times) if times else None
 
@@ -406,19 +398,34 @@ def comparison_paths(comparison, *, allow_added):
     return paths
 
 
-def fresh_revert_security_label(pr, label):
+SECOPS_CONTEXT = "secops/approval"
+
+
+def secops_description(number, base):
+    """The text secops_onay.py writes on the status. It ties the approval to one pull request and target."""
+    return "SecOps onayı: PR #%d, hedef %s" % (number, base)
+
+
+def secops_at_head(pr, label):
+    """True only when SecOps approved the newest commit of this pull request.
+
+    A commit status belongs to one commit, so a commit pushed after the approval never carries it.
+    Commit dates and label times are not read. Any unreadable answer means no approval.
+    """
     if label not in pr["labels"]:
         return False
     try:
-        committed_at = next(
-            (commit.get("committed_at") for commit in pr["commits"] if commit["oid"] == pr["head"]), None
-        )
-        labelled_at = label_time(pr["repo"], pr["number"], label, all_pages=True)
-        timestamp_format = "%Y-%m-%dT%H:%M:%SZ"
-        return datetime.datetime.strptime(labelled_at, timestamp_format) > datetime.datetime.strptime(
-            committed_at, timestamp_format
-        )
-    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
+        statuses = status["statuses"]
+        # The combined status lists the newest status of each name. A cut list proves nothing.
+        if status["sha"] != pr["head"] or type(statuses) is not list:
+            return False
+        if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
+            return False
+        approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
+        return (len(approvals) == 1 and approvals[0]["state"] == "success"
+                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+    except READ_ERRORS:
         return False
 
 
@@ -480,7 +487,7 @@ def restores_green_main(pr, green, base="main", *, settings=None):
             if settings is None:
                 return False
             label = settings["security_label"]
-            if not fresh_revert_security_label(pr, label):
+            if not secops_at_head(pr, label):
                 return decision(
                     "K-16", "Beklenir. Düzeltmeli geri alma korunan CI girdisine dokunuyor. "
                     "SecOps farkı inceler. Uygunsa `%s` etiketini koyar." % label,
@@ -838,6 +845,8 @@ def main(argv=None):
         green = green_by_base.get(base, (None, None))
         if pr["merge_state"] == "BLOCKED":
             pr["behind"] = behind_base(args.repo, base, pr["head"])
+        # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
+        pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
         pr["committer_acceptance"] = paperclip_evidence(pr, settings)
         if pr["committer_acceptance"] == "accepted":
             pr["qa_at_head"] = qa_at_head(pr)
