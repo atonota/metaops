@@ -28,7 +28,6 @@ PROPR_API = os.environ.get("PROPR_API", "http://localhost:4000/api")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
 MERGED_PULL_REQUEST = re.compile(r"^Merge pull request #\d+")
-BASE_UPDATE = re.compile(r"^(Merge (remote-tracking )?branch '(origin/)?main'|Birleştir: origin/main)")
 
 
 def load_settings(path=RULES_FILE):
@@ -168,7 +167,15 @@ def decide(pr, settings, main_ci_red=False):
     if settings["approval_label"] not in labels:
         return decision("K-10", "QA PR'ı dener. QA geçerse Committer inceler ve `%s` etiketini koyar." % settings["approval_label"], "QA, sonra Committer")
     labelled_at = pr.get("approval_labelled_at") or ""
-    later = [c for c in commits if (c.get("committed_at") or "") > labelled_at and not BASE_UPDATE.match(c.get("message") or "")]
+    target = re.escape(base)
+    base_update = re.compile(
+        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
+    )
+    later = [
+        commit for commit in commits
+        if (commit.get("committed_at") or "") > labelled_at
+        and not base_update.match(commit.get("message") or "")
+    ]
     if acceptance != "accepted" and labelled_at and later:
         return decision("K-11", "Kabul düştü. QA ve Committer yeni commit'i yeniden kabul eder.", "QA, sonra Committer",
                         commit=(later[-1].get("oid") or "")[:8])
