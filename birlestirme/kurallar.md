@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.2. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.3. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -226,7 +226,7 @@ Betik K-21 kapsamında şu kararları sırayla dener.
 2. Etiket süre sınırına ulaştıysa Committer `ultrafix` etiketini kaldırır.
 3. Diğer durumlarda betik “Ultrafix sürüyor, beklenir” der.
 
-Team SAFe RTE süre sınırını belirler. Betik sınırı `kurallar.json` içindeki `ultrafix_max_age_hours` alanından okur. Betik süreyi etiketin son eklendiği andan sayar. Sınır veya eklenme anı bilinmiyorsa betik süreye göre karar vermez.
+Team SAFe RTE süre sınırını belirler. Sınır 6 saattir. Betik sınırı `kurallar.json` içindeki `ultrafix_max_age_hours` alanından okur. Betik süreyi etiketin son eklendiği andan sayar. Sınır veya eklenme anı bilinmiyorsa betik süreye göre karar vermez.
 
 Betik bu iki kaldırma kararında birleştirme komutu vermez. Etiket kalkınca riskli yol varsa K-09 onay koşulları geçerlidir.
 
@@ -642,3 +642,4 @@ Diğer her şey aynı kalır:
 - 1.2.0 (AJA-4018): Ultrafix kuralları eklendi. U-1 ile U-8 kuralları bu dosyaya girdi. K-21 kuralı eklendi. PR'da `ultrafix` etiketi varken betik "Ultrafix sürüyor, beklenir" der. T-11 kuralına U-7 istisnası eklendi. Müşteri kararı AJA-3857 işindedir. Kuralı Team SAFe RTE yazdı (AJA-4010).
 - 1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri "rapor" olur (AJA-3259).
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
+- 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
