@@ -17,6 +17,10 @@ sys.path.insert(0, ROOT)
 import uret  # noqa: E402
 
 BASLIK = "## Kesin kural: commit, PR ve birleştirme"
+BEKLEME_BASLIK = "## Bekleme kuralı: turu arka planda bekleyen işle bitirmeyin"
+IS_DEVRI_BASLIK = "## İş devri kuralı"
+KURAL_3 = '3. Arka planda bekleyen işler için "Bekleme kuralı" bölümüne uyun.'
+ESKI_KURAL_3 = "arka planda başlattığınız işleri durdurun"
 ORNEK = os.path.join(ROOT, "ornek-yerel.json")
 BEKLENEN_SAYI = 47
 KURAL_16 = (
@@ -101,6 +105,29 @@ class Uretim(unittest.TestCase):
             bolum = satirlar[satirlar.index(BASLIK):]
             kural = [s for s in bolum if s.startswith("16. ")][:1]
             self.assertEqual(kural, [KURAL_16], yol)
+
+
+    def test_bekleme_kurali_basligi_tam_bir_kez_gecer(self):
+        # Canlı talimat dosyalarındaki "Bekleme kuralı" bölümünün şablondaki karşılığıdır.
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertEqual(metin.split("\n").count(BEKLEME_BASLIK), 1, yol)
+            self.assertEqual(metin.count("## Bekleme kuralı"), 1, yol)
+
+    def test_is_devri_3_kurali_bekleme_kuralina_gonderir(self):
+        uygulayici = 0
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertFalse(ESKI_KURAL_3 in metin, yol)
+            satirlar = metin.split("\n")
+            if KURAL_3 not in satirlar:
+                continue
+            uygulayici += 1
+            self.assertEqual(satirlar.count(KURAL_3), 1, yol)
+            self.assertLess(satirlar.index(IS_DEVRI_BASLIK), satirlar.index(KURAL_3), yol)
+        self.assertEqual(uygulayici, 16)
 
 
 class ParcaGuvenligi(unittest.TestCase):
