@@ -20,7 +20,9 @@ def command(binary, args, memory_config, state_dir, gemini_session=None):
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
     instructions = []
-    argv = [binary, "--model", MODEL, "--output-format", "stream-json", "--sandbox"]
+    argv = [binary, "--model", MODEL, "--input-format", "stream-json",
+            "--output-format", "stream-json", "--sandbox"]
+    settings_data = {}
     mcp_configs = [memory_config] if memory_config else []
     values = iter(options)
     for raw in values:
@@ -28,7 +30,10 @@ def command(binary, args, memory_config, state_dir, gemini_session=None):
         if flag in ("--print", "-p", "--verbose") and not equals:
             continue
         if flag == "--dangerously-skip-permissions" and not equals:
-            argv.append(flag)
+            argv.extend(("--mode", "auto"))
+            settings_data["toolPermission"] = "request-review"
+            print("Gemini uses sandboxed auto mode instead of unrestricted tool approval.",
+                  file=sys.stderr)
             continue
         if flag == "--strict-mcp-config" and not equals:
             print("Gemini has no --strict-mcp-config equivalent; provider MCP settings still apply.",
@@ -72,18 +77,21 @@ def command(binary, args, memory_config, state_dir, gemini_session=None):
             with open(config, encoding="utf-8") as file:
                 data = json.load(file)
         servers.update(data["mcpServers"])
+    if servers:
+        settings_data["mcpServers"] = servers
 
     if prompt is None:
         prompt = sys.stdin.read()
     # Keep the cwd, inherited Git guard, and terminal sandbox.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", dir=state_dir) as stdin:
-        stdin.write("\n\n".join(instructions + [prompt]))
+        message = {"event": "user", "message": {"content": "\n\n".join(instructions + [prompt])}}
+        stdin.write(json.dumps(message) + "\n")
         stdin.seek(0)
-        if not servers:
+        if not settings_data:
             yield argv, stdin
             return
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", dir=state_dir) as settings:
-            json.dump({"mcpServers": servers}, settings)
+            json.dump(settings_data, settings)
             settings.flush()
             yield argv + ["--settings", settings.name], stdin
 
@@ -101,6 +109,44 @@ def token_count(value):
     return value if type(value) is int and value >= 0 else 0
 
 
+def stream_events(event):
+    """Normalize Antigravity envelopes and retain support for flat events."""
+    kind = event.get("event")
+    if kind == "init":
+        yield {"type": "init", "session_id": event.get("conversation_id")}
+    elif kind == "result" and isinstance(event.get("result"), dict):
+        result = event["result"]
+        status = result.get("status")
+        yield {**result, "type": kind, "status": status.lower() if isinstance(status, str) else status}
+    elif kind == "step_update" and isinstance(event.get("step_update"), dict):
+        step = event["step_update"]
+        if step.get("step_type") == "agent_response":
+            yield {"type": kind, "text": step.get("text_delta")}
+        if step.get("step_type") == "tool" and step.get("state") == "DONE":
+            info = step.get("tool_info")
+            if isinstance(info, dict):
+                tool_id = "agy-step-%s" % step.get("step_index")
+                yield {"type": "tool_use", "tool_id": tool_id, "tool_name": info.get("name"),
+                       "parameters": info.get("parameters", {})}
+                yield {"type": "tool_result", "tool_id": tool_id,
+                       "status": "error" if info.get("error") else "success",
+                       "output": info.get("output") or info.get("error") or ""}
+    elif not kind:
+        yield event
+
+
+def decoded_events(lines):
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if isinstance(event, dict):
+            yield from stream_events(event)
+        else:
+            yield line
+
+
 def translate(lines, emit, remember_session):
     session = ""
     error = ""
@@ -109,16 +155,13 @@ def translate(lines, emit, remember_session):
     reset_seconds = None
     usage = None
     summary = []
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except ValueError:
-            event = None
-        if not isinstance(event, dict):
-            if QUOTA.search(line):
+    response = ""
+    for event in decoded_events(lines):
+        if isinstance(event, str):
+            if QUOTA.search(event):
                 quota = True
-                reset_seconds = relative_reset(line) or reset_seconds
-            elif re.match(r"^\s*(?:fatal|error)\s*:", line, re.I):
+                reset_seconds = relative_reset(event) or reset_seconds
+            elif re.match(r"^\s*(?:fatal|error)\s*:", event, re.I):
                 error = "Gemini reported a command error"
             continue
 
@@ -142,6 +185,8 @@ def translate(lines, emit, remember_session):
             }]}})
         elif kind in ("error", "result"):
             terminal = terminal or kind == "result"
+            if kind == "result" and isinstance(event.get("response"), str):
+                response = event["response"]
             detail = event.get("error")
             status = event.get("status")
             if kind == "error" or detail or event.get("is_error") or status not in (None, "success", "ok"):
@@ -152,7 +197,7 @@ def translate(lines, emit, remember_session):
                     reset_seconds = relative_reset(error) or reset_seconds
             raw = event.get("usage") or event.get("stats")
             if isinstance(raw, dict):
-                cached = token_count(raw.get("cached_input_tokens", raw.get("cached")))
+                cached = token_count(raw.get("cached_input_tokens", raw.get("cache_read_tokens", raw.get("cached"))))
                 usage = {
                     "input_tokens": max(0, token_count(raw.get("input_tokens")) - cached),
                     "output_tokens": token_count(raw.get("output_tokens")),
@@ -161,7 +206,7 @@ def translate(lines, emit, remember_session):
 
     if not terminal and not error:
         error = "Gemini did not produce a result"
-    return result(error or "".join(summary), bool(error or quota), session, usage), quota, reset_seconds
+    return result(error or response or "".join(summary), bool(error or quota), session, usage), quota, reset_seconds
 
 
 def assistant(session, content):

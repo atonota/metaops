@@ -27,15 +27,21 @@ Aynı sağlayıcıyla süren işler yeni geçiş kaydı üretmez.
 `gemini>claude` kaydı, Claude'a dönüşü gösterir.
 
 Sahte araç testleri standart girdiyi, araç olaylarını ve kullanım sayılarını dener.
+Testler Google'ın belgelediği giriş ve çıkış biçimini kullanır.
+[Antigravity komut satırı kılavuzu](https://antigravity.google/docs/cli/headless)
 Testler geçici araç ayarının silindiğini de denetler.
 Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
 
-- Havuz otomatik araç onayını ve ek çalışma klasörlerini `agy` komutuna taşır.
-  Terminal koruması açık kalır.
+- Havuz ek çalışma klasörlerini `agy` komutuna taşır.
+- Havuz, Claude'un otomatik onay isteğini Gemini'nin `--mode auto` kipine çevirir.
+  Bu kip güvenli işlemleri otomatik onaylar.
+  Onay gerektiren işlemler onay alınamazsa atlanır.
+  Havuz terminal korumasını açar ve araç onayı ayarını `request-review` yapar.
 - `agy`, Claude'un `--max-turns` adım sınırını uygulamaz. Havuz uyarı yazar.
 - `agy`, `--strict-mcp-config` seçeneğini desteklemez. Havuz uyarı yazar.
-  Havuz, verilen araç bağlantılarını geçici ayar dosyasıyla iletir.
-  Gemini kendi araç bağlantısı ayarlarını da yükleyebilir.
+  Havuz, verilen araç bağlantılarını geçici ayar dosyasıyla iletmeyi dener.
+  Gerçek Gemini'nin bu dosyadan bağlantı yüklediği doğrulanmadı.
+  Gemini kendi araç bağlantısı ayarlarını yükleyebilir.
   Yalnız açıkça verilen bağlantılar kullanılmalıysa geçişi kapalı tutun.
 - Havuz, Claude oturumunu Gemini'de açamaz. Gemini yeni oturum başlatır.
   Yeni oturuma yalnız gelen talimatları ve isteği alır.

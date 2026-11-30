@@ -6,11 +6,17 @@ import stat
 import sys
 
 args = sys.argv[1:]
-data = {"args": args, "cwd": os.getcwd(), "stdin": sys.stdin.read()}
+if args[args.index("--input-format") + 1] != "stream-json":
+    sys.exit("fixture expects stream-json input")
+message = json.load(sys.stdin)
+assert message["event"] == "user"
+data = {"args": args, "cwd": os.getcwd(), "stdin": message["message"]["content"]}
 if "--settings" in args:
     settings = args[args.index("--settings") + 1]
     with open(settings) as file:
-        data["mcp_names"] = list(json.load(file)["mcpServers"])
+        config = json.load(file)
+        data["mcp_names"] = list(config.get("mcpServers", {}))
+        data["tool_permission"] = config.get("toolPermission")
     data.update(settings_path=settings, settings_mode=stat.S_IMODE(os.stat(settings).st_mode))
 with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
     record.write(json.dumps(data) + "\n")
@@ -18,12 +24,21 @@ scenario = os.environ.get("FAKE_AGY_SCENARIO", "success")
 if scenario == "startup-error":
     print("Error: fixture startup failed", file=sys.stderr)
     sys.exit(2)
-print(json.dumps({"type": "init", "session_id": "12345678-1234-4234-8234-123456789abc"}))
+session = "12345678-1234-4234-8234-123456789abc"
+print(json.dumps({"event": "init", "conversation_id": session, "init": {"cwd": os.getcwd()}}))
 if scenario == "quota":
     print("Individual quota reached. Resets in 0h10m0s", file=sys.stderr)
 elif scenario == "error":
-    print(json.dumps({"type": "result", "status": "error", "error": {"message": "fixture failure"}}))
+    print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "fixture failure"}}))
 else:
-    print(json.dumps({"type": "step_update", "text": "fixture answer"}))
-    print(json.dumps({"type": "tool_use", "tool_name": "fixture", "tool_id": "tool-1", "parameters": {}}))
-    print(json.dumps({"type": "result", "status": "success", "usage": {"input_tokens": 7, "output_tokens": 3}}))
+    print(json.dumps({"event": "step_update", "step_update": {
+        "step_type": "agent_response", "state": "DONE", "text_delta": "fixture answer",
+    }}))
+    print(json.dumps({"event": "step_update", "step_update": {
+        "step_type": "tool", "state": "DONE", "step_index": 4,
+        "tool_info": {"name": "fixture", "parameters": {}, "output": "fixture output"},
+    }}))
+    print(json.dumps({"event": "result", "result": {
+        "conversation_id": session, "status": "SUCCESS", "response": "fixture answer",
+        "usage": {"input_tokens": 7, "output_tokens": 3, "cache_read_tokens": 2},
+    }}))
