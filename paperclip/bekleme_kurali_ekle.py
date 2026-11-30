@@ -26,6 +26,13 @@ OLD_LINE = (
     "3. Çalışmayı bitirmeden önce arka planda başlattığınız işleri "
     "durdurun ya da bitmesini bekleyin."
 )
+# AJA-3489: 8 agent files end the old item with this sentence. SecOps condition 7
+# still asks for an exact match, so this full line is the only second form.
+OLD_LINE_EXTRA = OLD_LINE + " Örneğin açık kalan bir test sunucusunu kapatın."
+OLD_LINES = (OLD_LINE, OLD_LINE_EXTRA)
+# Any line in the handover section that speaks of background work must be one
+# of OLD_LINES. If no such line exists the item is another rule: leave it alone.
+BACKGROUND_WORDS = "arka planda"
 NEW_LINE = '3. Arka planda bekleyen işler için "Bekleme kuralı" bölümüne uyun.'
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -133,10 +140,12 @@ def transform(text, rule):
         return "zaten-var", text
     if DEVRI_HEADING in found:
         start, end = found[DEVRI_HEADING]
-        hits = [i for i in range(start, end) if lines[i] == OLD_LINE]
-        if len(hits) != 1:
-            return "eslesme-yok", text
-        raw[hits[0]] = NEW_LINE + raw[hits[0]][len(OLD_LINE):]
+        talk = [i for i in range(start, end) if BACKGROUND_WORDS in lines[i].lower()]
+        if talk:
+            if len(talk) != 1 or lines[talk[0]] not in OLD_LINES:
+                return "eslesme-yok", text
+            hit = talk[0]
+            raw[hit] = NEW_LINE + raw[hit][len(lines[hit]):]
         anchor_end = end
     elif HERKES_HEADING in found:
         anchor_end = found[HERKES_HEADING][1]
