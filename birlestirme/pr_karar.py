@@ -57,8 +57,25 @@ def decision(rule, action, owner, **extra):
     return result
 
 
+# The target name goes into decision texts and GitHub API paths. Anything outside this set is treated as unknown.
+SAFE_REF = re.compile(r"(?!.*\.\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
+
+
+def safe_ref(base):
+    return isinstance(base, str) and SAFE_REF.fullmatch(base) is not None
+
+
+def branch_label(base):
+    """Agents run decision texts as written. An unsafe name never reaches them."""
+    return base if safe_ref(base) else "Hedef"
+
+
 def blocked_main(base="main"):
-    return decision("K-16", "Beklenir. %s dalının CI'ı kırmızı. Committer geri alma PR'ı açar." % base, "Committer")
+    return decision("K-16", "Beklenir. %s dalının CI'ı kırmızı. Committer geri alma PR'ı açar." % branch_label(base), "Committer")
+
+
+def unverified_base_text(base):
+    return "%s denetimleri doğrulanamadı. RTE kaydı inceler." % branch_label(base)
 
 
 def is_stale(pr):
@@ -75,6 +92,8 @@ def decide(pr, settings, main_ci_red=False):
     `main_ci_red` is the CI result of the target branch `base`. The default target is main.
     """
     base = pr.get("base") or "main"
+    if not safe_ref(base):
+        return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
     labels = set(pr.get("labels") or [])
     checks = pr.get("checks") or []
     paths = pr.get("paths") or []
@@ -188,12 +207,8 @@ def label_time(repo, number, label):
     return max(times) if times else None
 
 
-# The target name goes into GitHub API paths. Anything outside this set is treated as unknown.
-SAFE_REF = re.compile(r"(?!.*\.\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
-
-
 def check_ref(base):
-    if not isinstance(base, str) or not SAFE_REF.fullmatch(base):
+    if not safe_ref(base):
         raise ValueError("Hedef dalın adı geçersiz.")
     return base
 
@@ -541,7 +556,7 @@ def main():
             pr["qa_at_head"] = qa_at_head(pr)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
-            result = decision("K-16", "%s denetimleri doğrulanamadı. RTE kaydı inceler." % base, "Team SAFe RTE")
+            result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
         if red is True and result["rule"] == "K-16" and not is_stale(pr) and restores_green_main(args.repo, pr["head"], green_tree, base):
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)
