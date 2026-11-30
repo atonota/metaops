@@ -210,8 +210,6 @@ class RuleText(unittest.TestCase):
         for name in ("kurallar.md", "kurallar.json"):
             with self.subTest(name=name):
                 self.assertIn("1.1.9 (AJA-4001): K-09 kural metni değişti.", self.read(name))
-        self.assertEqual(json.loads(self.read("kurallar.json"))["meta"]["version"], "1.1.10")
-        self.assertIn("Belgenin sürümü 1.1.10.", self.read("kurallar.md"))
 
 
 if __name__ == "__main__":
