@@ -289,6 +289,15 @@ class TargetBranch(unittest.TestCase):
         with patch.object(pr_karar, "gh", side_effect=SystemExit("gh hata verdi")):
             self.assertIsNone(pr_karar.behind_base("r/x", "backend", "a" * 40))
 
+    def test_t6_unsafe_target_name_is_never_sent_to_github(self):
+        with patch.object(pr_karar, "gh", side_effect=AssertionError("gh çağrılmamalı")):
+            for bad in ("main&per_page=1", "../x", "a b", "x?y", ""):
+                self.assertIsNone(pr_karar.red_for_base("r/x", bad, {}))
+                self.assertIsNone(pr_karar.behind_base("r/x", bad, "a" * 40))
+                self.assertFalse(pr_karar.restores_green_main("r/x", "a" * 40, "t", bad))
+                self.assertEqual(pr_karar.forward_fix_evidence(
+                    pull(head="a" * 40, base=bad), ("scripts/ci/**",)), {})
+
     def rule(self, pr):
         return pr_karar.decide(pr, settings())["rule"]
 
