@@ -203,7 +203,8 @@ class Decide(unittest.TestCase):
 
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
-                     matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py"):
+                     matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
+                     ci_inputs=("scripts/ci/**",)):
         repo = "metafrappe/backend"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
@@ -252,6 +253,7 @@ class CorrectedRevert(unittest.TestCase):
                 "commit_checks": [{"status": "completed", "conclusion": "success"}]
                 if checks is None else checks,
                 "forward_fix_evidence": forward_fix or {},
+                "protected_ci_inputs": ci_inputs,
             }.items():
                 stack.enter_context(patch.object(pr_karar, name, return_value=value))
             stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
@@ -273,6 +275,7 @@ class CorrectedRevert(unittest.TestCase):
             "no checks": {"checks": []},
             "behind": {"behind": 1},
             "no revert": {"matching_commit": False},
+            "missing CI input evidence": {"ci_inputs": ()},
         }.items():
             with self.subTest(name=name):
                 self.assertEqual(self.run_decision(**inputs)["rule"], "K-16")
@@ -284,6 +287,7 @@ class CorrectedRevert(unittest.TestCase):
             "tests/test_removed.py": {"status": "removed", "patch": "@@ -1 +0,0 @@\n-assert ready()",
                                       "additions": 0, "deletions": 1},
             ".github/workflows/ci.yml": {"status": "modified"},
+            "scripts/ci/runner.sh": {"status": "modified"},
         }.items():
             with self.subTest(path=path):
                 result = self.run_decision(path=path, changed_files=[{"filename": path, **file}])
@@ -296,7 +300,7 @@ class CorrectedRevert(unittest.TestCase):
         self.assertEqual(result["rule"], "K-05")
 
     def test_exact_revert_still_allows_merge(self):
-        self.assertEqual(self.run_decision(exact=True)["rule"], "K-14")
+        self.assertEqual(self.run_decision(exact=True, ci_inputs=())["rule"], "K-14")
 
 
 if __name__ == "__main__":

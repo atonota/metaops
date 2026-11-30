@@ -272,6 +272,8 @@ def restores_green_main(pr, green):
         if not comparison_paths(correction, allow_added=False) <= main_paths:
             return False
         ci_inputs = protected_ci_inputs(repo)
+        if not ci_inputs:
+            return False
         sensitive_files = [
             file for file in correction["files"]
             if any(path_matches(path, CI_PATHS + ci_inputs + TEST_PATHS)

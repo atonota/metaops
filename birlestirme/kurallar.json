@@ -434,7 +434,7 @@
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
