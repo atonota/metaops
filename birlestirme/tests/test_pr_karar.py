@@ -362,5 +362,55 @@ class UnsafeTargetName(unittest.TestCase):
         self.assertEqual(pr_karar.decide(pull(base="main"), settings()), pr_karar.decide(pull(), settings()))
 
 
+GIT_REJECTED_NAMES = (".x", "a/.b", "x.lock", "a..b", "a/b.lock", "x.", "a/", "/a", "a//b")
+
+
+class ReviewFindings(unittest.TestCase):
+    """The three findings of the AJA-3702 review (AJA-3714)."""
+
+    def rule(self, pr):
+        return pr_karar.decide(pr, settings())["rule"]
+
+    def test_r1_blocked_without_checks_is_k05_only_when_behind(self):
+        self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=True, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=False, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", behind=None, checks=[])), "K-05")
+        self.assertNotEqual(self.rule(pull(merge_state="BLOCKED", checks=[])), "K-05")
+
+    def test_r1b_up_to_date_or_unknown_blocked_without_checks_is_retried(self):
+        for behind in (False, None):
+            with self.subTest(behind=behind):
+                self.assertEqual(self.rule(pull(merge_state="BLOCKED", behind=behind, checks=[])), "K-06")
+
+    def test_r1c_missing_ci_outside_blocked_is_still_k05(self):
+        self.assertEqual(self.rule(pull(checks=[])), "K-05")
+        self.assertEqual(self.rule(pull(merge_state="BEHIND", checks=[])), "K-05")
+
+    def test_r2_git_rejected_names_never_reach_a_decision_text(self):
+        for bad in GIT_REJECTED_NAMES:
+            with self.subTest(bad=bad):
+                self.assertFalse(pr_karar.safe_ref(bad))
+                for pr in (pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"),
+                           pull(base=bad, merge_state="BEHIND"), pull(base=bad, checks=[])):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertNotIn("git merge", json.dumps(result, ensure_ascii=False))
+                self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+
+    def test_r2b_old_bad_names_are_still_rejected_and_good_names_work(self):
+        for bad in BAD_NAMES:
+            self.assertFalse(pr_karar.safe_ref(bad))
+        for good in ("main", "backend", "release/1.2", "pc/aja3602-hedef-dal", "v1.0"):
+            self.assertTrue(pr_karar.safe_ref(good), good)
+
+    def test_r3_version_note_says_main_means_the_target_branch(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.md"), encoding="utf-8") as fh:
+            history = fh.read().split("## Sürüm geçmişi", 1)[1]
+        note = next(line for line in history.splitlines() if line.startswith("- 1.1.1:"))
+        self.assertIn("`main` yazan yerde PR'ın hedef dalı anlaşılır.", note)
+        for rule in ("K-02", "K-05", "K-16"):
+            self.assertIn(rule, note)
+
+
 if __name__ == "__main__":
     unittest.main()
