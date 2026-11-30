@@ -18,7 +18,7 @@ from test_pr_karar import pr_karar
 
 ME = "35493655+karacaismail@users.noreply.github.com"
 GIT_ENV = {
-    **os.environ,
+    **{k: v for k, v in os.environ.items() if k not in pr_karar.GIT_LOCATION_VARIABLES},
     "GIT_AUTHOR_NAME": "karacaismail", "GIT_AUTHOR_EMAIL": ME,
     "GIT_COMMITTER_NAME": "karacaismail", "GIT_COMMITTER_EMAIL": ME,
 }
@@ -137,11 +137,30 @@ class MainRefusesStaleCopy(unittest.TestCase):
         results, _ = self.run_main("current", "--pr", "151")
         self.assertEqual(results[0]["rule"], "K-01")
 
+    def test_stale_copy_without_open_prs_still_reports_k20(self):
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", "karacaismail/metaops", "--json"]))
+            stack.enter_context(patch.object(pr_karar, "copy_status", return_value={"state": "behind"}))
+            stack.enter_context(patch.object(pr_karar, "gh_token", return_value=""))
+            stack.enter_context(patch.object(pr_karar, "gh", return_value=[]))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            pr_karar.main()
+        results = json.loads(output.getvalue())
+        self.assertEqual([r["rule"] for r in results], ["K-20"])
+        self.assertIsNone(results[0]["number"])
+
+    def test_inherited_git_dir_does_not_redirect_the_check(self):
+        with tempfile.TemporaryDirectory() as outside:
+            with patch.dict(os.environ, {"GIT_DIR": os.path.join(pr_karar.HERE, os.pardir, ".git")}):
+                self.assertEqual(pr_karar.copy_status(outside)["state"], "unreadable")
+
     def test_text_output_names_k20(self):
         output = io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", "karacaismail/metaops", "--pr", "151"]))
             stack.enter_context(patch.object(pr_karar, "copy_status", return_value={"state": "behind"}))
+            stack.enter_context(patch.object(pr_karar, "gh_token", return_value=""))
             stack.enter_context(patch.object(pr_karar, "gh", return_value=self.RAW))
             stack.enter_context(contextlib.redirect_stdout(output))
             pr_karar.main()

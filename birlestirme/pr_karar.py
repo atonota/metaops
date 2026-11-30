@@ -204,13 +204,19 @@ def stale_copy_decision(status):
 
 # ---- Reading the real state. Everything below talks to gh or ProPR. ----
 
+# Git reads these before -C. An inherited value would point the check at another repository.
+GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
 def copy_status(directory=HERE):
     """Compare the checkout that holds this script with main on its origin remote.
 
     The remote is read with ls-remote, so a copy that was never fetched still counts as behind.
     Returns {"state": "current" | "behind" | "unreadable", "head", "origin_main"}.
     """
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARIABLES}
+    env["GIT_TERMINAL_PROMPT"] = "0"
 
     def git(*args):
         return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, env=env, timeout=60)
@@ -697,6 +703,8 @@ def main():
         # K-20 comes before every other rule. The script reads nothing else and decides nothing.
         results = [{**stale, "copy": copy, "repo": args.repo, "number": r["number"], "title": (r.get("title") or "")[:70]}
                    for r in sorted(raws, key=lambda r: r["number"])]
+        # With no open pull request the refusal is still written, so RTE sees the stale copy.
+        results = results or [{**stale, "copy": copy, "repo": args.repo, "number": None, "title": ""}]
         return report(results, args.json)
     # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
     for attempt in range(2):
@@ -747,7 +755,7 @@ def report(results, as_json):
         return
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
-        print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
+        print("#%s %s | %s | İşi yapan: %s" % ("-" if r["number"] is None else r["number"], r["rule"], r["action"], r["owner"]))
         if "strict" in r:
             print("    strict: %s" % json.dumps(r["strict"]))
         for key in ("command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
