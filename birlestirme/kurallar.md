@@ -379,6 +379,17 @@ Bu duruş geri alma PR'ını kapsamaz. Koşul şudur:
 
 Betik bu koşulu kendisi denetler.
 
+İleri düzeltme, hatayı yeni bir değişiklikle gideren PR'dır.
+Betik PR dalını güncel main ile karşılaştırır.
+Dal gerideyse geliştirici `git merge origin/main` komutunu çalıştırır.
+Geliştirici güncellenen dalı GitHub'a gönderir.
+
+Betik otomatik denetimleri PR'ın son commit'inde kontrol eder.
+Zorunlu denetimler ve main dalında düşen denetimler geçmelidir.
+Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
+Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
+Bu ayar kapalıyken de ileri düzeltme için aynı koşullar geçerlidir.
+
 ### K-17
 
 Bu kural şu koşulda çalışır:

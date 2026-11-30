@@ -1,0 +1,33 @@
+{
+  "ad": "Team B Architect",
+  "anahtar": "team-b-architect",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Takım mimarı",
+    "yonetici": "Team B PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}

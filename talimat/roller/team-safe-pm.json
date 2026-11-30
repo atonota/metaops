@@ -1,0 +1,41 @@
+{
+  "ad": "Team SAFe PM",
+  "anahtar": "team-safe-pm",
+  "takim": "Team SAFe",
+  "giris": {
+    "bicim": "safe",
+    "unvan": "Ürün yöneticisi",
+    "yonetici": "Team SAFe Business Owner",
+    "bagli_ajanlar": [
+      "Team A PO",
+      "Team B PO"
+    ]
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "pm"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    }
+  ]
+}
