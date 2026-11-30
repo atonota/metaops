@@ -401,6 +401,8 @@ En az bir denetim yeşil olmalıdır.
 Bir denetimin adı dalda ve PR'da farklı olabilir.
 Örneğin dalda `Build and test`, PR'da `build-and-test` yazar.
 Betik bu eşlemeyi yalnız RTE'nin güvenilen kaydından okur.
+Sağdaki ad hedef dalın son commit'inde ayrı bir denetimse betik K-16 kararı verir.
+Betik bu durumda işi Team SAFe RTE'ye gönderir.
 Eşleme yoksa betik işi Team SAFe RTE'ye verir.
 Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
 Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.

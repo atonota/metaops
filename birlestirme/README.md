@@ -163,6 +163,8 @@ Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimler
 Tüm denetimler bitmiş olmalıdır. Hiçbir denetim kırmızı olmamalıdır. En az bir denetim yeşil olmalıdır.
 Kırık denetimin adı dalda ve PR'da farklıysa RTE eşlemeyi `check_aliases` listesine yazar.
 Soldaki ad hedef daldaki addır. Sağdaki ad PR'daki addır.
+Sağdaki ad hedef dalın son commit'inde ayrı bir denetimse betik K-16 kararı verir.
+Betik bu durumda işi Team SAFe RTE'ye gönderir.
 Eşleme yoksa betik K-16 kararı verir ve işi RTE'ye gönderir.
 Diğer kabul kapıları da uygulanır.
 

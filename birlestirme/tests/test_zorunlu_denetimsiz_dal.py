@@ -116,6 +116,13 @@ class BranchWithoutRequiredCheck(unittest.TestCase):
         result = self.decide(base_runs=self.REAL_BASE, head_runs=self.REAL_HEAD, aliases=self.ALIASES)
         self.assertEqual(result["rule"], "K-14")
 
+    def test_alias_destination_already_on_base_goes_to_rte(self):
+        for competing_check in (run("build-and-test", BASE), run("build-and-test", BASE, app=99)):
+            with self.subTest(competing_check=competing_check):
+                result = self.decide(base_runs=self.REAL_BASE + [competing_check],
+                                     head_runs=self.REAL_HEAD, aliases=self.ALIASES)
+                self.assertEqual((result["rule"], result["owner"]), ("K-16", "Team SAFe RTE"))
+
     def test_aliased_check_must_be_green(self):
         head = [run("comment-language", HEAD), run("build-and-test", HEAD, "failure")]
         result = self.decide(base_runs=self.REAL_BASE, head_runs=head, aliases=self.ALIASES)
