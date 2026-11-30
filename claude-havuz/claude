@@ -623,7 +623,8 @@ def main():
     if gemini_session and (not GEMINI or n is not None):
         from gemini_kopru import result
 
-        emit(result("Claude cannot resume a Gemini session. Start a fresh run with its instructions and handoff.", True))
+        # Paperclip recognizes this error and retries without --resume.
+        emit(result("No conversation found with session id: Claude cannot resume a Gemini session.", True))
         return 1
 
     if n is None:

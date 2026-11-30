@@ -46,8 +46,10 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
   Yeni oturuma yalnız gelen talimatları ve isteği alır.
   Önceki iş gerekliyse özeti yeni isteğe ekleyin.
 - Claude hesapları doluyken havuz bilinen Gemini oturumunu Gemini'de sürdürür.
-  Claude'a dönülürse havuz Gemini oturumunu Claude'da açamaz ve hata verir.
-  Yeni Claude çalışmasına ajan talimatlarını ve önceki işin özetini ekleyin.
+  Bir Claude hesabı açılınca havuz Paperclip'e bilinmeyen oturum hatası verir.
+  Paperclip eski oturum kimliğini bırakır ve işi yeni Claude oturumuyla dener.
+  Gemini geçişini sonradan kapatsanız da havuz aynı hatayı verir.
+  Önceki konuşma gerekirse işin özetini Paperclip görevine ekleyin.
 - Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
   Paperclip bu saati kota bekleme süresi için kullanır.
 

@@ -430,12 +430,14 @@ class GeminiFallback(PoolFixture):
 
     def parse(self, output):
         js = """
-        import {parseClaudeStreamJson,isClaudeProviderQuotaError,extractClaudeRetryNotBefore} from %s;
+        import {parseClaudeStreamJson,isClaudeProviderQuotaError,extractClaudeRetryNotBefore,
+          isClaudeUnknownSessionError} from %s;
         const stdout = process.argv[1];
         const parsed = parseClaudeStreamJson(stdout);
         const input = {parsed: parsed.resultJson, stdout, stderr:'', errorMessage: parsed.resultJson?.result};
         console.log(JSON.stringify({parsed, quota: isClaudeProviderQuotaError(input),
-          retry: extractClaudeRetryNotBefore(input)?.toISOString()}));
+          retry: extractClaudeRetryNotBefore(input)?.toISOString(),
+          unknownSession: isClaudeUnknownSessionError(parsed.resultJson)}));
         """ % json.dumps(PAPERCLIP_PARSE)
         out = subprocess.check_output(["node", "--input-type=module", "-e", js, output], text=True)
         return json.loads(out)
@@ -596,6 +598,27 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(resumed.returncode, 1)
         self.assertEqual(self.records(), [])
         self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_paperclip_recognizes_gemini_resume_error(self):
+        run = self.run_gemini()
+        self.assertEqual(run.returncode, 0)
+        session = json.loads(run.stdout.splitlines()[-1])["session_id"]
+        self.mark("03", -1)
+
+        for enabled in ("1", "0"):
+            with self.subTest(gemini_enabled=enabled):
+                resumed = self.run_gemini("--resume", session, extra={"CLAUDE_HAVUZ_GEMINI": enabled})
+                self.assertEqual(resumed.returncode, 1)
+                parsed = self.parse(resumed.stdout)
+                self.assertTrue(parsed["unknownSession"], resumed.stdout)
+                self.assertFalse(parsed["quota"])
+
+        self.assertEqual(self.records(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
+        fresh = self.run_gemini(extra={"CLAUDE_HAVUZ_GEMINI": "0"})
+        self.assertEqual(fresh.returncode, 0)
+        self.assertEqual(self.used_accounts(), ["03"])
 
     def test_only_changes_are_logged(self):
         self.run_gemini()
