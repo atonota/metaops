@@ -485,8 +485,9 @@ def check_aliases(repo):
     """Trusted map from a check name on the target branch to its name on a pull request."""
     try:
         names = trusted_registry()["check_aliases"][repo]
-        if isinstance(names, dict) and all(
-                isinstance(name, str) and name.strip() for pair in names.items() for name in pair):
+        # Two branch names for one pull request name would let one green check stand for both.
+        if (isinstance(names, dict) and len(set(names.values())) == len(names) and all(
+                isinstance(name, str) and name.strip() for pair in names.items() for name in pair)):
             return dict(names)
     except (OSError, KeyError, ValueError, TypeError):
         pass
@@ -600,6 +601,14 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
             if (any(run["status"] != "completed" for run in actual)
                     or not set(results) <= GREEN_OR_NOT_RUN or "success" not in results):
                 return evidence
+        # An alias must not hide the old name. A run with the old name on the head must not be red.
+        renamed = {name for name, _ in failed if (aliases or {}).get(name, name) != name}
+        # One run on the head must not stand for two failed checks of the branch.
+        if len({((aliases or {}).get(name, name), app) for name, app in failed}) != len(set(failed)):
+            return {**evidence, "unreadable": True}
+        if any(run["status"] != "completed" or (run["conclusion"] or "").lower() not in GREEN_OR_NOT_RUN
+               for run in actual if run["name"] in renamed):
+            return evidence
         for name, app, any_app in (
             [(name, app, app is None) for name, app in required]
             + [((aliases or {}).get(name, name), app, False) for name, app in failed]
