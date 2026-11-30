@@ -15,7 +15,7 @@ class UnsupportedClaudeOptions(ValueError):
 
 
 @contextmanager
-def command(binary, args, memory_config, state_dir, gemini_session=None):
+def command(binary, args, state_dir, gemini_session=None):
     split = args.index("--") if "--" in args else len(args)
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
@@ -23,7 +23,6 @@ def command(binary, args, memory_config, state_dir, gemini_session=None):
     argv = [binary, "--model", MODEL, "--input-format", "stream-json",
             "--output-format", "stream-json", "--sandbox"]
     settings_data = {}
-    mcp_configs = [memory_config] if memory_config else []
     values = iter(options)
     for raw in values:
         flag, equals, value = raw.partition("=")
@@ -62,23 +61,13 @@ def command(binary, args, memory_config, state_dir, gemini_session=None):
                 print("Claude history is unavailable; starting a new Gemini session.",
                       file=sys.stderr)
         elif flag == "--mcp-config":
-            mcp_configs.append(value)
+            print("Gemini cannot load per-run Claude MCP config; provider MCP settings still apply.",
+                  file=sys.stderr)
         elif flag == "--append-system-prompt-file":
             with open(value, encoding="utf-8") as file:
                 instructions.append(file.read())
         elif flag == "--append-system-prompt":
             instructions.append(value)
-
-    servers = {}
-    for config in mcp_configs:
-        if config.lstrip().startswith("{"):
-            data = json.loads(config)
-        else:
-            with open(config, encoding="utf-8") as file:
-                data = json.load(file)
-        servers.update(data["mcpServers"])
-    if servers:
-        settings_data["mcpServers"] = servers
 
     if prompt is None:
         prompt = sys.stdin.read()
@@ -198,8 +187,11 @@ def translate(lines, emit, remember_session):
             raw = event.get("usage") or event.get("stats")
             if isinstance(raw, dict):
                 cached = token_count(raw.get("cached_input_tokens", raw.get("cache_read_tokens", raw.get("cached"))))
+                input_tokens = token_count(raw.get("input_tokens"))
+                if "cache_read_tokens" not in raw:
+                    input_tokens = max(0, input_tokens - cached)
                 usage = {
-                    "input_tokens": max(0, token_count(raw.get("input_tokens")) - cached),
+                    "input_tokens": input_tokens,
                     "output_tokens": token_count(raw.get("output_tokens")),
                     "cache_read_input_tokens": cached,
                 }

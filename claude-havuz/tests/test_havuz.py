@@ -461,6 +461,8 @@ class GeminiFallback(PoolFixture):
         self.assertFalse(parsed["resultJson"]["is_error"])
         self.assertEqual(parsed["summary"], "fixture answer")
         self.assertEqual(parsed["usage"]["outputTokens"], 3)
+        self.assertEqual(parsed["usage"]["inputTokens"], 7)
+        self.assertEqual(parsed["usage"]["cachedInputTokens"], 2)
         record = json.loads(self.agy_record.read_text())
         self.assertNotIn("--prompt", record["args"])
         self.assertEqual(record["stdin"], "fixture instructions\n\nfixture prompt")
@@ -468,16 +470,15 @@ class GeminiFallback(PoolFixture):
                             e["message"]["content"][0]["type"] == "tool_use"
                             for e in map(json.loads, run.stdout.splitlines())))
 
-    def test_mcp_settings_are_private_and_removed(self):
+    def test_mcp_config_is_not_copied_to_provider_settings(self):
         config = Path(self.root, "mcp.json")
         config.write_text(json.dumps({"mcpServers": {"fixture": {"command": "fixture"}}}))
         run = self.run_gemini("--mcp-config", str(config))
         self.assertEqual(run.returncode, 0)
+        self.assertIn("cannot load per-run Claude MCP config", run.stderr)
         record = json.loads(self.agy_record.read_text())
-        self.assertEqual(record["mcp_names"], ["fixture"])
-        self.assertEqual(record["settings_mode"], 0o600)
-        self.assertFalse(Path(record["settings_path"]).exists())
-        self.assertIn("--sandbox", record["args"])
+        self.assertNotIn(str(config), record["args"])
+        self.assertNotIn("--settings", record["args"])
 
     def test_paperclip_options_start_fallback(self):
         config = Path(self.root, "mcp.json")
@@ -496,7 +497,9 @@ class GeminiFallback(PoolFixture):
         self.assertIn("--sandbox", record["args"])
         self.assertEqual([record["args"][i + 1] for i, arg in enumerate(record["args"])
                           if arg == "--add-dir"], [self.root, self.dir])
-        self.assertEqual(record["mcp_names"], ["fixture"])
+        self.assertEqual(record["mcp_names"], [])
+        self.assertEqual(record["settings_mode"], 0o600)
+        self.assertFalse(Path(record["settings_path"]).exists())
         self.assertNotIn("claude-session", record["args"])
         self.assertIn("new Gemini session", run.stderr)
         self.assertIn("--max-turns", run.stderr)

@@ -552,7 +552,6 @@ def gemini_oturumu_yaz(sid):
 def gemini_calistir(args, claude_acilis, gemini_session=None):
     from gemini_kopru import UnsupportedClaudeOptions, command, translate
 
-    bellek = None
     cocuk = None
 
     def durdur(signum, _frame):
@@ -566,8 +565,7 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, durdur)
     try:
-        bellek = bellek_ayari()
-        with command(GEMINI_BIN, args, bellek, DURUM, gemini_session) as (argv, stdin):
+        with command(GEMINI_BIN, args, DURUM, gemini_session) as (argv, stdin):
             env = dict(os.environ)
             env.pop("MEMORY_API_KEY", None)
             env.pop("CLAUDE_CONFIG_DIR", None)
@@ -606,11 +604,6 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
             except subprocess.TimeoutExpired:
                 cocuk.kill()
                 cocuk.wait()
-        if bellek:
-            try:
-                os.unlink(bellek)
-            except FileNotFoundError:
-                pass
 
 
 def main():

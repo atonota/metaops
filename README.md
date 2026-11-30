@@ -29,7 +29,7 @@ Aynı sağlayıcıyla süren işler yeni geçiş kaydı üretmez.
 Sahte araç testleri standart girdiyi, araç olaylarını ve kullanım sayılarını dener.
 Testler Google'ın belgelediği giriş ve çıkış biçimini kullanır.
 [Antigravity komut satırı kılavuzu](https://antigravity.google/docs/cli/headless)
-Testler geçici araç ayarının silindiğini de denetler.
+Testler geçici onay ayarının silindiğini de denetler.
 Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
 
 - Havuz ek çalışma klasörlerini `agy` komutuna taşır.
@@ -39,10 +39,9 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
   Havuz terminal korumasını açar ve araç onayı ayarını `request-review` yapar.
 - `agy`, Claude'un `--max-turns` adım sınırını uygulamaz. Havuz uyarı yazar.
 - `agy`, `--strict-mcp-config` seçeneğini desteklemez. Havuz uyarı yazar.
-  Havuz, verilen araç bağlantılarını geçici ayar dosyasıyla iletmeyi dener.
-  Gerçek Gemini'nin bu dosyadan bağlantı yüklediği doğrulanmadı.
-  Gemini kendi araç bağlantısı ayarlarını yükleyebilir.
-  Yalnız açıkça verilen bağlantılar kullanılmalıysa geçişi kapalı tutun.
+  Havuz, Claude'a verilen araç listesini veya ortak bellek ayarını Gemini'ye taşımaz.
+  Gemini, kendi araç ayarlarını ayrı dosyalardan yükler.
+  Görev bu bağlantıları gerektiriyorsa geçişi kapalı tutun.
 - Havuz, Claude oturumunu Gemini'de açamaz. Gemini yeni oturum başlatır.
   Yeni oturuma yalnız gelen talimatları ve isteği alır.
   Önceki iş gerekliyse özeti yeni isteğe ekleyin.
