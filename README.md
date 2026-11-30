@@ -20,6 +20,16 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - `claude-havuz/havuz-ayari-kurali.md`: Hangi hesabın yedek olduğunu ve ne zaman açılacağını anlatır. Kuralın sahibi Team SAFe RTE ajanıdır.
 - `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
 
+## PR kararını okuma
+
+corecore deposundaki açık PR'lar için şu komutu çalıştırın.
+
+```bash
+python3 -I birlestirme/pr_karar.py atonota/corecore
+```
+
+Diğer komutları [birleştirme rehberinde](birlestirme/README.md) bulabilirsiniz.
+
 ## Kurallar
 
 - Gizli bilgi bu depoya girmez. Anahtarlar `*.secret.env` dosyalarında durur. Bu dosyalar `.gitignore` ile dışarıda tutulur.
