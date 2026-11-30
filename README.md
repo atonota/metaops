@@ -64,6 +64,16 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
 - Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
   Paperclip bu saati kota bekleme süresi için kullanır.
 
+Bir hesap çalışma sırasında dolabilir. Gemini kapalıyken de havuz şunları yapar:
+
+1. Havuz Claude'un kota sonucunu hemen yazmaz. Satırı bekletir.
+2. Havuz dolan hesabın `.dolu` dosyasını yazar.
+3. Havuz bekletilen satırın yerine yeni bir kota satırı yazar. Satırdaki saat en erken açılış saatidir.
+4. Başka bir hesap boşsa bu saat bir dakika sonrasıdır. Paperclip işi bir dakika sonra yeniden dener.
+5. Kapalı 01 hesabı bu hesaba girmez. Ölçümü sınıra gelen hesap da boş sayılmaz.
+
+Başarılı sonuçta ve kota dışındaki hatalarda çıktı değişmez.
+
 Paperclip, Gemini kullanımını Anthropic altında gösterebilir.
 Paperclip'in saat biçimi, bir günden uzun kota bekleyişini tam gösteremez.
 

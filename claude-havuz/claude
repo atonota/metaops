@@ -233,10 +233,19 @@ def sec(model_sirasi, sid, *, kullanim_kaydet=True, l5=None):
     return None, None
 
 
+def olcum_acilisi(n, l5, t):
+    """Reopening time of an account whose last measurement reached its limit, else 0."""
+    if not olcum_sinirda(n, l5, t):
+        return 0
+    yenilenme = sayi((olcum_oku(n) or {}).get("yenilenme"))
+    return int(yenilenme) + L5_TAMPON if yenilenme else t + L5_VARSAYILAN
+
+
 def en_erken_acilis(model_sirasi, l5=None):
+    """Earliest time a selectable account opens. Closed owner accounts are not counted."""
     t = simdi()
-    adaylar = [engel(n, m) for n in hesaplar(l5) for m in model_sirasi] or [t + VARSAYILAN_SURE]
-    return max(min(adaylar), t + 60)
+    adaylar = [max(engel(n, m), olcum_acilisi(n, l5, t)) for n in hesaplar(l5) for m in model_sirasi]
+    return max(min(adaylar or [t + VARSAYILAN_SURE]), t + 60)
 
 
 def saat_metni(epoch):
@@ -849,6 +858,7 @@ def main():
     sonuc_yaziliyor = False
     bekleyen_sigterm = False
     son_satir = ""
+    bekleyen_kota = None  # quota result held back to be rewritten with the earliest reopening time
     json_cikti = False
     kod = None
 
@@ -863,6 +873,12 @@ def main():
         if cocuk and cocuk_kodu is None:
             try:
                 cocuk.send_signal(signum)
+            except OSError:
+                pass
+        if bekleyen_kota is not None:
+            try:
+                sys.stdout.write(bekleyen_kota)
+                sys.stdout.flush()
             except OSError:
                 pass
         if signum == signal.SIGTERM and basarili_sonuc_yazildi:
@@ -923,7 +939,14 @@ def main():
                     basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
                     if terminal:
                         son_sonuc = o
-            if not (GEMINI and terminal):
+            if terminal and not GEMINI and bekleyen_kota is not None:
+                sys.stdout.write(bekleyen_kota)
+                sys.stdout.flush()
+                bekleyen_kota = None
+            if (terminal and not GEMINI and o.get("is_error")
+                    and LIMIT_RE.search(str(o.get("result") or ""))):
+                bekleyen_kota = satir
+            elif not (GEMINI and terminal):
                 if basarili_sonuc and terminal:
                     basarili_satir_yaz(satir)
                 else:
@@ -960,7 +983,9 @@ def main():
     else:
         hata, metin = False, ""
 
-    normalize_quota = GEMINI and son_sonuc is not None and hata and LIMIT_RE.search(metin)
+    # Without Gemini only a held quota result is rewritten; anything already written stays as it is.
+    normalize_quota = (son_sonuc is not None and hata and LIMIT_RE.search(metin)
+                       and (GEMINI or bekleyen_kota is not None))
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -979,6 +1004,9 @@ def main():
         log("hesap=%s GIRIS BOZUK; 24 saat atlanacak, elle giris gerekiyor" % n)
     if normalize_quota:
         kota_satiri(en_erken_acilis(model_sirasi, l5))
+    elif bekleyen_kota is not None:
+        sys.stdout.write(bekleyen_kota)
+        sys.stdout.flush()
     elif GEMINI and son_sonuc is not None:
         if basarili_sonuc and kod == 0:
             basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
