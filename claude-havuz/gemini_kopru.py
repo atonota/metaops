@@ -15,26 +15,48 @@ class UnsupportedClaudeOptions(ValueError):
 
 
 @contextmanager
-def command(binary, args, memory_config, state_dir):
+def command(binary, args, memory_config, state_dir, gemini_session=None):
     split = args.index("--") if "--" in args else len(args)
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
     instructions = []
+    argv = [binary, "--model", MODEL, "--output-format", "stream-json", "--sandbox"]
     mcp_configs = [memory_config] if memory_config else []
     values = iter(options)
     for raw in values:
         flag, equals, value = raw.partition("=")
         if flag in ("--print", "-p", "--verbose") and not equals:
             continue
+        if flag == "--dangerously-skip-permissions" and not equals:
+            argv.append(flag)
+            continue
+        if flag == "--strict-mcp-config" and not equals:
+            print("Gemini has no --strict-mcp-config equivalent; provider MCP settings still apply.",
+                  file=sys.stderr)
+            continue
         if flag not in ("--model", "--output-format", "--append-system-prompt-file",
-                        "--append-system-prompt", "--mcp-config"):
+                        "--append-system-prompt", "--mcp-config", "--add-dir",
+                        "--max-turns", "--resume", "-r"):
             raise UnsupportedClaudeOptions
         value = value if equals else next(values, "")
         if not value or (not equals and value.startswith("-")):
             raise UnsupportedClaudeOptions
         if flag == "--output-format" and value != "stream-json":
             raise UnsupportedClaudeOptions
-        if flag == "--mcp-config":
+        if flag == "--add-dir":
+            argv.extend((flag, value))
+        elif flag == "--max-turns":
+            if not re.fullmatch(r"[1-9][0-9]*", value):
+                raise UnsupportedClaudeOptions
+            print("Gemini has no --max-turns equivalent; the Claude turn limit does not apply.",
+                  file=sys.stderr)
+        elif flag in ("--resume", "-r"):
+            if value == gemini_session:
+                argv.extend(("--conversation", value))
+            else:
+                print("Claude history is unavailable; starting a new Gemini session.",
+                      file=sys.stderr)
+        elif flag == "--mcp-config":
             mcp_configs.append(value)
         elif flag == "--append-system-prompt-file":
             with open(value, encoding="utf-8") as file:
@@ -51,10 +73,9 @@ def command(binary, args, memory_config, state_dir):
                 data = json.load(file)
         servers.update(data["mcpServers"])
 
-    argv = [binary, "--model", MODEL, "--output-format", "stream-json", "--sandbox"]
     if prompt is None:
         prompt = sys.stdin.read()
-    # Keep the cwd and inherited Git guard. Use the provider's normal approval mode.
+    # Keep the cwd, inherited Git guard, and terminal sandbox.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", dir=state_dir) as stdin:
         stdin.write("\n\n".join(instructions + [prompt]))
         stdin.seek(0)

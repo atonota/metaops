@@ -184,7 +184,7 @@ def kullanim_yaz(veri):
     os.replace(yol + ".tmp", yol)
 
 
-def sec(model_sirasi, sid):
+def sec(model_sirasi, sid, *, kullanim_kaydet=True):
     """Pick (account, model). Prefer the session's account, then the least used one."""
     sira = hesaplar()
     with Kilit():
@@ -197,8 +197,9 @@ def sec(model_sirasi, sid):
             n = oturum_hesabi(sid, bos)
             if n is None:
                 n = min(bos, key=lambda h: (len(kul.get(h, [])), sira.index(h)))
-            kul.setdefault(n, []).append(t)
-            kullanim_yaz(kul)
+            if kullanim_kaydet:
+                kul.setdefault(n, []).append(t)
+                kullanim_yaz(kul)
             return n, model
     return None, None
 
@@ -548,8 +549,8 @@ def gemini_oturumu_yaz(sid):
             pass
 
 
-def gemini_calistir(args, claude_acilis):
-    from gemini_kopru import UnsupportedClaudeOptions, command, result, translate
+def gemini_calistir(args, claude_acilis, gemini_session=None):
+    from gemini_kopru import UnsupportedClaudeOptions, command, translate
 
     bellek = None
     cocuk = None
@@ -566,29 +567,36 @@ def gemini_calistir(args, claude_acilis):
         signal.signal(sig, durdur)
     try:
         bellek = bellek_ayari()
-        with command(GEMINI_BIN, args, bellek, DURUM) as (argv, stdin):
+        with command(GEMINI_BIN, args, bellek, DURUM, gemini_session) as (argv, stdin):
             env = dict(os.environ)
             env.pop("MEMORY_API_KEY", None)
             env.pop("CLAUDE_CONFIG_DIR", None)
             cocuk = subprocess.Popen(argv, env=env, stdin=stdin, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, errors="replace")
-            gecis("gemini", "bütün Claude hesapları dolu")
             with cocuk.stdout:
                 sonuc, kota, saniye = translate(cocuk.stdout, emit, gemini_oturumu_yaz)
             kod = cocuk.wait()
+        if sonuc.get("session_id"):
+            gecis("gemini", "bütün Claude hesapları dolu")
         if kota:
             gemini_acilis = simdi() + saniye if saniye else claude_acilis
             kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
+            return 1
+        if sonuc["is_error"] and not sonuc.get("session_id"):
+            sys.stderr.write("Gemini exited before starting a session\n")
+            kota_satiri(claude_acilis)
             return 1
         if kod and not sonuc["is_error"]:
             sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
         emit(sonuc)
         return int(sonuc["is_error"])
     except UnsupportedClaudeOptions:
-        emit(result("Gemini fallback cannot preserve the supplied Claude options", True))
+        sys.stderr.write("Gemini fallback cannot preserve the supplied Claude options\n")
+        kota_satiri(claude_acilis)
         return 1
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        emit(result("Gemini could not start with the supplied configuration", True))
+        sys.stderr.write("Gemini could not start with the supplied configuration\n")
+        kota_satiri(claude_acilis)
         return 1
     finally:
         if cocuk and cocuk.poll() is None:
@@ -617,17 +625,18 @@ def main():
     option_end = args.index("--") if "--" in args else len(args)
     sid = arg_degeri(args[:option_end], "--resume", "-r")
     yol = gemini_oturum_yolu(sid)
-    if yol and os.path.isfile(yol):
+    gemini_session = sid if yol and os.path.isfile(yol) else None
+    n, model = sec(model_sirasi, sid, kullanim_kaydet=not gemini_session)
+    if gemini_session and (not GEMINI or n is not None):
         from gemini_kopru import result
 
         emit(result("Claude cannot resume a Gemini session. Start a fresh run with its instructions and handoff.", True))
         return 1
 
-    n, model = sec(model_sirasi, sid)
     if n is None:
         acilis = en_erken_acilis(model_sirasi)
         if GEMINI:
-            return gemini_calistir(args, acilis)
+            return gemini_calistir(args, acilis, gemini_session)
         log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar()),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
         kota_satiri(acilis)

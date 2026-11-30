@@ -28,11 +28,24 @@ Aynı sağlayıcıyla süren işler yeni geçiş kaydı üretmez.
 
 Sahte araç testleri standart girdiyi, araç olaylarını ve kullanım sayılarını dener.
 Testler geçici araç ayarının silindiğini de denetler.
-Gerçek `agy` ile bu davranışlar doğrulanana kadar geçişi kapalı tutun.
-Havuz, Gemini'de karşılığı doğrulanmamış Claude seçeneklerini durdurur.
-Örneğin Claude'a ait araç izinleri varsa havuz Gemini'yi başlatmaz.
-Havuz, bir sağlayıcının oturumunu diğer sağlayıcıda açmaz.
-Sağlayıcı değiştirecekseniz yeni çalışma isteğine ajan talimatlarını ve önceki işin özetini ekleyin.
+Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
+
+- Havuz otomatik araç onayını ve ek çalışma klasörlerini `agy` komutuna taşır.
+  Terminal koruması açık kalır.
+- `agy`, Claude'un `--max-turns` adım sınırını uygulamaz. Havuz uyarı yazar.
+- `agy`, `--strict-mcp-config` seçeneğini desteklemez. Havuz uyarı yazar.
+  Havuz, verilen araç bağlantılarını geçici ayar dosyasıyla iletir.
+  Gemini kendi araç bağlantısı ayarlarını da yükleyebilir.
+  Yalnız açıkça verilen bağlantılar kullanılmalıysa geçişi kapalı tutun.
+- Havuz, Claude oturumunu Gemini'de açamaz. Gemini yeni oturum başlatır.
+  Yeni oturuma yalnız gelen talimatları ve isteği alır.
+  Önceki iş gerekliyse özeti yeni isteğe ekleyin.
+- Claude hesapları doluyken havuz bilinen Gemini oturumunu Gemini'de sürdürür.
+  Claude'a dönülürse havuz Gemini oturumunu Claude'da açamaz ve hata verir.
+  Yeni Claude çalışmasına ajan talimatlarını ve önceki işin özetini ekleyin.
+- Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
+  Paperclip bu saati kota bekleme süresi için kullanır.
+
 Paperclip, Gemini kullanımını Anthropic altında gösterebilir.
 Paperclip'in saat biçimi, bir günden uzun kota bekleyişini tam gösteremez.
 

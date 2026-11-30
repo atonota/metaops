@@ -14,8 +14,11 @@ if "--settings" in args:
     data.update(settings_path=settings, settings_mode=stat.S_IMODE(os.stat(settings).st_mode))
 with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
     record.write(json.dumps(data) + "\n")
-print(json.dumps({"type": "init", "session_id": "12345678-1234-4234-8234-123456789abc"}))
 scenario = os.environ.get("FAKE_AGY_SCENARIO", "success")
+if scenario == "startup-error":
+    print("Error: fixture startup failed", file=sys.stderr)
+    sys.exit(2)
+print(json.dumps({"type": "init", "session_id": "12345678-1234-4234-8234-123456789abc"}))
 if scenario == "quota":
     print("Individual quota reached. Resets in 0h10m0s", file=sys.stderr)
 elif scenario == "error":

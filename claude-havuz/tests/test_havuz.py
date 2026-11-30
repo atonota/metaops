@@ -479,10 +479,44 @@ class GeminiFallback(PoolFixture):
         self.assertFalse(Path(record["settings_path"]).exists())
         self.assertIn("--sandbox", record["args"])
 
-    def test_unverified_strict_mcp_stops_before_running_agy(self):
-        run = self.run_gemini("--strict-mcp-config")
+    def test_paperclip_options_start_fallback(self):
+        config = Path(self.root, "mcp.json")
+        config.write_text(json.dumps({"mcpServers": {"fixture": {"command": "fixture"}}}))
+        run = self.run_gemini(
+            "--dangerously-skip-permissions", "--max-turns", "300", "--strict-mcp-config",
+            "--add-dir", self.root, "--add-dir=" + self.dir, "--resume", "claude-session",
+            "--mcp-config", str(config),
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        record = json.loads(self.agy_record.read_text())
+        self.assertIn("--dangerously-skip-permissions", record["args"])
+        self.assertIn("--sandbox", record["args"])
+        self.assertEqual([record["args"][i + 1] for i, arg in enumerate(record["args"])
+                          if arg == "--add-dir"], [self.root, self.dir])
+        self.assertEqual(record["mcp_names"], ["fixture"])
+        self.assertNotIn("claude-session", record["args"])
+        self.assertIn("new Gemini session", run.stderr)
+        self.assertIn("--max-turns", run.stderr)
+        self.assertIn("--strict-mcp-config", run.stderr)
+
+    def test_startup_failure_reports_claude_quota(self):
+        for extra in ({"GEMINI_GERCEK_BIN": str(Path(self.root, "missing-agy"))},
+                      {"FAKE_AGY_SCENARIO": "startup-error"}):
+            with self.subTest(extra=extra):
+                run = self.run_gemini(extra=extra)
+                self.assertEqual(run.returncode, 1)
+                self.assertRegex(json.loads(run.stdout.splitlines()[-1])["result"],
+                                 r"hit your limit · resets .+ \(Europe/Istanbul\)")
+                if PAPERCLIP_PARSE:
+                    parsed = self.parse(run.stdout)
+                    self.assertTrue(parsed["quota"])
+                    self.assertIsNotNone(parsed["retry"])
+
+    def test_disabled_fallback_keeps_claude_quota(self):
+        run = self.run_gemini(extra={"CLAUDE_HAVUZ_GEMINI": "0"})
         self.assertEqual(run.returncode, 1)
         self.assertFalse(self.agy_record.exists())
+        self.assertIn("hit your limit", json.loads(run.stdout.splitlines()[-1])["result"])
 
     def test_unsupported_tool_permissions_stop_before_running_agy(self):
         for args in (
@@ -507,10 +541,13 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(record["stdin"],
                          "fixture agent instructions\n\nfixture previous work\n\nfixture prompt")
 
-    def test_claude_resume_does_not_start_fresh_in_gemini(self):
-        run = self.run_gemini("--resume", "claude-session")
-        self.assertEqual(run.returncode, 1)
-        self.assertFalse(self.agy_record.exists())
+    def test_gemini_resume_uses_gemini_conversation_when_claude_is_full(self):
+        run = self.run_gemini()
+        session = json.loads(run.stdout.splitlines()[-1])["session_id"]
+        resumed = self.run_gemini("--resume=" + session)
+        self.assertEqual(resumed.returncode, 0)
+        args = json.loads(self.agy_record.read_text().splitlines()[-1])["args"]
+        self.assertEqual(args[args.index("--conversation") + 1], session)
 
     def test_zero_exit_with_provider_error_fails(self):
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "error"})
