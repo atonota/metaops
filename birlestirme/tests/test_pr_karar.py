@@ -430,7 +430,6 @@ class SecondReviewFindings(unittest.TestCase):
                 self.assertIs(pr_karar.behind_base("r/x", "backend", "a" * 40), expected)
 
     def test_s2_dash_and_head_names_never_reach_a_decision_text(self):
-        # A lone "-" also appears in rule ids like "K-06", so it is checked by name only.
         self.assertFalse(pr_karar.safe_ref("-"))
         self.assertEqual(pr_karar.branch_label("-"), "Hedef")
         for bad in ("-x", "HEAD", "--force"):
@@ -449,6 +448,22 @@ class SecondReviewFindings(unittest.TestCase):
         for good in ("main", "backend", "a-x", "HEADS", "feature/HEAD-fix", "x-y"):
             with self.subTest(good=good):
                 self.assertTrue(pr_karar.safe_ref(good))
+
+    def test_s3_lone_dash_gives_the_same_texts_as_an_unsafe_name(self):
+        # A lone "-" also appears in rule ids like "K-06", so a plain text search cannot test it.
+        # Its output must equal the output of "-x", which test_s2 already proves clean.
+        for make in (lambda b: pull(base=b, mergeable="CONFLICTING", merge_state="DIRTY"),
+                     lambda b: pull(base=b, merge_state="BEHIND"), lambda b: pull(base=b, checks=[])):
+            with self.subTest(pr=make("-")):
+                result = pr_karar.decide(make("-"), settings())
+                self.assertEqual(result["rule"], "K-06")
+                self.assertEqual(result, pr_karar.decide(make("-x"), settings()))
+        red = pr_karar.decide(pull(base="-"), settings(), main_ci_red=True)
+        self.assertEqual(red, pr_karar.decide(pull(base="-x"), settings(), main_ci_red=True))
+        self.assertEqual(pr_karar.blocked_main("-"), pr_karar.blocked_main("-x"))
+        self.assertEqual(pr_karar.unverified_base_text("-"), pr_karar.unverified_base_text("-x"))
+        self.assertIn("Hedef dalının", pr_karar.blocked_main("-")["action"])
+        self.assertTrue(pr_karar.unverified_base_text("-").startswith("Hedef denetimleri"))
 
 
 if __name__ == "__main__":
