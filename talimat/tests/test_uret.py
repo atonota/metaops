@@ -27,6 +27,20 @@ CANLI_KURULUM_YOL = "/kurulum/canli-kurulum-kurali.md"
 HAVUZ_AYARI_BASLIK = "### RTE için ek kural: havuz ayarı"
 HAVUZ_AYARI_YOL = "/claude-havuz/havuz-ayari-kurali.md"
 BEKLENEN_SAYI = 47
+URUN_ADLARI_BASLIK = "## Ürün adları ve alan adları"
+URUN_ADLARI_METIN = """## Ürün adları ve alan adları
+
+Proje sahibi bu adları 30 Kasım 2026 Pazartesi günü belirledi.
+
+- Geliştirdiğimiz uygulamanın adı "corecore" adıdır. Harflerin hepsi küçüktür.
+- Uygulamanın alan adı `corecore.dev` adresidir. Bu adres ürünün ve teknik web sitesinin adresidir.
+- `corecore.app` müşteriye dönük tanıtım sitesinin adresidir. Bu site MVP işi değildir. Düzeyi kurumsal düzeydir.
+- Bağımsız kimlik ürününün adı "idp pass" adıdır. Kimlik ürününün alan adı `idpass.dev` adresidir.
+- Giriş ekranının adresi `login.idpass.dev` adresidir. Program geçidinin adresi `api.idpass.dev` adresidir.
+- Eski adlar "Atonota", "AtonotA Login" ve `atonota.net` adlarıdır. Yeni metinde eski adı kullanmayın.
+- Tarihsel kayıt belgelerindeki eski ada dokunmayın.
+- Kod, klasör, komut ve ortam değişkeni adları için karar yok. Bu adları kendiliğinden değiştirmeyin.
+- Ajanlar alan adı satın almaz. Ajanlar DNS kaydı değiştirmez."""
 KURAL_16 = (
     "16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. "
     "Tek istisna kural dosyasındaki U-7 kuralıdır. "
@@ -71,6 +85,13 @@ class Uretim(unittest.TestCase):
         self.assertEqual(len(self.dosyalar()), BEKLENEN_SAYI)
         for yol in self.dosyalar():
             self.assertTrue(os.path.isfile(yol), yol)
+
+    def test_her_dosyada_urun_adlari_bolumu_var(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertEqual(metin.split("\n").count(URUN_ADLARI_BASLIK), 1, yol)
+            self.assertIn(URUN_ADLARI_METIN + "\n", metin, yol)
 
     def test_her_dosyada_commit_basligi_var(self):
         for yol in self.dosyalar():
