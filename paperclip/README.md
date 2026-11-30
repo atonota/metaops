@@ -110,6 +110,8 @@ python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
 - Betik varsayılan olarak deneme kipinde çalışır. Deneme kipi hiçbir dosyayı değiştirmez.
 - Yazmak için `--yaz` bayrağını verin. Betik önce her dosyanın yedeğini alır.
 - Betik eski 3. maddeyi yalnız tam metin eşleşirse değiştirir. Eşleşme yoksa betik dosyayı atlar ve rapora `eslesme-yok` yazar.
+- Eski 3. maddenin iki tam biçimi vardır. İkinci biçim şu cümleyle biter: "Örneğin açık kalan bir test sunucusunu kapatın."
+- "İş devri kuralı" bölümünde "arka planda" geçen satır olmayabilir. O zaman betik 3. maddeye dokunmaz. Betik yalnız yeni bölümü ekler.
 
 Deneme kipini şöyle çalıştırın:
 

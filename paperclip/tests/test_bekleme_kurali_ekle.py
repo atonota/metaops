@@ -324,9 +324,11 @@ class TestKosul5Yedek(Base):
         self.assertFalse(os.path.exists(self.backup))
 
     def test_no_backup_for_unchanged_file(self):
-        self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI_EXTRA)
+        skipped = HEAD + DEVRI.format(third=OLD_LINE + " Başka bir cümle.") + TAIL
+        self.add_agent(AID[1], "Ajan Bir", skipped)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("eslesme-yok", proc.stdout)
         files = [f for _, _, fs in os.walk(self.backup) for f in fs] if os.path.exists(self.backup) else []
         self.assertEqual(files, [])
 
@@ -356,19 +358,40 @@ class TestKosul6AtomikYazma(Base):
 class TestKosul7TamEslesme(Base):
     """7. Old item 3 is replaced only on exact match; otherwise report and skip."""
 
-    def test_extra_sentence_is_skipped_and_reported(self):
-        a = self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI_EXTRA)
+    def test_other_extra_sentence_is_skipped_and_reported(self):
+        # AJA-3489: only the one known extra sentence is a second exact match.
+        text = HEAD + DEVRI.format(third=OLD_LINE + " Başka bir cümle.") + TAIL
+        a = self.add_agent(AID[1], "Ajan Bir", text)
         b = self.add_agent(AID[2], "Ajan İki", WITH_DEVRI)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self.read(a), WITH_DEVRI_EXTRA)
+        self.assertEqual(self.read(a), text)
         self.assertIn("eslesme-yok", proc.stdout)
         self.assertIn(AID[1], proc.stdout)
         self.assertIn("Atlanan dosya sayısı: 1", proc.stdout)
         self.assertIn(NEW_LINE, self.read(b))
 
-    def test_missing_item_is_skipped(self):
-        text = HEAD + DEVRI.format(third="3. Yorumu devirden önce yazın.") + TAIL
+    def test_changed_old_wording_is_skipped(self):
+        # A line that still speaks of background work but is not an exact match.
+        text = HEAD + DEVRI.format(
+            third="3. Çalışmayı bitirmeden önce arka planda başlattığınız işleri durdurun.") + TAIL
+        a = self.add_agent(AID[1], "Ajan Bir", text)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.read(a), text)
+        self.assertIn("eslesme-yok", proc.stdout)
+
+    def test_two_old_lines_are_skipped(self):
+        text = HEAD + DEVRI.format(third=OLD_LINE + "\n4." + OLD_LINE[2:]) + TAIL
+        a = self.add_agent(AID[1], "Ajan Bir", text)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.read(a), text)
+        self.assertIn("eslesme-yok", proc.stdout)
+
+    def test_new_line_without_section_is_skipped(self):
+        # Item 3 already says the new text but the section is missing: no guess.
+        text = HEAD + DEVRI.format(third=NEW_LINE) + TAIL
         a = self.add_agent(AID[1], "Ajan Bir", text)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -384,11 +407,11 @@ class TestKosul7TamEslesme(Base):
         self.assertNotIn(NEW_LINE, self.read(a))
 
 
-def undo_parts(after, replaced_line):
+def undo_parts(after, replaced_line, old_line=OLD_LINE):
     """Remove the two allowed parts from `after` and return what is left.
 
     Part 1 is the new section with one blank line before it.
-    Part 2 is item 3's new line, put back to the old line.
+    Part 2 is item 3's new line, put back to `old_line`.
     Each part must occur exactly once.
     """
     block = "\n\n" + "\n".join(rule_lines())
@@ -396,7 +419,7 @@ def undo_parts(after, replaced_line):
     rest = after.replace(block, "", 1)
     if replaced_line:
         assert rest.count(NEW_LINE) == 1, "new item 3 must occur exactly once"
-        rest = rest.replace(NEW_LINE, OLD_LINE, 1)
+        rest = rest.replace(NEW_LINE, old_line, 1)
     else:
         assert NEW_LINE not in rest
     return rest
@@ -452,6 +475,89 @@ class TestKosul8YalnizIkiParca(Base):
         after = self.read(a)
         self.assertIn(OLD_LINE, after)
         self.assertTrue(after.endswith("\n".join(rule_lines()) + "\n"))
+
+
+EXTRA_LINE = OLD_LINE + " Örneğin açık kalan bir test sunucusunu kapatın."
+
+# AJA-3489: shape of the five PO, PM and Committer files. Item 3 is another rule.
+DEVRI_NO_OLD = """## İş devri kuralı
+
+Bu kural 28 Kasım 2026 Cumartesi günü eklendi.
+
+1. Çalışan işi başka ajana vermeyin. Önce çalışmanın bitmesini bekleyin.
+2. Takım içinde işi yalnız PO ve Committer devreder.
+3. İşi devretmeyi çalışmanın son adımı yapın. Yorumu ve belgeyi devirden önce yazın.
+
+"""
+WITH_DEVRI_NO_OLD = HEAD + DEVRI_NO_OLD + TAIL
+
+
+class TestAtlananDosyalar(Base):
+    """AJA-3489: the 13 files the first run skipped."""
+
+    def test_extra_sentence_line_is_second_exact_match(self):
+        self.assertEqual(WITH_DEVRI_EXTRA, HEAD + DEVRI.format(third=EXTRA_LINE) + TAIL)
+        a = self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI_EXTRA)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Atlanan dosya sayısı: 0", proc.stdout)
+        after = self.read(a)
+        self.assertNotIn("Örneğin açık kalan bir test sunucusunu kapatın.", after)
+        self.assertEqual(undo_parts(after, replaced_line=True, old_line=EXTRA_LINE),
+                         WITH_DEVRI_EXTRA)
+        changed = [l for l in difflib.ndiff(WITH_DEVRI_EXTRA.split("\n"), after.split("\n"))
+                   if l[:1] in "+-"]
+        self.assertEqual([l for l in changed if l.startswith("-")], ["- " + EXTRA_LINE])
+        self.assertEqual([l[2:] for l in changed if l.startswith("+") and l[2:]],
+                         [NEW_LINE] + [l for l in rule_lines() if l])
+        self.assertLess(after.index(NEW_LINE), after.index(rule_lines()[0]))
+        self.assertLess(after.index(rule_lines()[0]),
+                        after.index("## Kesin kural: Co-Authored-By satırı eklenmez"))
+
+    def test_extra_sentence_crlf(self):
+        text = WITH_DEVRI_EXTRA.replace("\n", "\r\n")
+        a = self.add_agent(AID[1], "Ajan Bir", None)
+        with open(a, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        with open(a, encoding="utf-8", newline="") as fh:
+            after = fh.read()
+        self.assertIn(NEW_LINE + "\r\n", after)
+        self.assertNotIn(EXTRA_LINE, after)
+        self.assertEqual(after.count("\n"), after.count("\r\n"))
+
+    def test_no_old_item_adds_only_section(self):
+        a = self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI_NO_OLD)
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Atlanan dosya sayısı: 0", proc.stdout)
+        after = self.read(a)
+        # The only part is the new section. Item 3 stays byte for byte.
+        self.assertEqual(undo_parts(after, replaced_line=False), WITH_DEVRI_NO_OLD)
+        self.assertIn(DEVRI_NO_OLD.rstrip("\n"), after)
+        self.assertLess(after.index("## İş devri kuralı"), after.index(rule_lines()[0]))
+        self.assertLess(after.index(rule_lines()[0]),
+                        after.index("## Kesin kural: Co-Authored-By satırı eklenmez"))
+
+    def test_mixed_run_has_no_skips_and_second_run_changes_nothing(self):
+        paths = [
+            self.add_agent(AID[1], "Ajan Bir", WITH_DEVRI),
+            self.add_agent(AID[2], "Ajan İki", WITH_DEVRI_EXTRA),
+            self.add_agent(AID[3], "Ajan Üç", WITH_DEVRI_NO_OLD),
+        ]
+        dry = self.run_script()
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("Özet: eklenecek=3", dry.stdout)
+        self.assertNotIn("eslesme-yok", dry.stdout)
+        self.assertEqual(self.run_script("--yaz").returncode, 0)
+        first = {p: (self.read(p), os.stat(p).st_ino) for p in paths}
+        proc = self.run_script("--yaz")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Özet: zaten-var=3", proc.stdout)
+        for p, (text, inode) in first.items():
+            self.assertEqual(self.read(p), text)
+            self.assertEqual(os.stat(p).st_ino, inode)
 
 
 class TestTekrarCalisma(Base):

@@ -180,8 +180,8 @@ def decide(pr, settings, main_ci_red=False):
     restores = bool(pr.get("restores_green_main"))
     if main_ci_red and not restores and forward.get("verified") is not True:
         return {**blocked_main(base), **strict}
-    # K-16 must not stop the one pull request that returns main to its last green content.
-    note = ("%s dalı kırmızı. Bu PR %s dalını son yeşil içeriğe döndürür. " % (base, base)) if main_ci_red and restores else ""
+    # A verified revert can restore the target branch with scoped corrections.
+    note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
     if not in_propr or protected or (main_ci_red and forward.get("verified")):
         return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
     if settings.get("propr_merge_access") != "ready":
@@ -290,20 +290,74 @@ def tree_of(repo, sha):
     return (gh("api", "repos/%s/git/commits/%s" % (repo, sha)).get("tree") or {}).get("sha")
 
 
-def last_green_main_tree(repo, base="main"):
+def last_green_main(repo, base="main"):
     check_ref(base)
     runs = gh("api", "repos/%s/actions/runs?branch=%s&status=completed&per_page=40" % (repo, base)).get("workflow_runs") or []
     sha = last_green_main_sha(runs)
-    return tree_of(repo, sha) if sha else None
+    return (sha, tree_of(repo, sha)) if sha else (None, None)
 
 
-def restores_green_main(repo, head, green_tree, base="main"):
-    """True when merging this head leaves the target branch with exactly its last green content."""
+def comparison_paths(comparison, *, allow_added):
+    files = comparison["files"]
+    # GitHub returns at most 300 files. At the limit, completeness is unknown.
+    if comparison["behind_by"] != 0 or not isinstance(files, list) or len(files) >= 300:
+        raise ValueError("Dosya karşılaştırması eksik.")
+    paths = set()
+    for file in files:
+        if file["status"] in {"added", "copied"} and not allow_added:
+            raise ValueError("Düzeltme yeni dosya ekliyor.")
+        paths.add(file["filename"])
+        if file["status"] == "renamed":
+            paths.add(file["previous_filename"])
+    return paths
+
+
+def restores_green_main(pr, green, base="main"):
+    """Check for an exact revert or a green revert with scoped corrections on the target branch."""
+    repo, head = pr["repo"], pr["head"]
     try:
-        if not green_tree or not SAFE_REF.fullmatch(base or "") or tree_of(repo, head) != green_tree:
+        if not safe_ref(base):
             return False
-        return gh("api", "repos/%s/compare/%s...%s" % (repo, base, head)).get("behind_by") == 0
-    except (SystemExit, OSError, ValueError, TypeError, AttributeError):
+        green_sha, green_tree = green
+        if not green_tree:
+            return False
+        root = f"repos/{repo}"
+        main = gh("api", f"{root}/branches/{base}")["commit"]["sha"]
+        comparison = gh("api", f"{root}/compare/{main}...{head}")
+        if comparison["behind_by"] != 0:
+            return False
+        if tree_of(repo, head) == green_tree:
+            return True
+        commits = comparison["commits"]
+        pr_commits = {commit["oid"] for commit in pr["commits"]}
+        if len(commits) != comparison["total_commits"] or not any(
+            commit["sha"] in pr_commits and commit["commit"]["tree"]["sha"] == green_tree
+            for commit in commits
+        ):
+            return False
+        checks = commit_checks(repo, head)
+        if not checks or any(
+            (check["status"], check["conclusion"]) != ("completed", "success") for check in checks
+        ):
+            return False
+        main_paths = comparison_paths(gh("api", f"{root}/compare/{green_sha}...{main}"), allow_added=True)
+        correction = gh("api", f"{root}/compare/{green_sha}...{head}")
+        if not comparison_paths(correction, allow_added=False) <= main_paths:
+            return False
+        ci_inputs = protected_ci_inputs(repo)
+        if not ci_inputs:
+            return False
+        sensitive_files = [
+            file for file in correction["files"]
+            if any(path_matches(path, CI_PATHS + ci_inputs + TEST_PATHS)
+                   for path in (file["filename"], file.get("previous_filename", file["filename"])))
+        ]
+        if any(file["status"] in {"removed", "renamed"} for file in sensitive_files):
+            return False
+        if weakens_checks(sensitive_files, ci_inputs):
+            return False
+        return gh("api", f"{root}/branches/{base}")["commit"]["sha"] == main
+    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
         return False
 
 
@@ -568,19 +622,19 @@ def main():
         time.sleep(4)
         fresh = {r["number"]: gh("pr", "view", str(r["number"]), "-R", args.repo, "--json", fields) for r in unknown}
         raws = [fresh.get(r["number"], r) for r in raws]
-    red_cache, green_trees = {}, {}
+    red_cache, green_by_base = {}, {}
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
         pr = normalize(args.repo, raw, settings, token)
-        base = pr["base"]
+        base = pr.get("base") or "main"
         # K-16 looks at the CI of the branch this pull request targets.
         red = red_for_base(args.repo, base, red_cache)
-        if red and base not in green_trees:
+        if red and base not in green_by_base:
             try:
-                green_trees[base] = last_green_main_tree(args.repo, base)
+                green_by_base[base] = last_green_main(args.repo, base)
             except READ_ERRORS:
-                green_trees[base] = None
-        green_tree = green_trees.get(base)
+                green_by_base[base] = (None, None)
+        green = green_by_base.get(base, (None, None))
         if pr["merge_state"] == "BLOCKED":
             pr["behind"] = behind_base(args.repo, base, pr["head"])
         pr["committer_acceptance"] = paperclip_evidence(pr, settings)
@@ -589,7 +643,7 @@ def main():
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
-        if red is True and result["rule"] == "K-16" and not is_stale(pr) and restores_green_main(args.repo, pr["head"], green_tree, base):
+        if red is True and result["rule"] == "K-16" and not is_stale(pr) and restores_green_main(pr, green, base):
             pr["restores_green_main"] = True
             result = decide(pr, settings, main_ci_red=red)
         elif red is True and result["rule"] == "K-16":
