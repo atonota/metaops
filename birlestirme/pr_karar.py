@@ -91,7 +91,7 @@ def decide(pr, settings, main_ci_red=False):
     """Return the single decision for one pull request. The first matching rule wins.
 
     `pr` is a plain dict: repo, number, head, base, is_draft, mergeable, merge_state,
-    behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict.
+    behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict, secops_at_head.
     `main_ci_red` is the CI result of the target branch `base`. The default target is main.
     """
     base = pr.get("base", "main")
@@ -165,6 +165,11 @@ def decide(pr, settings, main_ci_red=False):
     )
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
+    # The label stays on the pull request when a new commit arrives. Only the status of the
+    # newest commit proves that SecOps saw it. An unread status counts as no approval (AJA-3989).
+    if risky and pr.get("secops_at_head") is not True:
+        return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
+                        "SecOps", paths=risky[:5])
     acceptance = pr.get("committer_acceptance")
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
@@ -774,6 +779,8 @@ def main():
         green = green_by_base.get(base, (None, None))
         if pr["merge_state"] == "BLOCKED":
             pr["behind"] = behind_base(args.repo, base, pr["head"])
+        # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
+        pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
         pr["committer_acceptance"] = paperclip_evidence(pr, settings)
         if pr["committer_acceptance"] == "accepted":
             pr["qa_at_head"] = qa_at_head(pr)

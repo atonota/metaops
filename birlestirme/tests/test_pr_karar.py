@@ -118,7 +118,10 @@ class Decide(unittest.TestCase):
 
     def test_09_ci_file_change_needs_security_label(self):
         self.assertEqual(self.rule(pull(paths=[".github/workflows/ci.yml"])), "K-09")
-        self.assertNotEqual(self.rule(pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"])), "K-09")
+        approved = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
+        self.assertNotEqual(self.rule(approved), "K-09")
+        # The label alone is not enough. SecOps must have approved the newest commit (AJA-3989).
+        self.assertEqual(self.rule({**approved, "secops_at_head": False}), "K-09")
 
     def test_10_missing_approval_label_needs_acceptance(self):
         self.assertEqual(self.rule(pull(labels=[], approval_labelled_at=None, propr_verdict=None)), "K-10")
@@ -158,12 +161,13 @@ class Decide(unittest.TestCase):
         self.assertEqual(result["command"], "gh pr merge 7 -R metafrappe/safeboard --merge --match-head-commit abc123")
 
     def test_14b_propr_policy_file_is_merged_with_gh_after_security_label(self):
-        pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"])
+        pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
         self.assertEqual(self.rule(pr, settings=settings(propr_merge_access="ready")), "K-14")
 
     def test_14_github_folder_is_protected_like_propr_config(self):
         # ProPR's workflow.yml in metafrappe repos protects .github/** too (AJA-3129).
-        pr = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], propr_verdict="blocked")
+        pr = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], propr_verdict="blocked",
+                  secops_at_head=True)
         result = pr_karar.decide(pr, settings(propr_merge_access="ready"))
         self.assertEqual(result["rule"], "K-14")
         self.assertIn("--match-head-commit abc123", result["command"])
@@ -722,8 +726,9 @@ class CorrectedRevert(unittest.TestCase):
     def test_commit_pushed_after_the_label_goes_to_secops(self):
         # The finding of AJA-3934: the commit is older than the label but SecOps never saw it.
         self.assertSecOps(self.protected(committed_at="2026-11-30T10:00:00Z"))
-        # The same holds when the path is also on the risky list of K-09.
-        self.assertSecOps(self.protected(committed_at="2026-11-30T10:00:00Z", risky_paths=(self.PROTECTED,)))
+        # When the path is also on the risky list, K-09 stops the pull request first (AJA-3989).
+        risky = self.protected(committed_at="2026-11-30T10:00:00Z", risky_paths=(self.PROTECTED,))
+        self.assertEqual((risky["rule"], risky["owner"], risky["paths"]), ("K-09", "SecOps", [self.PROTECTED]))
 
     def test_approval_on_the_head_commit_allows_merge_whatever_the_commit_date(self):
         for committed_at in ("2026-11-30T10:00:00Z", "2026-11-30T10:10:00Z"):

@@ -112,7 +112,12 @@ Araç durumun açıklamasına PR numarasını ve hedef dalı yazar. Örneğin `S
 python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --commit <40-haneli-commit-kodu> --sonuc ret --kanit <https-bağlantısı>
 ```
 
-Araç durumu `failure` olarak yazar. Araç etikete dokunmaz.
+Araç iki iş yapar:
+
+1. Araç PR'ın son commit'ine `secops/approval` durumunu `failure` olarak yazar.
+2. Araç PR'da `secops-onay` etiketi varsa etiketi kaldırır.
+
+Araç etiketi kaldıramazsa çıkış kodu 2 olur. Ret durumu yine yazılmış olur. Bu durumda SecOps etiketi elle kaldırır.
 
 ### Araç ne zaman hiçbir şey yazmaz?
 
@@ -139,6 +144,8 @@ Onay bu PR için geçerliyse çıkış kodu 0 olur. Onay geçerli değilse çık
 - GitHub'ın yanıtı eksiktir.
 
 ### Karar betiği onayı nasıl okur?
+
+Karar betiği K-09 kuralında da aynı iki işareti arar. PR riskli bir yolu değiştiriyorsa etiket tek başına yetmez. Son commit'te `secops/approval` durumu başarılı değilse karar K-09 olur. Bu durumda SecOps son commit'i inceler ve onayı araçla yazar.
 
 Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir.
 

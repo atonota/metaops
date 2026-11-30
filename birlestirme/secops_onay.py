@@ -4,7 +4,7 @@
 SecOps writes the `secops/approval` commit status on the exact commit it reviewed.
 A commit status belongs to one commit only, so a commit pushed later does not
 inherit an old approval. An approval also puts the `secops-onay` label on the
-pull request. The decision script asks for both.
+pull request. A rejection removes that label. The decision script asks for both.
 
 Usage:
   secops_onay.py <owner/repo> --pr N --commit SHA --sonuc onay|ret --kanit URL
@@ -88,6 +88,23 @@ def pull_request(repo, number):
     return head, base, state
 
 
+def remove_label(repo, number):
+    """Take the approval label off the pull request. Return the label, or None when it was not there."""
+    path = "repos/%s/issues/%d/labels" % (repo, number)
+    try:
+        labels = gh_api(path + "?per_page=100")
+        if not isinstance(labels, list):
+            raise Hata("PR #%d için etiket listesi okunamadı." % number)
+        names = [item["name"] for item in labels]
+        if LABEL not in names:
+            return None
+        gh_api("%s/%s" % (path, LABEL), method="DELETE")
+    except (Hata, KeyError, TypeError) as exc:
+        raise Hata("Ret durumu yazıldı. `%s` etiketi PR'dan kaldırılamadı. Etiketi elle kaldırın. Neden: %s"
+                   % (LABEL, exc))
+    return LABEL
+
+
 def write(repo, number, commit, sonuc, kanit):
     """Write the status on the PR head. Refuse when the reviewed commit is not the head."""
     check_repo(repo)
@@ -104,10 +121,14 @@ def write(repo, number, commit, sonuc, kanit):
     gh_api("repos/%s/statuses/%s" % (repo, head), method="POST", fields={
         "state": STATES[sonuc], "context": CONTEXT, "target_url": kanit, "description": description(number, base),
     })
+    removed = None
     if sonuc == "onay":
         gh_api("repos/%s/issues/%d/labels" % (repo, number), method="POST", fields={"labels[]": LABEL})
+    else:
+        # An old label must not outlive a rejection. The failure status is written first.
+        removed = remove_label(repo, number)
     return {"commit": head, "context": CONTEXT, "state": STATES[sonuc], "target_url": kanit,
-            "label": LABEL if sonuc == "onay" else None}
+            "label": LABEL if sonuc == "onay" else None, "label_removed": removed}
 
 
 def read(repo, number):
@@ -159,6 +180,8 @@ def main(argv=None):
             print("%s durumu %s olarak %s commit'ine yazıldı." % (CONTEXT, result["state"], result["commit"]))
             if result["label"]:
                 print("PR'a `%s` etiketi kondu." % result["label"])
+            if result["label_removed"]:
+                print("`%s` etiketi PR'dan kaldırıldı." % result["label_removed"])
         return 0
     except Hata as exc:
         print("HATA: %s" % exc, file=sys.stderr)
