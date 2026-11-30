@@ -309,5 +309,58 @@ class TargetBranch(unittest.TestCase):
         self.assertIn("Betik düzeltmesi", notes[0])
 
 
+BAD_NAMES = ("../x", "a b", "main;rm", "main$(id)")
+
+
+class UnsafeTargetName(unittest.TestCase):
+    """An unsafe target name never reaches a decision text (AJA-3650)."""
+
+    def assertClean(self, result, bad):
+        text = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn(bad, text)
+        self.assertNotIn("git merge", text)
+
+    def test_u1_conflict_k02_state_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            with self.subTest(bad=bad):
+                result = pr_karar.decide(pull(base=bad, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+                self.assertEqual(result["rule"], "K-06")
+                self.assertEqual(result["owner"], "Team SAFe RTE")
+                self.assertClean(result, bad)
+
+    def test_u2_stale_k05_state_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            for pr in (pull(base=bad, merge_state="BEHIND"), pull(base=bad, merge_state="BLOCKED", behind=True),
+                       pull(base=bad, checks=[])):
+                with self.subTest(bad=bad, state=pr["merge_state"]):
+                    result = pr_karar.decide(pr, settings())
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertClean(result, bad)
+
+    def test_u3_red_target_k16_never_writes_the_name(self):
+        for bad in BAD_NAMES:
+            for pr in (pull(base=bad), pull(base=bad, merge_state="BEHIND"), pull(base=bad, restores_green_main=True)):
+                with self.subTest(bad=bad):
+                    result = pr_karar.decide(pr, settings(), main_ci_red=True)
+                    self.assertEqual(result["rule"], "K-06")
+                    self.assertClean(result, bad)
+            self.assertNotIn(bad, json.dumps(pr_karar.blocked_main(bad), ensure_ascii=False))
+            self.assertNotIn(bad, pr_karar.unverified_base_text(bad))
+
+    def test_u4_main_and_backend_still_work(self):
+        for good in ("main", "backend"):
+            conflict = pr_karar.decide(pull(base=good, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
+            self.assertEqual(conflict["rule"], "K-02")
+            self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/%s" % good])
+            stale = pr_karar.decide(pull(base=good, merge_state="BEHIND"), settings())
+            self.assertEqual(stale["rule"], "K-05")
+            self.assertEqual(git_merge_target(stale["action"]), ["git merge origin/%s" % good])
+            red = pr_karar.decide(pull(base=good), settings(), main_ci_red=True)
+            self.assertEqual(red["rule"], "K-16")
+            self.assertIn("%s dalının CI'ı kırmızı" % good, red["action"])
+            self.assertIn("%s denetimleri" % good, pr_karar.unverified_base_text(good))
+        self.assertEqual(pr_karar.decide(pull(base="main"), settings()), pr_karar.decide(pull(), settings()))
+
+
 if __name__ == "__main__":
     unittest.main()
