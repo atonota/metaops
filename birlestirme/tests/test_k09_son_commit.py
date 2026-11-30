@@ -162,10 +162,12 @@ class MainK09(unittest.TestCase):
 class RuleText(unittest.TestCase):
     """The K-09 text tells what the script does: the label alone is not enough (AJA-4001)."""
 
-    CONDITION = "PR'ın son commit'inde başarılı `secops/approval` durumu yok."
+    CONDITION = "PR'da `secops-onay` etiketi yok ya da son commit'te başarılı `secops/approval` durumu yok."
+    REJECTION = "SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır."
     ACTION = "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar."
     LABEL_NOTE = "`secops-onay` etiketi tek başına yetmez."
     OLD_CONDITION = "PR'da `secops-onay` etiketi yok."
+    STATUS_ONLY_CONDITION = "PR'ın son commit'inde başarılı `secops/approval` durumu yok."
     OLD_ACTION = "SecOps PR'ı inceler. Uygunsa etiketi koyar."
 
     def read(self, name):
@@ -178,21 +180,31 @@ class RuleText(unittest.TestCase):
         self.assertEqual(k09["conditions"], ["PR riskli bir yolu değiştiriyor.", self.CONDITION])
         self.assertEqual(k09["action"], self.ACTION)
         self.assertIn(self.LABEL_NOTE, k09["note"])
+        self.assertIn(self.REJECTION, k09["note"])
         self.assertIn("Riskli yol listesini System Architect ve SecOps genişletir.", k09["note"])
 
     def test_markdown_rule_asks_for_the_status_of_the_newest_commit(self):
         section = self.read("kurallar.md").split("### K-09\n", 1)[1].split("### K-10\n", 1)[0]
         for sentence in ("- PR riskli bir yolu değiştiriyor.", "- " + self.CONDITION, self.ACTION, self.LABEL_NOTE,
+                         self.REJECTION,
                          "Betik durumu okuyamazsa onayı yok sayar.",
                          "Riskli yol listesini System Architect ve SecOps genişletir."):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, section)
-        self.assertNotIn(self.OLD_CONDITION, section)
+        self.assertNotIn("- " + self.OLD_CONDITION, section)
+        self.assertNotIn("- " + self.STATUS_ONLY_CONDITION, section)
         self.assertNotIn(self.OLD_ACTION, section)
 
     def test_rule_text_matches_the_decision_of_the_script(self):
         pr = pull(labels=["secops-onay"], secops_at_head=False)
         self.assertEqual(pr_karar.decide(pr, settings())["action"], self.ACTION)
+
+    def test_rule_text_matches_both_signs_the_script_asks_for(self):
+        """The script gives K-09 when the label is missing, and also when the status is missing."""
+        for labels, at_head in (([], True), (["secops-onay"], False)):
+            with self.subTest(labels=labels, at_head=at_head):
+                pr = pull(labels=labels, secops_at_head=at_head)
+                self.assertEqual(pr_karar.decide(pr, settings())["rule"], "K-09")
 
     def test_version_history_names_the_change(self):
         for name in ("kurallar.md", "kurallar.json"):
