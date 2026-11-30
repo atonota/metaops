@@ -36,6 +36,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -666,17 +667,59 @@ def main():
 
     cocuk = None
     son_sonuc = None
+    basarili_sonuc = False
+    basarili_sonuc_yazildi = False
+    sonuc_yaziliyor = False
+    bekleyen_sigterm = False
     son_satir = ""
     json_cikti = False
     kod = None
 
+    sigterm_kodu = -signal.SIGTERM
+
     def durdur(signum, _frame):
-        if cocuk and cocuk.poll() is None:
+        nonlocal bekleyen_sigterm
+        if signum == signal.SIGTERM and sonuc_yaziliyor:
+            bekleyen_sigterm = True
+            return
+        cocuk_kodu = cocuk.poll() if cocuk else None
+        if cocuk and cocuk_kodu is None:
             try:
                 cocuk.send_signal(signum)
             except OSError:
                 pass
+        if signum == signal.SIGTERM and basarili_sonuc_yazildi:
+            if cocuk_kodu in (None, 0, sigterm_kodu):
+                raise SystemExit(0)
         raise SystemExit(128 + signum)
+
+    def basarili_satir_yaz(satir):
+        nonlocal basarili_sonuc_yazildi, sonuc_yaziliyor
+
+        # Publish the final byte without blocking. Defer SIGTERM only during
+        # this attempt, when the reader can see the completed result.
+        fd = sys.stdout.fileno()
+        son_bayt = satir[-1:].encode(sys.stdout.encoding, sys.stdout.errors)
+        sys.stdout.write(satir[:-1])
+        sys.stdout.flush()
+        while not basarili_sonuc_yazildi:
+            bloklu = os.get_blocking(fd)
+            sonuc_yaziliyor = True
+            try:
+                os.set_blocking(fd, False)
+                if not bekleyen_sigterm:
+                    yazilan = os.write(fd, son_bayt)
+                    son_bayt = son_bayt[yazilan:]
+                    basarili_sonuc_yazildi = not son_bayt
+            except BlockingIOError:
+                pass
+            finally:
+                os.set_blocking(fd, bloklu)
+                sonuc_yaziliyor = False
+            if bekleyen_sigterm:
+                durdur(signal.SIGTERM, None)
+            if not basarili_sonuc_yazildi:
+                select.select([], [fd], [])
 
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, durdur)
@@ -698,11 +741,16 @@ def main():
                 if isinstance(o, dict):
                     json_cikti = True
                     terminal = o.get("type") == "result"
+                    basarili_sonuc_yazildi = False
+                    basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
                     if terminal:
                         son_sonuc = o
             if not (GEMINI and terminal):
-                sys.stdout.write(satir)
-                sys.stdout.flush()
+                if basarili_sonuc and terminal:
+                    basarili_satir_yaz(satir)
+                else:
+                    sys.stdout.write(satir)
+                    sys.stdout.flush()
             if sk:
                 sk.cikti()
         kod = cocuk.wait()
@@ -717,6 +765,11 @@ def main():
                 sk.bitir(kod)
             except Exception as e:
                 log("SINIR KAYDI HATASI %s" % e)
+
+    if kod == sigterm_kodu:
+        # With Gemini enabled, the terminal result is still buffered here.
+        tamamlandi = basarili_sonuc if GEMINI else basarili_sonuc_yazildi
+        kod = 0 if tamamlandi else 128 + signal.SIGTERM
 
     if son_sonuc is not None:
         hata = bool(son_sonuc.get("is_error")) or kod != 0
@@ -747,7 +800,10 @@ def main():
     if normalize_quota:
         kota_satiri(en_erken_acilis(model_sirasi))
     elif GEMINI and son_sonuc is not None:
-        emit(son_sonuc)
+        if basarili_sonuc and kod == 0:
+            basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
+        else:
+            emit(son_sonuc)
     return kod
 
 
