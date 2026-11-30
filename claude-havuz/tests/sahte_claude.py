@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fake Claude CLI for pool tests. Behaviour comes from FAKE_SCENARIO."""
-import json, os, sys, time
+import json, os, signal, sys, time
 
 rec = os.environ.get("FAKE_RECORD")
 if rec:
@@ -8,6 +8,7 @@ if rec:
         fh.write(json.dumps({
             "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
             "args": sys.argv[1:],
+            "pid": os.getpid(),
             "memory_key_in_env": "MEMORY_API_KEY" in os.environ,
         }) + "\n")
 
@@ -37,8 +38,10 @@ emit({"type": "system", "subtype": "init", "session_id": "s1"})
 if delay:
     time.sleep(delay)
 
-if scenario == "ok":
+if scenario in {"ok", "result_then_sigterm"}:
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "tamam"})
+    if scenario == "result_then_sigterm":
+        os.kill(os.getpid(), signal.SIGTERM)
     sys.exit(0)
 if scenario == "text_mentions_limit":
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Note: usage limit reached on the vendor API."}]}})

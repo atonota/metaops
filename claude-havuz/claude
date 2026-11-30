@@ -675,6 +675,8 @@ def main():
     json_cikti = False
     kod = None
 
+    sigterm_kodu = -signal.SIGTERM
+
     def durdur(signum, _frame):
         nonlocal bekleyen_sigterm
         if signum == signal.SIGTERM and sonuc_yaziliyor:
@@ -686,8 +688,9 @@ def main():
                 cocuk.send_signal(signum)
             except OSError:
                 pass
-        if signum == signal.SIGTERM and basarili_sonuc_yazildi and cocuk_kodu in (None, 0):
-            raise SystemExit(0)
+        if signum == signal.SIGTERM and basarili_sonuc_yazildi:
+            if cocuk_kodu in (None, 0, sigterm_kodu):
+                raise SystemExit(0)
         raise SystemExit(128 + signum)
 
     def basarili_satir_yaz(satir):
@@ -762,6 +765,11 @@ def main():
                 sk.bitir(kod)
             except Exception as e:
                 log("SINIR KAYDI HATASI %s" % e)
+
+    if kod == sigterm_kodu:
+        # With Gemini enabled, the terminal result is still buffered here.
+        tamamlandi = basarili_sonuc if GEMINI else basarili_sonuc_yazildi
+        kod = 0 if tamamlandi else 128 + signal.SIGTERM
 
     if son_sonuc is not None:
         hata = bool(son_sonuc.get("is_error")) or kod != 0

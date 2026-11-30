@@ -206,7 +206,8 @@ class Pool(PoolFixture):
         p.wait(timeout=10)
         self.assertEqual(os.listdir(self.tmp), [])
 
-    def terminate_after_output(self, scenario, event_count=1, gemini=False, sig=signal.SIGTERM):
+    def terminate_after_output(self, scenario, event_count=1, gemini=False, sig=signal.SIGTERM,
+                               target="pool", delay=0):
         env = dict(self.env, FAKE_SCENARIO=scenario, CLAUDE_HAVUZ_GEMINI=str(int(gemini)))
         with subprocess.Popen([HAVUZ, "--print"], env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, bufsize=0, start_new_session=True) as pool:
@@ -216,7 +217,22 @@ class Pool(PoolFixture):
                     ready, _, _ = select.select([pool.stdout], [], [], 10)
                     self.assertTrue(ready, "Fake CLI did not emit the expected event")
                     events.append(json.loads(pool.stdout.readline()))
-                pool.send_signal(sig)
+                if delay:
+                    time.sleep(delay)
+                if target == "group_child_first":
+                    # Let the child receive SIGTERM before the wrapper handles it.
+                    pool.send_signal(signal.SIGSTOP)
+                    try:
+                        os.killpg(pool.pid, sig)
+                        time.sleep(0.05)
+                    finally:
+                        pool.send_signal(signal.SIGCONT)
+                elif target == "group":
+                    os.killpg(pool.pid, sig)
+                elif target == "child":
+                    os.kill(self.records()[-1]["pid"], sig)
+                else:
+                    pool.send_signal(sig)
                 return events[-1], pool.wait(timeout=10)
             finally:
                 if pool.poll() is None:
@@ -226,6 +242,42 @@ class Pool(PoolFixture):
         event, code = self.terminate_after_output("result_then_hang")
         self.assertEqual(event["type"], "result")
         self.assertEqual(code, 0)
+
+    def test_group_sigterm_after_successful_result_exits_zero(self):
+        for delay in (0, 0.05):
+            for attempt in range(30):
+                with self.subTest(delay=delay, attempt=attempt):
+                    event, code = self.terminate_after_output(
+                        "result_then_hang", target="group", delay=delay
+                    )
+                    self.assertEqual(event["type"], "result")
+                    self.assertEqual(code, 0)
+
+    def test_group_sigterm_when_child_exits_first(self):
+        _, code = self.terminate_after_output("result_then_hang", target="group_child_first")
+        self.assertEqual(code, 0)
+
+    def test_child_sigterm_uses_result_to_choose_exit_code(self):
+        cases = (
+            ("result_then_hang", 0),
+            ("hang", 143),
+            ("error_then_hang", 143),
+            ("result_then_init", 143),
+        )
+        for scenario, expected in cases:
+            with self.subTest(scenario=scenario):
+                count = 2 if scenario == "result_then_init" else 1
+                _, code = self.terminate_after_output(scenario, event_count=count, target="child")
+                self.assertEqual(code, expected)
+
+    def test_child_sigterm_publishes_buffered_gemini_result(self):
+        pool = self.run_pool("--print", scenario="result_then_sigterm",
+                             extra={"CLAUDE_HAVUZ_GEMINI": "1"})
+        self.assertEqual(pool.returncode, 0, pool.stderr)
+        result = json.loads(pool.stdout.splitlines()[-1])
+        self.assertEqual(result["type"], "result")
+        self.assertEqual(result["subtype"], "success")
+        self.assertFalse(result["is_error"])
 
     def test_sigterm_before_result_preserves_failure(self):
         event, code = self.terminate_after_output("hang")
