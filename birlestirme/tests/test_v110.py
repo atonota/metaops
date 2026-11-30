@@ -195,7 +195,7 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(observed_sha=MAIN)["rule"], "K-16")
 
     def test_ac09_no_required_check(self):
-        # 1.1.2 (AJA-3833): without a required check every head check must be green.
+        # 1.1.5 (AJA-3833): without a required check every head check must be green.
         self.assertEqual(self.decide(required=())["rule"], "K-14")
         self.assertEqual(self.decide(required=(), observed="skipped")["rule"], "K-16")
         self.assertEqual(self.decide(required=(), observed=None, checks=[])["rule"], "K-16")

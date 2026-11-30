@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.1.5. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.6. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -403,6 +403,9 @@ Bir denetimin adı dalda ve PR'da farklı olabilir.
 Betik bu eşlemeyi yalnız RTE'nin güvenilen kaydından okur.
 Sağdaki ad hedef dalın son commit'inde ayrı bir denetimse betik K-16 kararı verir.
 Betik bu durumda işi Team SAFe RTE'ye gönderir.
+Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer.
+İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar.
+Bir PR denetimi iki kırık denetimi karşılamaz. Bu durumda betik işi Team SAFe RTE'ye verir.
 Eşleme yoksa betik işi Team SAFe RTE'ye verir.
 Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
 Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
@@ -495,3 +498,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).
 - 1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
 - 1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.
+- 1.1.6 (AJA-3886): Betik düzeltmesi. K-16 denetim adı eşlemesi sıkılaştı. Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer. İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar. Bir PR denetimi iki kırık denetimi karşılamaz. Bulgular AJA-3879 incelemesinden geldi.
