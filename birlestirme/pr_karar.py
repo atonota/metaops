@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.environ.get("BIRLESTIRME_KURALLARI", os.path.join(HERE, "kurallar.json"))
@@ -87,6 +88,16 @@ def is_stale(pr):
     return state == "BEHIND" or (state == "BLOCKED" and pr.get("behind") is True)
 
 
+def ultrafix_label_expired(labelled_at, max_age_hours):
+    if not labelled_at or type(max_age_hours) is not int or max_age_hours <= 0:
+        return False
+    try:
+        added = datetime.fromisoformat(labelled_at.replace("Z", "+00:00"))
+        return added.tzinfo is not None and time.time() - added.timestamp() >= max_age_hours * 3600
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
 def decide(pr, settings, main_ci_red=False):
     """Return the single decision for one pull request. The first matching rule wins.
 
@@ -118,6 +129,13 @@ def decide(pr, settings, main_ci_red=False):
     # to the branch then (U-4), so no later rule may send anyone to the branch (AJA-4018).
     ultrafix_label = settings.get("ultrafix_label")
     if ultrafix_label and ultrafix_label in labels and pr.get("repo") in settings["propr_repositories"]:
+        risky = sorted({path for path in paths if path_matches(path, settings["risky_paths"])})
+        remove_label = "Committer `%s` etiketini kaldırır." % ultrafix_label
+        if risky:
+            return decision("K-21", "PR, U-3 kuralındaki riskli bir yolu değiştiriyor. " + remove_label,
+                            "Committer", paths=risky[:5])
+        if ultrafix_label_expired(pr.get("ultrafix_labelled_at"), settings.get("ultrafix_max_age_hours")):
+            return decision("K-21", "Etiket süre sınırına ulaştı. " + remove_label, "Committer")
         return decision("K-21", "Ultrafix sürüyor, beklenir. Dala yalnız ProPR commit atar. "
                         "Committer döngüyü durdurmak için `%s` etiketini kaldırır." % ultrafix_label, "Kimse")
     if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
@@ -243,7 +261,8 @@ def propr_verdict(repo, number, token):
 
 
 def label_time(repo, number, label):
-    events = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate")
+    pages = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate", "--slurp")
+    events = (event for page in pages for event in page)
     times = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
     return max(times) if times else None
 
@@ -720,6 +739,13 @@ def normalize(repo, raw, settings, token):
                      "committed_at": (c["commit"].get("committer") or {}).get("date")} for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
+    ultrafix_label = settings.get("ultrafix_label")
+    if (ultrafix_label in labels and repo in settings["propr_repositories"]
+            and not pr["is_draft"] and settings.get("ultrafix_max_age_hours")):
+        try:
+            pr["ultrafix_labelled_at"] = label_time(repo, raw["number"], ultrafix_label)
+        except READ_ERRORS:
+            pr["ultrafix_labelled_at"] = None
     if settings["approval_label"] in labels:
         pr["approval_labelled_at"] = label_time(repo, raw["number"], settings["approval_label"])
         if repo in settings["propr_repositories"]:

@@ -129,6 +129,25 @@ class UltrafixWaits(unittest.TestCase):
         with patch.object(pr_karar, "gh", return_value=pages):
             self.assertEqual(pr_karar.label_time("metafrappe/backend", 7, "ultrafix"), "2026-11-30T10:00:00Z")
 
+    def test_normalize_reads_the_label_time_only_when_the_limit_is_set(self):
+        raw = {"number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
+               "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "ultrafix"}]}
+        config = settings()
+        repo = "metafrappe/backend"
+        timestamp = "2026-11-30T10:00:00Z"
+        with patch.object(pr_karar, "gh", return_value=[]):
+            with patch.object(pr_karar, "label_time", return_value=timestamp) as read_label:
+                config["ultrafix_max_age_hours"] = None
+                pr_karar.normalize(repo, raw, config, None)
+                read_label.assert_not_called()
+                config["ultrafix_max_age_hours"] = 2
+                pr = pr_karar.normalize(repo, raw, config, None)
+                read_label.assert_called_once_with(repo, 7, "ultrafix")
+                self.assertEqual(pr["ultrafix_labelled_at"], timestamp)
+                read_label.side_effect = SystemExit("GitHub erişilemiyor")
+                pr = pr_karar.normalize(repo, raw, config, None)
+                self.assertIsNone(pr["ultrafix_labelled_at"])
+
     def test_loop_waits_while_the_target_branch_is_red(self):
         self.assertWaits(decide(main_ci_red=True))
         self.assertWaits(decide(main_ci_red=True, forward_fix={"behind": True, "strict": True}))
@@ -214,7 +233,7 @@ class UltrafixRuleFiles(unittest.TestCase):
         rules, text = rule_file(), rule_text()
         self.assertEqual(rules["meta"]["version"], VERSION)
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
-        notes = [line for line in rules["meta"]["changes"] if "AJA-4018" in line]
+        notes = [line for line in rules["meta"]["changes"] if "AJA-4045" in line]
         self.assertEqual(len(notes), 1)
         self.assertTrue(notes[0].startswith(VERSION))
         history = text.split("## Sürüm geçmişi", 1)[1]
