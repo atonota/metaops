@@ -35,6 +35,19 @@ if scenario in {"result_then_hang", "error_then_hang", "result_then_init", "resu
     sys.exit(0)
 
 emit({"type": "system", "subtype": "init", "session_id": "s1"})
+dolu = os.environ.get("FAKE_DOLU_WRITE")  # "path=epoch": another run marks the account meanwhile
+if dolu:
+    yol, deger = dolu.rsplit("=", 1)
+    with open(yol, "w") as fh:
+        fh.write(deger)
+rate = os.environ.get("FAKE_RATE")
+if rate:
+    reset = int(os.environ.get("FAKE_RATE_RESET") or time.time() + 86400)
+    status = os.environ.get("FAKE_RATE_STATUS", "allowed")
+    emit({"type": "rate_limit_event", "rate_limit_info": {
+        "status": status, "resetsAt": reset, "rateLimitType": "seven_day",
+        "unifiedWindows": {"seven_day": {"utilization": float(rate), "resetsAt": reset, "status": status}}},
+        "session_id": "s1"})
 if delay:
     time.sleep(delay)
 
