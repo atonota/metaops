@@ -114,6 +114,12 @@ def decide(pr, settings, main_ci_red=False):
 
     if pr.get("is_draft"):
         return decision("K-01", "Beklenir. Yazar taslağı bitirir.", "Geliştirici")
+    # ProPR keeps this label on the pull request while its Ultrafix loop runs. Only ProPR commits
+    # to the branch then (U-4), so no later rule may send anyone to the branch (AJA-4018).
+    ultrafix_label = settings.get("ultrafix_label")
+    if ultrafix_label and ultrafix_label in labels and pr.get("repo") in settings["propr_repositories"]:
+        return decision("K-21", "Ultrafix sürüyor, beklenir. Dala yalnız ProPR commit atar. "
+                        "Committer döngüyü durdurmak için `%s` etiketini kaldırır." % ultrafix_label, "Kimse")
     if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
         return decision("K-02", "Yazar çakışmayı yerelde `git merge origin/%s` ile çözer ve gönderir. ProPR çakışma çözmez." % base, "Geliştirici")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
