@@ -118,7 +118,10 @@ class Decide(unittest.TestCase):
 
     def test_09_ci_file_change_needs_security_label(self):
         self.assertEqual(self.rule(pull(paths=[".github/workflows/ci.yml"])), "K-09")
-        self.assertNotEqual(self.rule(pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"])), "K-09")
+        approved = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
+        self.assertNotEqual(self.rule(approved), "K-09")
+        # The label alone is not enough. SecOps must have approved the newest commit (AJA-3989).
+        self.assertEqual(self.rule({**approved, "secops_at_head": False}), "K-09")
 
     def test_10_missing_approval_label_needs_acceptance(self):
         self.assertEqual(self.rule(pull(labels=[], approval_labelled_at=None, propr_verdict=None)), "K-10")
@@ -158,12 +161,13 @@ class Decide(unittest.TestCase):
         self.assertEqual(result["command"], "gh pr merge 7 -R metafrappe/safeboard --merge --match-head-commit abc123")
 
     def test_14b_propr_policy_file_is_merged_with_gh_after_security_label(self):
-        pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"])
+        pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
         self.assertEqual(self.rule(pr, settings=settings(propr_merge_access="ready")), "K-14")
 
     def test_14_github_folder_is_protected_like_propr_config(self):
         # ProPR's workflow.yml in metafrappe repos protects .github/** too (AJA-3129).
-        pr = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], propr_verdict="blocked")
+        pr = pull(paths=[".github/workflows/ci.yml"], labels=["auto-merge", "secops-onay"], propr_verdict="blocked",
+                  secops_at_head=True)
         result = pr_karar.decide(pr, settings(propr_merge_access="ready"))
         self.assertEqual(result["rule"], "K-14")
         self.assertIn("--match-head-commit abc123", result["command"])
@@ -578,17 +582,37 @@ class ThirdReviewFindings(unittest.TestCase):
         self.assertIn("origin/main", result["action"])
 
 
+HEAD = "4" * 40
+LABELLED_AT = "2026-11-30T10:05:00Z"
+
+
+def approval(state="success", number=149, base="main", sha=HEAD, **override):
+    """The combined status answer of GitHub for a commit that SecOps judged."""
+    answer = {"sha": sha, "total_count": 1, "statuses": [{
+        "context": "secops/approval", "state": state,
+        "description": "SecOps onayı: PR #%d, hedef %s" % (number, base),
+    }]}
+    answer.update(override)
+    return answer
+
+
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
-                     ci_inputs=("scripts/ci/**",)):
+                     ci_inputs=("scripts/ci/**",), status=None, labelled=False,
+                     committed_at="2026-11-30T10:00:00Z", risky_paths=(), acceptance="accepted"):
         repo = "metafrappe/backend"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
         root = f"repos/{repo}"
         raw = {"number": 149, "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE"}
         pr = pull(repo=repo, number=149, head=head, title="Geri alma",
-                  checks=pr_checks, commits=[{"oid": revert}, {"oid": head}])
+                  checks=pr_checks, commits=[{"oid": revert}, {
+                      "oid": head, "committed_at": committed_at,
+                  }])
+        pr["paths"] = [path]
+        if labelled:
+            pr["labels"] = [*pr["labels"], "secops-onay"]
         if changed_files is None:
             changed_files = [{"filename": path, "status": "modified"}]
         responses = {
@@ -608,23 +632,39 @@ class CorrectedRevert(unittest.TestCase):
                     {"sha": head, "commit": {"tree": {"sha": corrected_tree}}},
                 ]},
             f"{root}/compare/{green}...{main}": {
-                "behind_by": 0, "files": [{"filename": path, "status": "modified"}],
+                "behind_by": 0, "files": [
+                    {"filename": name, "status": "modified"}
+                    for name in {path, *(file["previous_filename"] for file in changed_files
+                                        if "previous_filename" in file)}
+                ],
             },
             f"{root}/compare/{green}...{head}": {"behind_by": 0, "files": changed_files},
+            # The label is always newer than 10:00 here. The label time must not decide anything.
+            f"{root}/issues/149/events": [[{"event": "labeled", "label": {"name": "secops-onay"},
+                                            "created_at": LABELLED_AT}]],
         }
+        if status is not None:
+            responses[f"{root}/commits/{head}/status?per_page=100"] = status
+        self.calls = []
 
         def github(command, target, *args):
-            return raw if command == "pr" else responses[target]
+            self.calls.append(target)
+            if command == "pr":
+                return raw
+            answer = responses[target]
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
 
         output = io.StringIO()
-        config = settings(propr_repositories=[])
+        config = settings(propr_repositories=[], risky_paths=risky_paths)
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", repo, "--pr", "149", "--json"]))
             for name, value in {
                 "gh_token": "",
                 "load_settings": config,
                 "normalize": pr,
-                "paperclip_evidence": "accepted",
+                "paperclip_evidence": acceptance,
                 "qa_at_head": True,
                 "base_is_red": True,
                 "commit_checks": [{"status": "completed", "conclusion": "success"}]
@@ -669,6 +709,150 @@ class CorrectedRevert(unittest.TestCase):
             with self.subTest(path=path):
                 result = self.run_decision(path=path, changed_files=[{"filename": path, **file}])
                 self.assertEqual(result["rule"], "K-16")
+
+    PROTECTED = "scripts/ci/runner.sh"
+
+    def protected(self, **inputs):
+        file = {"filename": self.PROTECTED, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                "additions": 1, "deletions": 1}
+        inputs.setdefault("labelled", True)
+        return self.run_decision(path=self.PROTECTED, changed_files=[file], **inputs)
+
+    def assertSecOps(self, result):
+        self.assertEqual(result["rule"], "K-16")
+        self.assertEqual(result["owner"], "SecOps")
+        self.assertEqual(result["paths"], [self.PROTECTED])
+
+    def test_commit_pushed_after_the_label_goes_to_secops(self):
+        # The finding of AJA-3934: the commit is older than the label but SecOps never saw it.
+        self.assertSecOps(self.protected(committed_at="2026-11-30T10:00:00Z"))
+        # When the path is also on the risky list, K-09 stops the pull request first (AJA-3989).
+        risky = self.protected(committed_at="2026-11-30T10:00:00Z", risky_paths=(self.PROTECTED,))
+        self.assertEqual((risky["rule"], risky["owner"], risky["paths"]), ("K-09", "SecOps", [self.PROTECTED]))
+
+    def test_approval_on_the_head_commit_allows_merge_whatever_the_commit_date(self):
+        for committed_at in ("2026-11-30T10:00:00Z", "2026-11-30T10:10:00Z"):
+            with self.subTest(committed_at=committed_at):
+                result = self.protected(status=approval(), committed_at=committed_at)
+                self.assertEqual(result["rule"], "K-14")
+
+    def test_approval_status_without_the_label_goes_to_secops(self):
+        self.assertSecOps(self.protected(status=approval(), labelled=False))
+
+    def test_only_a_successful_approval_status_counts(self):
+        for state in ("failure", "pending", "error", "", None, "SUCCESS"):
+            with self.subTest(state=state):
+                self.assertSecOps(self.protected(status=approval(state=state)))
+
+    def test_approval_of_another_commit_does_not_count(self):
+        self.assertSecOps(self.protected(status=approval(sha="9" * 40)))
+
+    def test_incomplete_status_list_does_not_count(self):
+        for total in (2, 0, "1", None, True):
+            with self.subTest(total=total):
+                self.assertSecOps(self.protected(status=approval(total_count=total)))
+        answer = approval()
+        del answer["total_count"]
+        self.assertSecOps(self.protected(status=answer))
+
+    def test_unreadable_approval_does_not_count(self):
+        for name, status in {
+            "gh fails": SystemExit("gh hata verdi"),
+            "os error": OSError("gh yok"),
+            "no answer": None,
+            "empty answer": {},
+            "not an object": [],
+            "no statuses": {"sha": HEAD, "total_count": 1},
+            "statuses is not a list": approval(statuses={"context": "secops/approval", "state": "success"}),
+            "status is not an object": approval(statuses=["secops/approval"]),
+            "no approval status": approval(statuses=[{"context": "qa/acceptance", "state": "success"}]),
+            "two approval statuses": approval(total_count=2, statuses=approval()["statuses"] * 2),
+        }.items():
+            with self.subTest(name=name):
+                self.assertSecOps(self.protected(status=status))
+
+    def test_approval_written_for_another_pull_request_does_not_count(self):
+        for number in (14, 1490, 150):
+            with self.subTest(number=number):
+                self.assertSecOps(self.protected(status=approval(number=number)))
+
+    def test_approval_written_for_another_target_branch_does_not_count(self):
+        for base in ("backend", "main2", "mai"):
+            with self.subTest(base=base):
+                self.assertSecOps(self.protected(status=approval(base=base)))
+        answer = approval()
+        del answer["statuses"][0]["description"]
+        self.assertSecOps(self.protected(status=answer))
+
+    def test_security_approval_never_reads_the_label_time(self):
+        for status in (None, approval()):
+            self.protected(status=status)
+            self.assertIn("repos/metafrappe/backend/commits/%s/status?per_page=100" % HEAD, self.calls)
+            self.assertEqual([call for call in self.calls if "/events" in call], [])
+        self.assertFalse(hasattr(pr_karar, "fresh_revert_security_label"))
+
+    def test_approval_status_is_not_read_when_the_label_is_missing(self):
+        self.protected(status=approval(), labelled=False)
+        self.assertEqual([call for call in self.calls if "/status" in call], [])
+
+    def test_ci_workflow_correction_preserves_security_gate(self):
+        path = ".github/workflows/ci.yml"
+        for labelled in (False, True):
+            with self.subTest(labelled=labelled):
+                result = self.run_decision(path=path, labelled=labelled, risky_paths=(".github/**",),
+                                           status=approval())
+                self.assertEqual(result["rule"], "K-16" if labelled else "K-09")
+                self.assertEqual(result["owner"], "Committer" if labelled else "SecOps")
+
+    def test_forward_fix_takes_priority_over_corrected_revert(self):
+        for path in (".github/workflows/ci.yml", "scripts/ci/runner.sh"):
+            file = {"filename": path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                    "additions": 1, "deletions": 1}
+            for evidence, expected in {
+                "verified": ("K-14", "Committer"),
+                "unreadable": ("K-16", "Team SAFe RTE"),
+                "behind": ("K-05", "Geliştirici"),
+            }.items():
+                with self.subTest(path=path, evidence=evidence):
+                    result = self.run_decision(path=path, changed_files=[file], labelled=True,
+                                               forward_fix={evidence: True})
+                    self.assertEqual((result["rule"], result["owner"]), expected)
+
+    def test_corrected_revert_is_skipped_for_other_initial_decisions(self):
+        with patch.object(pr_karar, "restores_green_main") as restore:
+            result = self.run_decision(acceptance="unknown")
+        restore.assert_not_called()
+        self.assertEqual(result["rule"], "K-18")
+
+    def test_security_approval_is_ignored_when_the_status_read_fails(self):
+        pr = pull(labels=["secops-onay"], head=HEAD, number=149)
+        for error in (OSError, SystemExit, ValueError):
+            with patch.object(pr_karar, "gh", side_effect=error):
+                self.assertFalse(pr_karar.secops_at_head(pr, "secops-onay"))
+        with patch.object(pr_karar, "gh", return_value=approval()):
+            self.assertTrue(pr_karar.secops_at_head(pr, "secops-onay"))
+            self.assertFalse(pr_karar.secops_at_head({**pr, "head": "a" * 40}, "secops-onay"))
+            self.assertFalse(pr_karar.secops_at_head({**pr, "labels": []}, "secops-onay"))
+
+    def test_security_label_cannot_approve_invalid_corrections(self):
+        for path, changes in (
+            (".github/workflows/ci.yml", {}),
+            ("scripts/ci/test_scans.py", {}),
+            ("scripts/ci/test_scans.py", {
+                "patch": "@@ -1 +1,2 @@\n old\n+@pytest.mark.skip", "deletions": 0,
+            }),
+            ("scripts/ci/runner.sh", {"status": "removed"}),
+            ("scripts/ci/runner.sh", {"status": "renamed", "previous_filename": "before.sh"}),
+            ("scripts/ci/runner.sh", {"patch": None}),
+            ("scripts/ci/runner.sh", {"additions": 2}),
+        ):
+            with self.subTest(path=path, changes=changes):
+                file = {"filename": path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                        "additions": 1, "deletions": 1, **changes}
+                result = self.run_decision(path=path, changed_files=[file], labelled=True,
+                                           status=approval())
+                self.assertEqual(result["rule"], "K-16")
+                self.assertEqual(result["owner"], "Committer")
 
     def test_existing_red_and_outdated_branch_decisions_keep_priority(self):
         red_checks = [{"status": "COMPLETED", "conclusion": "FAILURE"}]

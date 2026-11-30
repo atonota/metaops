@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.1.7",
+    "version": "1.2.2",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -19,7 +19,8 @@
       "CD": "CD, kodun sunucuya çıkarılmasıdır.",
       "temiz": "Temiz PR, GitHub'ın \"CLEAN\" dediği ve bütün denetimleri yeşil olan PR'dır.",
       "kabul": "Kabul, QA denemesi ve Committer onayıdır. Kabulün işareti `auto-merge` etiketidir.",
-      "riskli yol": "Riskli yol, değişmesi güvenliği etkileyen dosya yoludur."
+      "riskli yol": "Riskli yol, değişmesi güvenliği etkileyen dosya yoludur.",
+      "Ultrafix": "Ultrafix, ProPR'ın bir PR'ı inceleyip bulduğu hatayı kendisinin düzeltmesidir."
     },
     "approved_by_user": "Kullanıcının sözü: \"onaylıyorum\".",
     "changes": [
@@ -34,7 +35,12 @@
       "1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).",
       "1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.",
       "1.1.6 (AJA-3886): Betik düzeltmesi. K-16 denetim adı eşlemesi sıkılaştı. Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer. İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar. Bir PR denetimi iki kırık denetimi karşılamaz. Bulgular AJA-3879 incelemesinden geldi.",
-      "1.1.7 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir."
+      "1.1.7 (AJA-3921): K-16 düzeltmeli geri alma koşulu değişti. Düzeltme korunan CI girdisine dokunabilir. Koşul güncel `secops-onay` etiketidir. Etiket yoksa ya da eskiyse betik ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir. CI dosyaları bu istisnaya girmez. Test kuralı değişmedi. Karar Team SAFe RTE'nindir (AJA-3920). Öneri System Architect'indir. İleri düzeltme yolu değişmedi.",
+      "1.1.8 (AJA-3940): K-16 düzeltmeli geri alma koşulu değişti. SecOps onayı PR'ın son commit'ine bağlandı. SecOps onayı `secops_onay.py` aracıyla `secops/approval` durumu olarak yazar. Betik etiketi ve durumu birlikte arar. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. İleri düzeltme yolu değişmedi. Bulgu AJA-3934 işindedir. Tasarım System Architect'indir (AJA-3939).",
+      "1.1.9 (AJA-4001): K-09 kural metni değişti. Metin son commit'teki `secops/approval` durumunu anlatır. `secops-onay` etiketi tek başına yetmez. Betiğin davranışı değişmedi. Betik bu denetimi AJA-3989 işinde aldı. Karar Team SAFe RTE'nindir (AJA-3999).",
+      "1.2.0 (AJA-4018): Ultrafix kuralları eklendi. U-1 ile U-8 kuralları bu dosyaya girdi. K-21 kuralı eklendi. PR'da `ultrafix` etiketi varken betik \"Ultrafix sürüyor, beklenir\" der. T-11 kuralına U-7 istisnası eklendi. Müşteri kararı AJA-3857 işindedir. Kuralı Team SAFe RTE yazdı (AJA-4010).",
+      "1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri \"rapor\" olur (AJA-3259).",
+      "1.2.2 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir."
     ]
   },
   "root_cause": {
@@ -110,7 +116,9 @@
       "never": [
         "main dalına dokunmaz.",
         "Kendi PR'ını kabul etmez.",
-        "PR'ı birleştirmez."
+        "PR'ı birleştirmez.",
+        "PR'da `ultrafix` etiketi varken dala commit atmaz ve dalı güncellemez (U-4).",
+        "PR'a `/ultrafix` yorumu yazmaz. Ultrafix isteğini Paperclip'te Committer'a yazar (U-1)."
       ]
     },
     {
@@ -130,7 +138,8 @@
       "name": "SecOps",
       "does": [
         "Riskli yol değiştiren PR'ı inceler.",
-        "Uygunsa PR'a `secops-onay` etiketini koyar."
+        "Uygunsa PR'a `secops-onay` etiketini koyar.",
+        "SecOps onayı incelediği commit'e `secops/approval` durumu olarak yazar."
       ],
       "never": [
         "PR'ı birleştirmez."
@@ -146,12 +155,15 @@
         "Betik \"dalı güncelle\" derse dalı yerelde güncel main ile birleştirir ya da yazara verir.",
         "Betik \"ProPR ile birleştir\" derse birleştirmeyi ProPR'a yaptırır.",
         "Betik \"gh ile birleştir\" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.",
+        "Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).",
+        "Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).",
         "Birleşen işi Team SAFe RM ajanına bildirir."
       ],
       "never": [
         "Betik \"birleştir\" demeden birleştirmez.",
         "Dalı yerelde birleştirip main dalına göndermez.",
-        "Kullanıcıya birleştirme sorusu sormaz."
+        "Kullanıcıya birleştirme sorusu sormaz.",
+        "Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8)."
       ]
     },
     {
@@ -159,12 +171,13 @@
       "name": "ProPR",
       "does": [
         "Her PR'ı kendiliğinden inceler ve bulgularını yazar.",
-        "Committer tetikleyince PR'ı main dalına birleştirir."
+        "Committer tetikleyince PR'ı main dalına birleştirir.",
+        "Committer `/ultrafix` yazınca Ultrafix döngüsünü çalıştırır ve bulduğu hatayı düzeltir (U-7)."
       ],
       "never": [
         "Özellik geliştirmez.",
         "Çakışma çözmez.",
-        "PR yorumuyla istenen kod değişikliğini yapmaz.",
+        "PR yorumuyla istenen kod değişikliğini yapmaz. Tek istisna Committer'ın başlattığı Ultrafix döngüsüdür (U-7).",
         "`.propr` klasörünü değiştiren PR'ı birleştirmez.",
         "Kabul almamış PR'ı birleştirmez."
       ]
@@ -284,6 +297,18 @@
         "next": "Yazar taslağı bitirince betik yeniden çalışır."
       },
       {
+        "id": "K-21",
+        "conditions": [
+          "PR açık ve taslak değil.",
+          "Depo ProPR'a bağlı.",
+          "PR'da `ultrafix` etiketi var."
+        ],
+        "action": "Beklenir. Betik \"Ultrafix sürüyor, beklenir\" der.",
+        "owner": "none",
+        "next": "Dala yalnız ProPR commit atar. Kimse dalı güncellemez. Committer döngüyü durdurmak için `ultrafix` etiketini kaldırır. Etiket kalkınca betik yeniden çalışır.",
+        "note": "Bu kural K-19 ve K-01 kurallarından sonra denenir. Kural U-4 kuralını uygular (AJA-4018)."
+      },
+      {
         "id": "K-02",
         "conditions": [
           "PR'da çakışma var."
@@ -356,15 +381,15 @@
         "id": "K-09",
         "conditions": [
           "PR riskli bir yolu değiştiriyor.",
-          "PR'da `secops-onay` etiketi yok."
+          "PR'da `secops-onay` etiketi yok ya da son commit'te başarılı `secops/approval` durumu yok."
         ],
-        "action": "SecOps PR'ı inceler. Uygunsa etiketi koyar.",
+        "action": "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
         "owner": "secops",
         "risky_paths": [
           ".github/**",
           ".propr/**"
         ],
-        "note": "Riskli yol listesini System Architect ve SecOps genişletir."
+        "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
         "id": "K-18",
@@ -449,7 +474,7 @@
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez. Düzeltme test silmez. Düzeltme teste atlama işareti eklemez. Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir. Bu durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. Etiket ya da durum yoksa düzeltmeli geri alma geçmez. Betik durumu okuyamazsa da düzeltmeli geri alma geçmez. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse K-16 sürer. Betik işi SecOps'a verir. Düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
@@ -613,8 +638,171 @@
       {
         "id": "T-11",
         "rule": "K-02",
-        "text": "Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR yalnız inceler ve birleştirir.",
-        "based_on": "ProPR kendi attığı commit'e \"Model:\" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144)."
+        "text": "Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR çakışma çözmez ve dal güncellemez.",
+        "based_on": "ProPR kendi attığı commit'e \"Model:\" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144). U-7 istisnası müşterinin Ultrafix kararına dayanır (AJA-3857, AJA-4010)."
+      }
+    ]
+  },
+  "ultrafix_rules": {
+    "note": "Ultrafix, ProPR'ın bir PR'ı inceleyip bulduğu hatayı kendisinin düzeltmesidir. ProPR bunu turlar hâlinde yapar. Her turda önce inceler, sonra düzeltir. Döngüyü PR'a yazılan `/ultrafix` yorumu başlatır. ProPR döngü sürerken PR'a `ultrafix` etiketini koyar. Müşteri Ultrafix kullanımını 30 Kasım 2026 Pazartesi günü açtı (AJA-3857). Kuralı Team SAFe RTE yazdı (AJA-4010).",
+    "items": [
+      {
+        "id": "U-1",
+        "title": "`/ultrafix` yorumunu kim yazar?",
+        "parts": [
+          {
+            "items": [
+              "`/ultrafix` yorumunu yalnız PR'ın takımındaki Committer yazar.",
+              "Yazar, QA, PO, SecOps ve orkestratör bu yorumu yazmaz.",
+              "Yazar Ultrafix isterse isteği Paperclip'te Committer'a yazar.",
+              "Committer yorumu argümansız yazar. Örnek: `/ultrafix`.",
+              "Committer hedef puanı, tur sayısını ve modeli değiştirmez. Değişiklik gerekirse RTE'ye yazar."
+            ],
+            "ordered": true
+          }
+        ]
+      },
+      {
+        "id": "U-2",
+        "title": "Ultrafix hangi PR'da kullanılır?",
+        "parts": [
+          {
+            "text": "Committer Ultrafix'i yalnız bu koşulların hepsi varsa başlatır:",
+            "items": [
+              "Depo ProPR'a bağlıdır.",
+              "Karar betiği K-03 ya da K-12 kararı verir.",
+              "Yazar bulguyu en az bir kez düzeltmeyi denedi.",
+              "Bulgu hâlâ sürüyor.",
+              "PR taslak değildir ve PR'da çakışma yoktur.",
+              "PR'ın son commit'inde CI sonucu vardır."
+            ],
+            "ordered": false
+          }
+        ]
+      },
+      {
+        "id": "U-3",
+        "title": "Ultrafix hangi PR'da kullanılmaz?",
+        "parts": [
+          {
+            "text": "Committer şu PR'larda Ultrafix başlatmaz:",
+            "items": [
+              "`.github` ya da `.propr` klasörünü değiştiren PR.",
+              "Riskli yol değiştiren PR. Örneğin güvenlik, kimlik, yetki ve CI dosyaları riskli yoldur.",
+              "K-16 kapsamındaki geri alma PR'ı.",
+              "Çakışması olan PR. Çakışmayı yazar yerelde çözer (K-02).",
+              "Taslak PR.",
+              "Hatası test eksikliği olan PR. Testi yazar yazar.",
+              "Canlı sunucu, dağıtım ya da veri taşıma içeren PR.",
+              "Yazarın o anda üzerinde çalıştığı PR."
+            ],
+            "ordered": false
+          }
+        ]
+      },
+      {
+        "id": "U-4",
+        "title": "Ultrafix sürerken dala kim commit atar?",
+        "parts": [
+          {
+            "items": [
+              "PR'da `ultrafix` etiketi varken dala yalnız ProPR commit atar.",
+              "Bu sırada yazar, Committer ve QA dala commit atmaz.",
+              "Dal güncellemesi de bekler. Kimse `git merge origin/main` ile dalı güncellemez.",
+              "Committer döngüyü durdurabilir. Bunun için PR'dan `ultrafix` etiketini kaldırır.",
+              "Etiket kalkınca dal yeniden yazarındır.",
+              "Döngü bitince ProPR etiketi kendisi kaldırır."
+            ],
+            "ordered": true
+          },
+          {
+            "text": "Karar betiği bu sırada K-21 kararı verir. Betik \"Ultrafix sürüyor, beklenir\" der."
+          }
+        ]
+      },
+      {
+        "id": "U-5",
+        "title": "Ultrafix commit'inin yazar kimliği",
+        "parts": [
+          {
+            "text": "ProPR commit'in yazarını ve committer'ını iki değişkenden alır. Değişkenler `PROPR_AGENT_COMMIT_AUTHOR_NAME` ve `PROPR_AGENT_COMMIT_AUTHOR_EMAIL` değişkenleridir. İkisi de `karacaismail` kimliğini verir."
+          },
+          {
+            "text": "Kanıtlar şunlardır:",
+            "items": [
+              "RTE iki değişkeni ProPR çalışma kapsayıcısında 30 Kasım 2026 Pazartesi günü okudu.",
+              "ProPR kodu düzeltme commit'inde aynı kimliği kullanır. Kod `commitOperations.js` dosyasındadır.",
+              "Çalışma kapsayıcısında `GIT_COMMITTER_*` ya da `GIT_AUTHOR_*` değişkeni yoktur. Bu yüzden kimliği ezen bir değer yoktur.",
+              "ProPR 29 Kasım 2026 Pazar günü `metafrappe/frontend` deposuna `ce29850` commit'ini attı. Bu commit'in yazarı ve committer'ı `karacaismail` olarak görünür."
+            ],
+            "ordered": false
+          },
+          {
+            "text": "Bir sorun vardır. ProPR commit mesajının sonuna `Model:` satırı ekler. Bu satır I-3 ilkesine aykırıdır. Ultrafix commit'leri de bu satırı taşır. Bu yüzden U-6 kuralı vardır."
+          }
+        ]
+      },
+      {
+        "id": "U-6",
+        "title": "Ultrafix bitince yazar kaydı ve kabul kaydı",
+        "parts": [
+          {
+            "text": "Döngü bitince işler şu sırayla yürür:",
+            "items": [
+              "Committer karar betiğini çalıştırır.",
+              "Betik K-07 kararı verir. Yazar commit mesajlarından `Model:` satırını siler.",
+              "Yazar dalı `--force-with-lease` ile gönderir. Commit'in yazarı ve committer'ı yine `karacaismail` olur.",
+              "Ultrafix kodu değiştirdi. Bu yüzden eski kabul düşer (I-5 ve K-11).",
+              "Yazar Ultrafix'in değiştirdiği her davranış için test olduğunu denetler. Test yoksa yazar önce testi yazar.",
+              "QA PR'ı son commit'te yeniden dener. QA sonucu ve denediği commit'i PR'a yazar.",
+              "Committer PR'ı yeniden inceler. Uygunsa `auto-merge` etiketini koyar.",
+              "Birleştirme kararını yine karar betiği verir."
+            ],
+            "ordered": true
+          },
+          {
+            "text": "Ultrafix başlamadan önce PR'da `auto-merge` etiketi varsa Committer etiketi kaldırır. ProPR'ın puanı kabul yerine geçmez."
+          }
+        ]
+      },
+      {
+        "id": "U-7",
+        "title": "T-11 kuralına tek istisna",
+        "parts": [
+          {
+            "text": "T-11 kuralına göre kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Bu kural tek bir istisna koyar:",
+            "items": [
+              "Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir."
+            ],
+            "ordered": false
+          },
+          {
+            "text": "Diğer her şey aynı kalır:",
+            "items": [
+              "`/fix` yorumu yazılmaz.",
+              "Çakışan PR'a `/merge` yorumu yazılmaz.",
+              "ProPR çakışma çözmez.",
+              "ProPR dal güncellemez (T-9).",
+              "Yazar ve QA hiçbir koşulda ProPR'dan kod değişikliği istemez."
+            ],
+            "ordered": false
+          }
+        ]
+      },
+      {
+        "id": "U-8",
+        "title": "Ultrafix sonuç vermezse",
+        "parts": [
+          {
+            "items": [
+              "Ultrafix 5 turda hedef puana ulaşmazsa ProPR döngüyü kendisi bitirir.",
+              "Committer aynı PR'da ikinci kez Ultrafix başlatmaz.",
+              "Yazar bulguyu elle düzeltir.",
+              "PR yine ilerlemezse Committer işi RTE'ye verir."
+            ],
+            "ordered": true
+          }
+        ]
       }
     ]
   },
@@ -702,6 +890,8 @@
     "allowed_author_email": "35493655+karacaismail@users.noreply.github.com",
     "approval_label": "auto-merge",
     "security_label": "secops-onay",
+    "ultrafix_label": "ultrafix",
+    "ultrafix_label_note": "ProPR bu etiketi Ultrafix döngüsü sürerken PR'a koyar. Döngü bitince etiketi kaldırır.",
     "risky_paths": [
       ".github/**",
       ".propr/**",
@@ -728,6 +918,8 @@
       "^model\\s*:",
       "🤖"
     ],
+    "commit_audit_mode": "rapor",
+    "commit_audit_mode_note": "Kip \"rapor\" iken denetim ihlali yazar ama PR'ı durdurmaz. Kip \"durdur\" iken denetim ihlalde kırmızı olur. Açık PR'lardaki ihlal sıfır olunca kip \"durdur\" olur. Denetim bozulursa System Architect ve SecOps kipi \"rapor\" yapar.",
     "committer_teams": {
       "team-a": [
         "da9fed0d-e65f-48fe-a967-6dec8b551ad0"
