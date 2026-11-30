@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.5. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -345,6 +345,26 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 
 Riskli yol listesini System Architect ve SecOps genişletir.
 
+### K-22
+
+Bu kural şu koşulda çalışır:
+
+- Karar betiği `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalıştı.
+
+Komutu çalıştıran ajan komutu bu değişkenle yeniden çalıştırır.
+
+Değişken yoksa betik yazar kaydını okuyamaz. Bu bir kayıt sorunu değildir. Bu yüzden iş RTE'ye gitmez.
+
+Örneğin PR #43 değişkensiz koşuda K-18 almıştı. Aynı PR değişkenle K-10 aldı (AJA-4366).
+
+### K-18
+
+Bu kural şu koşulda çalışır:
+
+- Paperclip yazar ya da kabul kaydını doğrulayamadı.
+
+Team SAFe RTE kaydı inceler.
+
 ### K-10
 
 Bu kural şu koşulda çalışır:
@@ -661,3 +681,4 @@ Diğer her şey aynı kalır:
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
+- 1.2.5 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi.

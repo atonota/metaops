@@ -190,7 +190,8 @@ class RuleFiles(unittest.TestCase):
         notes = [line for line in history.splitlines() if "AJA-3794" in line]
         self.assertEqual(len(notes), 1)
         self.assertIn("K-20", notes[0])
-        self.assertIn(self.rules["meta"]["version"], notes[0])
+        # K-20 came in 1.2.4. Later versions add their own notes (AJA-4366).
+        self.assertTrue(notes[0].startswith("- 1.2.4:"))
         self.assertIn("Belgenin sürümü %s." % self.rules["meta"]["version"], self.text)
 
 
