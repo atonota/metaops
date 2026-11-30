@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.1.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.5. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -183,6 +183,16 @@ Bu rol şunları yapmaz:
 ## Karar sırası
 
 Kurallar sırayla denenir. İlk uyan kural geçerlidir.
+
+### K-19
+
+Bu kural şu koşulda çalışır:
+
+- PR birleşmiş ya da kapalı.
+
+İş yoktur. Betik birleşmiş PR için "PR birleşmiş, iş yok" der. Betik birleşme commit'inin kodunu da yazar. Betik kapalı PR için "PR kapalı, iş yok" der.
+
+Bu kural ilk denenir. GitHub birleşmiş PR'ın durumunu "bilinmiyor" gösterir. Bu yüzden K-06 bu PR'a uymaz (AJA-3269).
 
 ### K-01
 
@@ -481,4 +491,5 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.1.1: Betik düzeltmesi. Betik PR'ın hedef dalını okur. K-02 ve K-05 kararı hedef dalı yazar. Örneğin `git merge origin/backend` yazar. K-16 hedef dalın CI sonucuna bakar. BLOCKED durumu yalnız dal gerçekten geride ise K-05 olur. Geçersiz hedef dal adı karar metnine girmez. Bu durumda karar K-06 olur ve PR RTE'ye gider (AJA-3650). K-05 BLOCKED durumunda CI sonucu yoksa da yalnız dal gerideyse çıkar. Git'in reddettiği dal adları da geçersiz sayılır. Örneğin `.x` ve `x.lock` geçersizdir (AJA-3714). Kural metni değişmedi. K-02, K-05 ve K-16 kuralında `main` yazan yerde PR'ın hedef dalı anlaşılır. Kilit AJA-3602 işinde bildirildi.
 - 1.1.2 (AJA-3734): K-16, koşulları karşılayan düzeltmeli geri almaya izin verir.
 - 1.1.3: K-11, PR'ın hedef dalını alan güncellemelerde kabulü korur (AJA-3789).
-- 1.1.4 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.
+- 1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
+- 1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.

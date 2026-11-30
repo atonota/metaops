@@ -206,9 +206,42 @@ class Decide(unittest.TestCase):
         self.assertIsNone(pr_karar.last_green_main_sha([{"head_sha": "x", "conclusion": "failure"}]))
         self.assertIsNone(pr_karar.last_green_main_sha([]))
 
+    def test_19_merged_pull_request_has_no_work_and_names_the_merge_commit(self):
+        # metaops PR #8 merged on 29 November 2026. GitHub then reports UNKNOWN mergeability (AJA-3269).
+        merge = "432223bab7c439a14a034a89045216faca254f92"
+        result = pr_karar.decide(pull(state="MERGED", merge_commit=merge, mergeable="UNKNOWN", merge_state="UNKNOWN"), settings())
+        self.assertEqual(result["rule"], "K-19")
+        self.assertIn("PR birleşmiş, iş yok", result["action"])
+        self.assertEqual(result["merge_commit"], merge)
+        self.assertIn(merge, result["action"])
+
+    def test_19b_closed_pull_request_has_no_work(self):
+        result = pr_karar.decide(pull(state="CLOSED", mergeable="UNKNOWN", merge_state="UNKNOWN"), settings())
+        self.assertEqual(result["rule"], "K-19")
+        self.assertIn("PR kapalı, iş yok", result["action"])
+        self.assertNotIn("merge_commit", result)
+
+    def test_19c_state_is_checked_before_every_other_rule(self):
+        for extra in ({"is_draft": True}, {"mergeable": "CONFLICTING"}, {"checks": []}, {"labels": []}):
+            for state in ("MERGED", "CLOSED"):
+                self.assertEqual(self.rule(pull(state=state, **extra)), "K-19")
+        self.assertEqual(self.rule(pull(state="MERGED"), main_ci_red=True), "K-19")
+
+    def test_19d_open_pull_request_keeps_its_decision(self):
+        self.assertEqual(self.rule(pull(state="OPEN", merge_state="UNKNOWN")), "K-06")
+        self.assertEqual(self.rule(pull(state="OPEN", is_draft=True)), "K-01")
+        self.assertEqual(self.rule(pull(state="OPEN")), self.rule(pull()))
+
+    def test_19e_rule_file_lists_k19_first(self):
+        with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
+            rules = json.load(fh)["decision_table"]["rules"]
+        self.assertEqual(rules[0]["id"], "K-19")
+        self.assertEqual(rules[0]["owner"], "none")
+
     def test_17_no_decision_ever_asks_the_user(self):
         samples = [pull(), pull(is_draft=True), pull(merge_state="UNKNOWN"), pull(labels=[], approval_labelled_at=None),
-                   pull(paths=[".github/x.yml"]), pull(propr_verdict="blocked"), pull(checks=[])]
+                   pull(paths=[".github/x.yml"]), pull(propr_verdict="blocked"), pull(checks=[]),
+                   pull(state="MERGED", merge_commit="abc"), pull(state="CLOSED")]
         for sample in samples:
             result = pr_karar.decide(sample, settings())
             text = (result["action"] + " " + result["owner"]).lower()
@@ -226,6 +259,12 @@ class TargetBranch(unittest.TestCase):
 
     def test_t1_fields_ask_github_for_the_target_branch(self):
         self.assertIn("baseRefName", pr_karar.PR_FIELDS.split(","))
+
+    def test_t1c_fields_keep_k19_state_fields(self):
+        # K-19 needs state and mergeCommit; the AJA-3806 merge must not drop them.
+        fields = pr_karar.PR_FIELDS.split(",")
+        self.assertIn("state", fields)
+        self.assertIn("mergeCommit", fields)
 
     def test_t1b_normalize_keeps_the_target_branch(self):
         raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
