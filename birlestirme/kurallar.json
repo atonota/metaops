@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -260,6 +260,16 @@
   "decision_table": {
     "evaluation": "Kurallar sırayla denenir. İlk uyan kural geçerlidir.",
     "rules": [
+      {
+        "id": "K-20",
+        "conditions": [
+          "Betiğin kopyası origin/main dalının gerisinde.",
+          "Betik origin/main dalını okuyamadı."
+        ],
+        "action": "Betik karar vermez. Betik \"kopya eski\" der. Team SAFe RTE kopyayı günceller ya da inceler. Sonra betik yeniden çalışır.",
+        "owner": "rte",
+        "note": "Betik bu kuralı diğer bütün kurallardan önce dener. Eski kopyada yeni bir kural eksik olabilir (AJA-3793)."
+      },
       {
         "id": "K-01",
         "conditions": [
