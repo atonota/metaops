@@ -94,7 +94,7 @@ def decide(pr, settings, main_ci_red=False):
     behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict.
     `main_ci_red` is the CI result of the target branch `base`. The default target is main.
     """
-    base = pr.get("base") or "main"
+    base = pr.get("base", "main")
     if not safe_ref(base):
         return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
     labels = set(pr.get("labels") or [])
@@ -569,7 +569,7 @@ def normalize(repo, raw, settings, token):
     commits = gh("api", "repos/%s/pulls/%s/commits" % (repo, raw["number"]), "--paginate")
     pr = {
         "repo": repo, "number": raw["number"], "title": raw["title"], "head": raw["headRefOid"],
-        "base": raw.get("baseRefName") or "main",
+        "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": [f["path"] for f in raw.get("files") or []],
@@ -626,7 +626,7 @@ def main():
     results = []
     for raw in sorted(raws, key=lambda r: r["number"]):
         pr = normalize(args.repo, raw, settings, token)
-        base = pr.get("base") or "main"
+        base = pr.get("base", "main")
         # K-16 looks at the CI of the branch this pull request targets.
         red = red_for_base(args.repo, base, red_cache)
         if red and base not in green_by_base:
