@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -40,7 +40,8 @@
       "1.1.9 (AJA-4001): K-09 kural metni değişti. Metin son commit'teki `secops/approval` durumunu anlatır. `secops-onay` etiketi tek başına yetmez. Betiğin davranışı değişmedi. Betik bu denetimi AJA-3989 işinde aldı. Karar Team SAFe RTE'nindir (AJA-3999).",
       "1.2.0 (AJA-4018): Ultrafix kuralları eklendi. U-1 ile U-8 kuralları bu dosyaya girdi. K-21 kuralı eklendi. PR'da `ultrafix` etiketi varken betik \"Ultrafix sürüyor, beklenir\" der. T-11 kuralına U-7 istisnası eklendi. Müşteri kararı AJA-3857 işindedir. Kuralı Team SAFe RTE yazdı (AJA-4010).",
       "1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri \"rapor\" olur (AJA-3259).",
-      "1.2.2 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir."
+      "1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.",
+      "1.2.3 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir."
     ]
   },
   "root_cause": {
@@ -306,6 +307,14 @@
         "action": "Beklenir. Betik \"Ultrafix sürüyor, beklenir\" der.",
         "owner": "none",
         "next": "Dala yalnız ProPR commit atar. Kimse dalı güncellemez. Committer döngüyü durdurmak için `ultrafix` etiketini kaldırır. Etiket kalkınca betik yeniden çalışır.",
+        "removal": {
+          "owner": "committer",
+          "action": "Committer `ultrafix` etiketini kaldırır.",
+          "risky_path": "PR, U-3 kuralındaki riskli bir yolu değiştiriyor. Betik önce bu koşula bakar.",
+          "expired_label": "Etiketin son eklenme anından beri geçen süre sınıra ulaştı.",
+          "limit": "Süre sınırını Team SAFe RTE belirler. Betik `ultrafix_max_age_hours` alanını okur.",
+          "missing_data": "Sınır veya etiketin eklenme anı bilinmiyorsa betik süreye göre karar vermez."
+        },
         "note": "Bu kural K-19 ve K-01 kurallarından sonra denenir. Kural U-4 kuralını uygular (AJA-4018)."
       },
       {
@@ -716,7 +725,7 @@
             "ordered": true
           },
           {
-            "text": "Karar betiği bu sırada K-21 kararı verir. Betik \"Ultrafix sürüyor, beklenir\" der."
+            "text": "Karar betiği bu sırada K-21 kararı verir. K-21, gerektiğinde etiketi kaldırma işini Committer'a verir."
           }
         ]
       },
@@ -891,6 +900,7 @@
     "approval_label": "auto-merge",
     "security_label": "secops-onay",
     "ultrafix_label": "ultrafix",
+    "ultrafix_max_age_hours": null,
     "ultrafix_label_note": "ProPR bu etiketi Ultrafix döngüsü sürerken PR'a koyar. Döngü bitince etiketi kaldırır.",
     "risky_paths": [
       ".github/**",

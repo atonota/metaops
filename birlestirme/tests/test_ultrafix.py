@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -21,8 +22,9 @@ import pr_karar  # noqa: E402
 ME = "35493655+karacaismail@users.noreply.github.com"
 GREEN = [{"name": "build-and-test", "conclusion": "SUCCESS", "status": "COMPLETED"}]
 RED = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 ULTRAFIX_VERSION = "1.2.0"
+IDENTITY_AUDIT_VERSION = "1.2.1"
 
 
 def rule_file():
@@ -84,13 +86,69 @@ class UltrafixWaits(unittest.TestCase):
             "K-05 denetimsiz dal": dict(checks=[]),
             "K-06 bilinmeyen durum": dict(merge_state="UNKNOWN", mergeable="UNKNOWN"),
             "K-07 Model satırı": dict(commits=[ultrafix_commit]),
-            "K-09 riskli yol": dict(paths=[".github/workflows/ci.yml"]),
             "K-18 kayıt yok": dict(committer_acceptance="unknown"),
             "K-10 kabul yok": dict(committer_acceptance="regular"),
         }
         for name, override in cases.items():
             with self.subTest(name):
                 self.assertWaits(decide(**override))
+
+    def assertRemoval(self, result, reason):
+        self.assertEqual((result["rule"], result["owner"]), ("K-21", "Committer"))
+        self.assertIn(reason, result["action"])
+        self.assertIn("Committer `ultrafix` etiketini kaldırır.", result["action"])
+        self.assertNotIn("command", result)
+
+    def test_risky_path_requires_removal_even_with_secops_approval(self):
+        paths = ["birlestirme/pr_karar.py"]
+        result = decide(paths=paths, labels=["ultrafix", "secops-onay"], secops_at_head=True)
+        self.assertRemoval(result, "U-3")
+        self.assertEqual(result["paths"], paths)
+
+    def test_without_ultrafix_the_same_path_requires_secops(self):
+        result = decide(paths=["birlestirme/pr_karar.py"], labels=["secops-onay"], secops_at_head=False)
+        self.assertEqual((result["rule"], result["owner"]), ("K-09", "SecOps"))
+
+    def test_stale_label_requires_removal_at_the_configured_limit(self):
+        config = settings()
+        config["ultrafix_max_age_hours"] = 2
+        pr = pull(ultrafix_labelled_at="2026-11-30T10:00:00Z")
+        with patch.object(pr_karar.time, "time", return_value=1796040000):
+            self.assertRemoval(pr_karar.decide(pr, config), "süre sınırına ulaştı")
+        with patch.object(pr_karar.time, "time", return_value=1796039999):
+            self.assertWaits(pr_karar.decide(pr, config))
+
+    def test_missing_or_invalid_timestamp_keeps_waiting(self):
+        config = settings()
+        config["ultrafix_max_age_hours"] = 2
+        for value in (None, "invalid", "2026-11-30T10:00:00"):
+            with self.subTest(value=value):
+                self.assertWaits(pr_karar.decide(pull(ultrafix_labelled_at=value), config))
+
+    def test_label_history_uses_latest_application_across_pages(self):
+        pages = [[{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T08:00:00Z"}],
+                 [{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T10:00:00Z"}]]
+        with patch.object(pr_karar, "gh", return_value=pages):
+            self.assertEqual(pr_karar.label_time("metafrappe/backend", 7, "ultrafix"), "2026-11-30T10:00:00Z")
+
+    def test_normalize_reads_the_label_time_only_when_the_limit_is_set(self):
+        raw = {"number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
+               "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "ultrafix"}]}
+        config = settings()
+        repo = "metafrappe/backend"
+        timestamp = "2026-11-30T10:00:00Z"
+        with patch.object(pr_karar, "gh", return_value=[]):
+            with patch.object(pr_karar, "label_time", return_value=timestamp) as read_label:
+                config["ultrafix_max_age_hours"] = None
+                pr_karar.normalize(repo, raw, config, None)
+                read_label.assert_not_called()
+                config["ultrafix_max_age_hours"] = 2
+                pr = pr_karar.normalize(repo, raw, config, None)
+                read_label.assert_called_once_with(repo, 7, "ultrafix")
+                self.assertEqual(pr["ultrafix_labelled_at"], timestamp)
+                read_label.side_effect = SystemExit("GitHub erişilemiyor")
+                pr = pr_karar.normalize(repo, raw, config, None)
+                self.assertIsNone(pr["ultrafix_labelled_at"])
 
     def test_loop_waits_while_the_target_branch_is_red(self):
         self.assertWaits(decide(main_ci_red=True))
@@ -177,11 +235,17 @@ class UltrafixRuleFiles(unittest.TestCase):
         rules, text = rule_file(), rule_text()
         self.assertEqual(rules["meta"]["version"], VERSION)
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
-        notes = [line for line in rules["meta"]["changes"] if "AJA-4018" in line]
+        changes = rules["meta"]["changes"]
+        self.assertTrue(changes[-3].startswith(IDENTITY_AUDIT_VERSION + ":"))
+        self.assertIn("AJA-3259", changes[-3])
+        self.assertTrue(changes[-2].startswith("1.2.2 (AJA-4045):"))
+        self.assertTrue(changes[-1].startswith(VERSION + " (AJA-3900):"))
+        notes = [line for line in changes if "AJA-4018" in line]
         self.assertEqual(len(notes), 1)
         self.assertTrue(notes[0].startswith(ULTRAFIX_VERSION))
         history = text.split("## Sürüm geçmişi", 1)[1]
         self.assertIn("- " + notes[0], history)
+        self.assertEqual(history.strip().splitlines()[-3:], ["- " + line for line in changes[-3:]])
 
 
 if __name__ == "__main__":

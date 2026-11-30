@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.2. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.3. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -220,7 +220,15 @@ Bu kural şu koşulların hepsi varsa çalışır:
 - Depo ProPR'a bağlı.
 - PR'da `ultrafix` etiketi var.
 
-Beklenir. Betik "Ultrafix sürüyor, beklenir" der.
+Betik K-21 kapsamında şu kararları sırayla dener.
+
+1. PR riskli bir yolu değiştiriyorsa Committer `ultrafix` etiketini kaldırır. Bu karar U-3 kuralını uygular.
+2. Etiket süre sınırına ulaştıysa Committer `ultrafix` etiketini kaldırır.
+3. Diğer durumlarda betik “Ultrafix sürüyor, beklenir” der.
+
+Team SAFe RTE süre sınırını belirler. Betik sınırı `kurallar.json` içindeki `ultrafix_max_age_hours` alanından okur. Betik süreyi etiketin son eklendiği andan sayar. Sınır veya eklenme anı bilinmiyorsa betik süreye göre karar vermez.
+
+Betik bu iki kaldırma kararında birleştirme komutu vermez. Etiket kalkınca riskli yol varsa K-09 onay koşulları geçerlidir.
 
 Dala yalnız ProPR commit atar. Kimse dalı güncellemez. Committer döngüyü durdurmak için `ultrafix` etiketini kaldırır. Etiket kalkınca betik yeniden çalışır.
 
@@ -567,7 +575,7 @@ Committer şu PR'larda Ultrafix başlatmaz:
 5. Etiket kalkınca dal yeniden yazarındır.
 6. Döngü bitince ProPR etiketi kendisi kaldırır.
 
-Karar betiği bu sırada K-21 kararı verir. Betik "Ultrafix sürüyor, beklenir" der.
+Karar betiği bu sırada K-21 kararı verir. K-21, gerektiğinde etiketi kaldırma işini Committer'a verir.
 
 ### U-5. Ultrafix commit'inin yazar kimliği
 
@@ -635,4 +643,5 @@ Diğer her şey aynı kalır:
 - 1.1.9 (AJA-4001): K-09 kural metni değişti. Metin son commit'teki `secops/approval` durumunu anlatır. `secops-onay` etiketi tek başına yetmez. Betiğin davranışı değişmedi. Betik bu denetimi AJA-3989 işinde aldı. Karar Team SAFe RTE'nindir (AJA-3999).
 - 1.2.0 (AJA-4018): Ultrafix kuralları eklendi. U-1 ile U-8 kuralları bu dosyaya girdi. K-21 kuralı eklendi. PR'da `ultrafix` etiketi varken betik "Ultrafix sürüyor, beklenir" der. T-11 kuralına U-7 istisnası eklendi. Müşteri kararı AJA-3857 işindedir. Kuralı Team SAFe RTE yazdı (AJA-4010).
 - 1.2.1: K-07 ve K-08 kurallarını GitHub da denetler. Ortak iş akışı `kimlik-denetimi.yml` dosyasıdır. İş akışı karar betiğinin kodunu çalıştırır. Kip ayarı `commit_audit_mode` ayarıdır. Başlangıç değeri "rapor" olur (AJA-3259).
-- 1.2.2 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir.
+- 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
+- 1.2.3 (AJA-3900): Eşlemenin sağındaki ad hedef dalın son commit’inde ayrı bir denetimse betik K-16 kararı verir. Betik bu durumda işi Team SAFe RTE’ye gönderir.
