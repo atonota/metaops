@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -302,6 +303,36 @@ TEST_PATHS = ("tests/**", "**/tests/**", "**/test/**", "test/**", "test_*.py",
               "**/test_*.py", "*.test.*", "*.spec.*", "**/*.test.*", "**/*.spec.*")
 
 
+def agent_comment_has_provenance(api, token, item):
+    if item.get("authorUserId"):
+        return False
+    delegate = item.get("onBehalfOfUserId")
+    if not delegate:
+        return True
+    run_id = item.get("createdByRunId")
+    if delegate != "local-board" or not isinstance(run_id, str) or not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", run_id):
+        return False
+    request = urllib.request.Request(
+        f"{api.rstrip('/')}/api/heartbeat-runs/{run_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            run = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    except ValueError:
+        return False
+    if not isinstance(run, dict):
+        return False
+    # A run can post a marker on an issue other than the one that started it.
+    return (run.get("id") == run_id and run.get("companyId") == item["companyId"]
+            and run.get("agentId") == item["authorAgentId"])
+
+
 def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
     """Accept only an exact comment by an authenticated agent from the other team."""
     if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
@@ -320,11 +351,10 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
         records = []
         for item in comments:
             if (item["companyId"] != company or item["issueId"] != issue
-                    or item.get("deletedAt") or item["authorType"] != "agent"
-                    or item.get("onBehalfOfUserId")):
+                    or item.get("deletedAt") or item["authorType"] != "agent"):
                 continue
             match = marker.fullmatch(item["body"].strip())
-            if match:
+            if match and agent_comment_has_provenance(api, token, item):
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
