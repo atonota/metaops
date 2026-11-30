@@ -140,7 +140,7 @@ Onay bu PR için geçerliyse çıkış kodu 0 olur. Onay geçerli değilse çık
 
 ### Karar betiği onayı nasıl okur?
 
-Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar ve işi SecOps'a verir.
+Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir.
 
 ## Birleştirme kuyruğu gelince
 

@@ -239,7 +239,7 @@ class SharedContract(unittest.TestCase):
         for name, text in texts.items():
             with self.subTest(name=name):
                 self.assertIn("PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır.", text)
-                self.assertIn("Betik durumu okuyamazsa da K-16 sürer.", text)
+                self.assertIn("Betik durumu okuyamazsa da düzeltmeli geri alma geçmez.", text)
                 self.assertIn("SecOps onayı incelediği commit'e `secops/approval` durumu olarak yazar.", text)
                 self.assertNotIn("Etiket PR'ın son commit'inden sonra konmuş olmalıdır.", text)
                 self.assertIn("1.1.8 (AJA-3940)", text)

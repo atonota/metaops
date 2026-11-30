@@ -12,6 +12,8 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from datetime import datetime, timedelta
 
 try:
@@ -26,7 +28,7 @@ TZ = "Europe/Istanbul"
 PAPERCLIP_PARSE = os.environ.get("PAPERCLIP_CLAUDE_PARSE_JS", "")
 
 
-class Pool(unittest.TestCase):
+class PoolFixture(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="havuz-test-")
         self.dir = os.path.join(self.root, "havuz")
@@ -87,7 +89,8 @@ class Pool(unittest.TestCase):
             t += timedelta(days=1)
         return t
 
-    # tests
+
+class Pool(PoolFixture):
     def test_01_all_blocked_emits_claude_style_limit_result(self):
         for n in ("02", "03", "04"):
             self.mark(n)
@@ -402,6 +405,244 @@ class Pool(unittest.TestCase):
         self.assertEqual(rec["L-2"], "ayar_hatali")
         self.assertEqual(rec["L-4"], "ayar_hatali")
         self.assertIn("en_uzun_sessizlik_sn", rec)
+
+
+class GeminiFallback(PoolFixture):
+    def setUp(self):
+        super().setUp()
+        self.agy_record = Path(self.root, "agy.jsonl")
+        self.transitions = Path(self.dir, "gecis.log")
+        self.gemini_env = {
+            "CLAUDE_HAVUZ_GEMINI": "1",
+            "GEMINI_GERCEK_BIN": os.path.join(HERE, "sahte_agy.py"),
+            "FAKE_AGY_RECORD": str(self.agy_record),
+            "PAPERCLIP_AGENT_ID": "fixture-agent",
+            "PAPERCLIP_TASK_ID": "fixture-task",
+            "PAPERCLIP_RUN_ID": "fixture-run",
+        }
+        for n in ("02", "03", "04"):
+            self.mark(n)
+
+    def run_gemini(self, *args, extra=None, scenario="ok"):
+        env = dict(self.gemini_env, **(extra or {}))
+        return self.run_pool("--print", "--output-format", "stream-json",
+                             *args, "--", "fixture prompt", extra=env, scenario=scenario)
+
+    def parse(self, output):
+        js = """
+        import {parseClaudeStreamJson,isClaudeProviderQuotaError,extractClaudeRetryNotBefore,
+          isClaudeUnknownSessionError} from %s;
+        const stdout = process.argv[1];
+        const parsed = parseClaudeStreamJson(stdout);
+        const input = {parsed: parsed.resultJson, stdout, stderr:'', errorMessage: parsed.resultJson?.result};
+        console.log(JSON.stringify({parsed, quota: isClaudeProviderQuotaError(input),
+          retry: extractClaudeRetryNotBefore(input)?.toISOString(),
+          unknownSession: isClaudeUnknownSessionError(parsed.resultJson)}));
+        """ % json.dumps(PAPERCLIP_PARSE)
+        out = subprocess.check_output(["node", "--input-type=module", "-e", js, output], text=True)
+        return json.loads(out)
+
+    def test_fallback_runs_fake_agy(self):
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.assertTrue(self.agy_record.exists())
+        self.assertEqual(self.records(), [])
+        self.assertEqual(json.loads(self.agy_record.read_text())["cwd"], os.getcwd())
+
+    def test_fallback_selects_carbon(self):
+        self.run_gemini()
+        args = json.loads(self.agy_record.read_text())["args"]
+        self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_success_is_parsed_as_claude(self):
+        instructions = Path(self.root, "instructions.md")
+        instructions.write_text("fixture instructions")
+        run = self.run_gemini("--append-system-prompt-file", str(instructions))
+        parsed = self.parse(run.stdout)["parsed"]
+        self.assertEqual(run.returncode, 0)
+        self.assertFalse(parsed["resultJson"]["is_error"])
+        self.assertEqual(parsed["summary"], "fixture answer")
+        self.assertEqual(parsed["usage"]["outputTokens"], 3)
+        self.assertEqual(parsed["usage"]["inputTokens"], 7)
+        self.assertEqual(parsed["usage"]["cachedInputTokens"], 2)
+        record = json.loads(self.agy_record.read_text())
+        self.assertNotIn("--prompt", record["args"])
+        self.assertEqual(record["stdin"], "fixture instructions\n\nfixture prompt")
+        self.assertTrue(any(e.get("type") == "assistant" and
+                            e["message"]["content"][0]["type"] == "tool_use"
+                            for e in map(json.loads, run.stdout.splitlines())))
+
+    def test_mcp_config_is_not_copied_to_provider_settings(self):
+        config = Path(self.root, "mcp.json")
+        config.write_text(json.dumps({"mcpServers": {"fixture": {"command": "fixture"}}}))
+        run = self.run_gemini("--mcp-config", str(config))
+        self.assertEqual(run.returncode, 0)
+        self.assertIn("cannot load per-run Claude MCP config", run.stderr)
+        record = json.loads(self.agy_record.read_text())
+        self.assertNotIn(str(config), record["args"])
+        self.assertNotIn("--settings", record["args"])
+
+    def test_paperclip_options_start_fallback(self):
+        config = Path(self.root, "mcp.json")
+        config.write_text(json.dumps({"mcpServers": {"fixture": {"command": "fixture"}}}))
+        run = self.run_gemini(
+            "--dangerously-skip-permissions", "--max-turns", "300", "--strict-mcp-config",
+            "--add-dir", self.root, "--add-dir=" + self.dir, "--resume", "claude-session",
+            "--mcp-config", str(config),
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        record = json.loads(self.agy_record.read_text())
+        self.assertEqual(record["args"][record["args"].index("--mode") + 1], "auto")
+        self.assertNotIn("--dangerously-skip-permissions", record["args"])
+        self.assertIn("sandboxed auto mode", run.stderr)
+        self.assertEqual(record["tool_permission"], "request-review")
+        self.assertIn("--sandbox", record["args"])
+        self.assertEqual([record["args"][i + 1] for i, arg in enumerate(record["args"])
+                          if arg == "--add-dir"], [self.root, self.dir])
+        self.assertEqual(record["mcp_names"], [])
+        self.assertEqual(record["settings_mode"], 0o600)
+        self.assertFalse(Path(record["settings_path"]).exists())
+        self.assertNotIn("claude-session", record["args"])
+        self.assertIn("new Gemini session", run.stderr)
+        self.assertIn("--max-turns", run.stderr)
+        self.assertIn("--strict-mcp-config", run.stderr)
+
+    def test_startup_failure_reports_claude_quota(self):
+        for extra in ({"GEMINI_GERCEK_BIN": str(Path(self.root, "missing-agy"))},
+                      {"FAKE_AGY_SCENARIO": "startup-error"}):
+            with self.subTest(extra=extra):
+                run = self.run_gemini(extra=extra)
+                self.assertEqual(run.returncode, 1)
+                self.assertRegex(json.loads(run.stdout.splitlines()[-1])["result"],
+                                 r"hit your limit · resets .+ \(Europe/Istanbul\)")
+                if PAPERCLIP_PARSE:
+                    parsed = self.parse(run.stdout)
+                    self.assertTrue(parsed["quota"])
+                    self.assertIsNotNone(parsed["retry"])
+
+    def test_disabled_fallback_keeps_claude_quota(self):
+        run = self.run_gemini(extra={"CLAUDE_HAVUZ_GEMINI": "0"})
+        self.assertEqual(run.returncode, 1)
+        self.assertFalse(self.agy_record.exists())
+        self.assertIn("hit your limit", json.loads(run.stdout.splitlines()[-1])["result"])
+
+    def test_unsupported_tool_permissions_stop_before_running_agy(self):
+        for args in (
+            ("--allowedTools", "Read"),
+            ("--disallowedTools=Bash",),
+            ("--permission-mode", "plan"),
+            ("--tools=",),
+            ("--model", "--tools="),
+        ):
+            with self.subTest(args=args):
+                run = self.run_gemini(*args)
+                self.assertEqual(run.returncode, 1)
+                self.assertFalse(self.agy_record.exists())
+
+    def test_fresh_gemini_run_receives_instructions_and_handoff(self):
+        instructions = Path(self.root, "instructions.md")
+        instructions.write_text("fixture agent instructions")
+        run = self.run_gemini("--append-system-prompt-file", str(instructions),
+                              "--append-system-prompt=fixture previous work")
+        self.assertEqual(run.returncode, 0)
+        record = json.loads(self.agy_record.read_text())
+        self.assertEqual(record["stdin"],
+                         "fixture agent instructions\n\nfixture previous work\n\nfixture prompt")
+
+    def test_gemini_resume_uses_gemini_conversation_when_claude_is_full(self):
+        run = self.run_gemini()
+        session = json.loads(run.stdout.splitlines()[-1])["session_id"]
+        resumed = self.run_gemini("--resume=" + session)
+        self.assertEqual(resumed.returncode, 0)
+        args = json.loads(self.agy_record.read_text().splitlines()[-1])["args"]
+        self.assertEqual(args[args.index("--conversation") + 1], session)
+
+    def test_zero_exit_with_provider_error_fails(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "error"})
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("fixture failure", json.loads(run.stdout.splitlines()[-1])["result"])
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_gemini_quota_uses_earliest_reset(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
+        self.assertTrue(self.agy_record.exists())
+        self.assertEqual(run.returncode, 1)
+        parsed = self.parse(run.stdout)
+        self.assertTrue(parsed["quota"])
+        retry = datetime.fromisoformat(parsed["retry"].replace("Z", "+00:00"))
+        self.assertLess(abs(retry.timestamp() - time.time() - 600), 90)
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_mid_run_claude_limit_is_normalized(self):
+        self.mark("02", -1)
+        run = self.run_gemini(scenario="limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        results = [event for event in map(json.loads, run.stdout.splitlines()) if event["type"] == "result"]
+        self.assertEqual(len(results), 1)
+        self.assertRegex(results[0]["result"], r"hit your limit")
+        parsed = self.parse(run.stdout)
+        self.assertTrue(parsed["quota"])
+        self.assertIsNotNone(parsed["retry"])
+
+    def test_next_run_returns_to_available_claude(self):
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.mark("02", -1)
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
+
+    def test_gemini_resume_does_not_start_fresh_in_claude(self):
+        run = self.run_gemini()
+        session = json.loads(run.stdout.splitlines()[-1])["session_id"]
+        self.mark("02", -1)
+        resumed = self.run_gemini("--resume=" + session)
+        self.assertEqual(resumed.returncode, 1)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_paperclip_recognizes_gemini_resume_error(self):
+        run = self.run_gemini()
+        self.assertEqual(run.returncode, 0)
+        session = json.loads(run.stdout.splitlines()[-1])["session_id"]
+        self.mark("03", -1)
+
+        for enabled in ("1", "0"):
+            with self.subTest(gemini_enabled=enabled):
+                resumed = self.run_gemini("--resume", session, extra={"CLAUDE_HAVUZ_GEMINI": enabled})
+                self.assertEqual(resumed.returncode, 1)
+                parsed = self.parse(resumed.stdout)
+                self.assertTrue(parsed["unknownSession"], resumed.stdout)
+                self.assertFalse(parsed["quota"])
+
+        self.assertEqual(self.records(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
+        fresh = self.run_gemini(extra={"CLAUDE_HAVUZ_GEMINI": "0"})
+        self.assertEqual(fresh.returncode, 0)
+        self.assertEqual(self.used_accounts(), ["03"])
+
+    def test_only_changes_are_logged(self):
+        self.run_gemini()
+        self.run_gemini()
+        self.mark("03", -1)
+        self.run_gemini()
+        entries = [json.loads(line) for line in self.transitions.read_text().splitlines()]
+        self.assertEqual([e["yon"] for e in entries], ["claude>gemini", "gemini>claude"])
+        self.assertEqual(entries[0]["ajan_id"], "fixture-agent")
+        self.assertEqual(entries[0]["is_id"], "fixture-task")
+        self.assertEqual(entries[0]["calisma_id"], "fixture-run")
+        self.assertTrue(entries[0]["neden"])
+        self.assertIsNotNone(datetime.fromisoformat(entries[0]["zaman"]).utcoffset())
+
+    def test_transition_does_not_log_credentials(self):
+        fake_token = "fixture-" + "not-a-real-token"
+        self.run_gemini(extra={"PAPERCLIP_API_KEY": fake_token})
+        self.assertNotIn(fake_token, self.transitions.read_text())
+
+    def test_concurrent_runs_log_one_transition(self):
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            runs = list(executor.map(lambda _: self.run_gemini(), range(2)))
+        self.assertEqual([r.returncode for r in runs], [0, 0])
+        self.assertEqual(len(self.transitions.read_text().splitlines()), 1)
 
 
 if __name__ == "__main__":

@@ -159,8 +159,6 @@ def decide(pr, settings, main_ci_red=False):
                 return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
                                 "Geliştirici", commit=(commit.get("oid") or "")[:8])
             return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
-    if main_ci_red and pr.get("revert_decision"):
-        return pr["revert_decision"]
     risky = sorted(
         {p for p in paths if path_matches(p, settings["risky_paths"])}
         | set(forward.get("deleted_sensitive") or [])
@@ -199,7 +197,7 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
     if main_ci_red and not restores and forward.get("verified") is not True:
-        return {**blocked_main(base), **strict}
+        return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
     if not in_propr or protected or (main_ci_red and forward.get("verified")):
@@ -403,7 +401,7 @@ def restores_green_main(pr, green, base="main", *, settings=None):
             for file in correction["files"]
         ]
         if any(path_matches(path, CI_PATHS) for _, paths in files_with_paths for path in paths):
-            return blocked_main(base) if settings is not None else False
+            return False
         sensitive_files = []
         protected_inputs = set()
         for file, paths in files_with_paths:
@@ -782,19 +780,17 @@ def main():
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
-        restore = False
-        early_rules = {"K-01", "K-02", "K-03", "K-04", "K-05", "K-06", "K-07", "K-08"}
-        if red is True and result["rule"] not in early_rules and pr.get("checks") and not is_stale(pr):
-            restore = restores_green_main(pr, green, base, settings=settings)
-        if restore is True and result["rule"] == "K-16":
-            pr["restores_green_main"] = True
-            result = decide(pr, settings, main_ci_red=red)
-        elif isinstance(restore, dict):
-            pr["revert_decision"] = restore
-            result = decide(pr, settings, main_ci_red=red)
-        elif red is True and result["rule"] == "K-16":
-            pr["forward_fix"] = forward_fix_evidence(
-                pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
+        if red is True and result["rule"] == "K-16":
+            restore = False
+            if pr.get("checks") and not is_stale(pr):
+                restore = restores_green_main(pr, green, base, settings=settings)
+            if restore is True:
+                pr["restores_green_main"] = True
+            else:
+                if isinstance(restore, dict):
+                    pr["revert_decision"] = restore
+                pr["forward_fix"] = forward_fix_evidence(
+                    pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         if "strict" in pr.get("forward_fix", {}):
             result["strict"] = pr["forward_fix"]["strict"]
