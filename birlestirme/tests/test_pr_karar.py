@@ -581,14 +581,20 @@ class ThirdReviewFindings(unittest.TestCase):
 class CorrectedRevert(unittest.TestCase):
     def run_decision(self, *, changed_files=None, checks=None, behind=0,
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
-                     ci_inputs=("scripts/ci/**",)):
+                     ci_inputs=("scripts/ci/**",), security_labelled_at=None, labelled=False,
+                     risky_paths=(), acceptance="accepted"):
         repo = "metafrappe/backend"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
         root = f"repos/{repo}"
         raw = {"number": 149, "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE"}
         pr = pull(repo=repo, number=149, head=head, title="Geri alma",
-                  checks=pr_checks, commits=[{"oid": revert}, {"oid": head}])
+                  checks=pr_checks, commits=[{"oid": revert}, {
+                      "oid": head, "committed_at": "2026-11-30T10:00:00Z",
+                  }])
+        pr["paths"] = [path]
+        if labelled:
+            pr["labels"] = [*pr["labels"], "secops-onay"]
         if changed_files is None:
             changed_files = [{"filename": path, "status": "modified"}]
         responses = {
@@ -608,7 +614,11 @@ class CorrectedRevert(unittest.TestCase):
                     {"sha": head, "commit": {"tree": {"sha": corrected_tree}}},
                 ]},
             f"{root}/compare/{green}...{main}": {
-                "behind_by": 0, "files": [{"filename": path, "status": "modified"}],
+                "behind_by": 0, "files": [
+                    {"filename": name, "status": "modified"}
+                    for name in {path, *(file["previous_filename"] for file in changed_files
+                                        if "previous_filename" in file)}
+                ],
             },
             f"{root}/compare/{green}...{head}": {"behind_by": 0, "files": changed_files},
         }
@@ -617,14 +627,14 @@ class CorrectedRevert(unittest.TestCase):
             return raw if command == "pr" else responses[target]
 
         output = io.StringIO()
-        config = settings(propr_repositories=[])
+        config = settings(propr_repositories=[], risky_paths=risky_paths)
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["pr_karar.py", repo, "--pr", "149", "--json"]))
             for name, value in {
                 "gh_token": "",
                 "load_settings": config,
                 "normalize": pr,
-                "paperclip_evidence": "accepted",
+                "paperclip_evidence": acceptance,
                 "qa_at_head": True,
                 "base_is_red": True,
                 "commit_checks": [{"status": "completed", "conclusion": "success"}]
@@ -634,6 +644,8 @@ class CorrectedRevert(unittest.TestCase):
             }.items():
                 stack.enter_context(patch.object(pr_karar, name, return_value=value))
             stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))
+            label_time = patch.object(pr_karar, "label_time", return_value=security_labelled_at)
+            stack.enter_context(label_time)
             stack.enter_context(contextlib.redirect_stdout(output))
             pr_karar.main()
         return json.loads(output.getvalue())[0]
@@ -669,6 +681,67 @@ class CorrectedRevert(unittest.TestCase):
             with self.subTest(path=path):
                 result = self.run_decision(path=path, changed_files=[{"filename": path, **file}])
                 self.assertEqual(result["rule"], "K-16")
+
+    def test_protected_correction_requires_fresh_security_approval(self):
+        path = "scripts/ci/runner.sh"
+        file = {"filename": path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                "additions": 1, "deletions": 1}
+        for labelled, timestamp in (
+            (False, None), (True, None), (True, "unknown"),
+            (True, "2026-11-30T09:59:59Z"), (True, "2026-11-30T10:00:00Z"),
+        ):
+            with self.subTest(labelled=labelled, timestamp=timestamp):
+                for acceptance in ("accepted", "unknown"):
+                    result = self.run_decision(path=path, changed_files=[file], labelled=labelled,
+                                               security_labelled_at=timestamp, risky_paths=(path,),
+                                               acceptance=acceptance)
+                    self.assertEqual(result["rule"], "K-16")
+                    self.assertEqual(result["owner"], "SecOps")
+                    self.assertEqual(result["paths"], [path])
+        result = self.run_decision(path=path, changed_files=[file], labelled=True,
+                                   security_labelled_at="2026-11-30T10:00:01Z")
+        self.assertEqual(result["rule"], "K-14")
+
+    def test_security_label_time_uses_all_event_pages(self):
+        early = {"event": "labeled", "label": {"name": "secops-onay"},
+                 "created_at": "2026-11-30T09:00:00Z"}
+        fresh = {**early, "created_at": "2026-11-30T11:00:00Z"}
+        removed = {**fresh, "event": "unlabeled", "created_at": "2026-11-30T11:00:01Z"}
+        with patch.object(pr_karar, "gh", return_value=[[early], [fresh]]) as github:
+            self.assertEqual(pr_karar.label_time("r/x", 149, "secops-onay", all_pages=True),
+                             fresh["created_at"])
+            github.assert_called_once_with("api", "repos/r/x/issues/149/events", "--paginate", "--slurp")
+            github.return_value = [[early], [fresh, removed]]
+            self.assertIsNone(pr_karar.label_time("r/x", 149, "secops-onay", all_pages=True))
+
+    def test_ci_workflow_correction_keeps_k16_with_or_without_label(self):
+        path = ".github/workflows/ci.yml"
+        for labelled in (False, True):
+            with self.subTest(labelled=labelled):
+                result = self.run_decision(path=path, labelled=labelled, risky_paths=(".github/**",),
+                                           security_labelled_at="2026-11-30T10:00:01Z")
+                self.assertEqual(result["rule"], "K-16")
+                self.assertEqual(result["owner"], "Committer")
+
+    def test_security_label_cannot_approve_invalid_corrections(self):
+        for path, changes in (
+            (".github/workflows/ci.yml", {}),
+            ("scripts/ci/test_scans.py", {}),
+            ("scripts/ci/test_scans.py", {
+                "patch": "@@ -1 +1,2 @@\n old\n+@pytest.mark.skip", "deletions": 0,
+            }),
+            ("scripts/ci/runner.sh", {"status": "removed"}),
+            ("scripts/ci/runner.sh", {"status": "renamed", "previous_filename": "before.sh"}),
+            ("scripts/ci/runner.sh", {"patch": None}),
+            ("scripts/ci/runner.sh", {"additions": 2}),
+        ):
+            with self.subTest(path=path, changes=changes):
+                file = {"filename": path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new",
+                        "additions": 1, "deletions": 1, **changes}
+                result = self.run_decision(path=path, changed_files=[file], labelled=True,
+                                           security_labelled_at="2026-11-30T10:00:01Z")
+                self.assertEqual(result["rule"], "K-16")
+                self.assertEqual(result["owner"], "Committer")
 
     def test_existing_red_and_outdated_branch_decisions_keep_priority(self):
         red_checks = [{"status": "COMPLETED", "conclusion": "FAILURE"}]

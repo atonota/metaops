@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.1.6. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.1.7. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -383,7 +383,12 @@ Betik düzeltmeli geri alma için şu koşulları da denetler.
 - Düzeltme yalnız son yeşil commit ile güncel main arasında değişen dosyalara dokunur.
 - Düzeltme son yeşil içeriğe yeni dosya eklemez.
 - Betik deponun CI dosyalarını güvenilen kayıttan okur.
-- Düzeltme CI ayarını değiştirmez. Test silmez veya zayıflatmaz.
+- Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez.
+- Düzeltme test silmez. Düzeltme teste atlama işareti eklemez.
+- Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir.
+- Bu durumda PR'da `secops-onay` etiketi olmalıdır. Etiket PR'ın son commit'inden sonra konmuş olmalıdır.
+- Etiket yoksa ya da eskiyse K-16 sürer. Betik işi SecOps'a verir.
+- Düzeltme korunan CI girdisini silmez ve adını değiştirmez.
 
 Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
 
@@ -497,3 +502,4 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - 1.1.4: Betik düzeltmesi. K-19 kuralı eklendi. Birleşmiş ve kapalı PR için iş yoktur. K-06 bu PR'lara uygulanmaz (AJA-3269, AJA-3511).
 - 1.1.5 (AJA-3833): K-16 ileri düzeltme koşulu değişti. Hedef dalda zorunlu denetim yoksa betik PR'ın son commit'indeki tüm denetimlere bakar. Betik denetim adı eşlemesini güvenilen kayıttan okur. Örneğin `Build and test` adı `build-and-test` adına eşlenir. Öneri System Architect'indir. Kilit AJA-3824 işinde bildirildi.
 - 1.1.6 (AJA-3886): Betik düzeltmesi. K-16 denetim adı eşlemesi sıkılaştı. Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer. İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar. Bir PR denetimi iki kırık denetimi karşılamaz. Bulgular AJA-3879 incelemesinden geldi.
+- 1.1.7 (AJA-3921): K-16 düzeltmeli geri alma koşulu değişti. Düzeltme korunan CI girdisine dokunabilir. Koşul güncel `secops-onay` etiketidir. Etiket yoksa betik işi SecOps'a verir. CI dosyaları bu istisnaya girmez. Test kuralı değişmedi. Karar Team SAFe RTE'nindir (AJA-3920). Öneri System Architect'indir.
