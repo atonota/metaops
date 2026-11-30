@@ -21,7 +21,8 @@ import pr_karar  # noqa: E402
 ME = "35493655+karacaismail@users.noreply.github.com"
 GREEN = [{"name": "build-and-test", "conclusion": "SUCCESS", "status": "COMPLETED"}]
 RED = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
-VERSION = "1.2.0"
+VERSION = "1.2.1"
+ULTRAFIX_VERSION = "1.2.0"
 
 
 def rule_file():
@@ -178,7 +179,7 @@ class UltrafixRuleFiles(unittest.TestCase):
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
         notes = [line for line in rules["meta"]["changes"] if "AJA-4018" in line]
         self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith(VERSION))
+        self.assertTrue(notes[0].startswith(ULTRAFIX_VERSION))
         history = text.split("## Sürüm geçmişi", 1)[1]
         self.assertIn("- " + notes[0], history)
 
