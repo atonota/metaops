@@ -185,6 +185,8 @@ class BranchWithoutRequiredCheck(Evidence, unittest.TestCase):
         self.assertEqual(result["rule"], "K-14")
 
     def test_red_old_name_on_head_blocks_next_to_the_green_alias(self):
+        # Here the rule "every head check must be green" already blocks. The alias rule is
+        # covered in AliasOnBranchWithRequiredCheck.
         head = self.REAL_HEAD + [run("Build and test", HEAD, "failure")]
         result = self.decide(base_runs=self.REAL_BASE, head_runs=head, aliases=self.ALIASES)
         self.assertEqual(result["rule"], "K-16")
@@ -212,23 +214,47 @@ class AliasOnBranchWithRequiredCheck(Evidence, unittest.TestCase):
     def test_red_old_name_on_head_is_not_hidden_by_the_alias(self):
         # AJA-3886: `Build and test` is red on the branch and on the head. `build-and-test` is green.
         result = self.decide_with(run("Build and test", HEAD, "failure"))
-        self.assertEqual(result["rule"], "K-16")
+        self.assertEqual((result["rule"], result["owner"]), self.NOT_VERIFIED)
+
+    # The evidence was read and it is not enough. An unreadable record would go to RTE instead.
+    NOT_VERIFIED = ("K-16", "Committer")
 
     def test_old_name_on_head_that_is_not_green_blocks(self):
         for extra in (run("Build and test", HEAD, None, status="in_progress"),
                       run("Build and test", HEAD, "cancelled"),
                       run("Build and test", HEAD, "timed_out"),
+                      run("Build and test", HEAD, "action_required"),
+                      run("Build and test", HEAD, "stale"),
+                      run("Build and test", HEAD, "startup_failure"),
                       run("Build and test", HEAD, "failure", app=99)):
             with self.subTest(extra=extra):
-                self.assertEqual(self.decide_with(extra)["rule"], "K-16")
+                result = self.decide_with(extra)
+                self.assertEqual((result["rule"], result["owner"]), self.NOT_VERIFIED)
 
     def test_red_old_name_as_old_kind_status_blocks(self):
         result = self.decide(base_runs=self.BASE_RUNS, head_runs=self.HEAD_RUNS, aliases=self.ALIASES,
                              required=self.REQUIRED, head_statuses=[status("Build and test", "failure")])
-        self.assertEqual(result["rule"], "K-16")
+        self.assertEqual((result["rule"], result["owner"]), self.NOT_VERIFIED)
+
+    def test_alias_target_that_is_another_failed_check_goes_to_rte(self):
+        # `A` and `B` are two failed jobs. The record maps `A` to `B`. One green `B` is not both.
+        base = [run("A", BASE, "failure"), run("B", BASE, "failure")]
+        result = self.decide(base_runs=base, head_runs=[run("B", HEAD)], aliases={"A": "B"},
+                             required=("B",))
+        self.assertEqual((result["rule"], result["owner"]), ("K-16", "Team SAFe RTE"))
+        result = self.decide(base_runs=base, head_runs=[run("B", HEAD)], aliases={"A": "B"})
+        self.assertEqual((result["rule"], result["owner"]), ("K-16", "Team SAFe RTE"))
+
+    def test_alias_chain_needs_each_target(self):
+        base = [run("A", BASE, "failure"), run("B", BASE, "failure")]
+        aliases = {"A": "B", "B": "C"}
+        result = self.decide(base_runs=base, head_runs=[run("B", HEAD), run("C", HEAD)],
+                             aliases=aliases, required=("C",))
+        self.assertEqual(result["rule"], "K-14")
 
     def test_green_or_skipped_old_name_on_head_does_not_block(self):
-        for conclusion in ("success", "skipped"):
+        # Accepted: `neutral` passes on GitHub too. The aliased check itself must be `success`.
+        for conclusion in ("success", "skipped", "neutral"):
             with self.subTest(conclusion=conclusion):
                 result = self.decide_with(run("Build and test", HEAD, conclusion))
                 self.assertEqual(result["rule"], "K-14")

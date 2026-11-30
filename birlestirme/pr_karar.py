@@ -603,6 +603,9 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
                 return evidence
         # An alias must not hide the old name. A run with the old name on the head must not be red.
         renamed = {name for name, _ in failed if (aliases or {}).get(name, name) != name}
+        # One run on the head must not stand for two failed checks of the branch.
+        if len({((aliases or {}).get(name, name), app) for name, app in failed}) != len(set(failed)):
+            return {**evidence, "unreadable": True}
         if any(run["status"] != "completed" or (run["conclusion"] or "").lower() not in GREEN_OR_NOT_RUN
                for run in actual if run["name"] in renamed):
             return evidence
