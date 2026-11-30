@@ -58,7 +58,9 @@ def decision(rule, action, owner, **extra):
 
 
 # The target name goes into decision texts and GitHub API paths. Anything outside this set is treated as unknown.
-SAFE_REF = re.compile(r"(?!.*\.\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
+# Every part also follows git check-ref-format: no part starts with "." or ends with ".lock", no "..", no trailing ".".
+_REF_PART = r"(?!\.)(?![A-Za-z0-9._-]*\.lock(?:/|$))[A-Za-z0-9._-]+"
+SAFE_REF = re.compile(r"(?!.*\.\.)(?!.*\.$)%s(/%s)*" % (_REF_PART, _REF_PART))
 
 
 def safe_ref(base):
@@ -110,12 +112,13 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
     if main_ci_red and is_stale(pr):
         return blocked_main(base)
-    if is_stale(pr) or not checks:
+    # BLOCKED without checks updates the branch only when it is really behind. Otherwise K-06 retries.
+    if is_stale(pr) or (not checks and pr.get("merge_state") != "BLOCKED"):
         return decision("K-05", "Dal yerelde `git merge origin/%s` ile güncel %s dalıyla birleştirilir ve GitHub'a gönderilir." % (base, base),
                         "Geliştirici ya da Committer",
                         limit="Bir depoda aynı anda en çok %d dal güncellenir." % settings["max_branch_updates_per_repository"])
     if (pr.get("merge_state") == "UNKNOWN" or pr.get("mergeable") == "UNKNOWN"
-            or (pr.get("merge_state") == "BLOCKED" and pr.get("behind") is None)):
+            or (pr.get("merge_state") == "BLOCKED" and (pr.get("behind") is None or not checks))):
         return decision("K-06", "Betik 10 dakika sonra yeniden çalıştırılır. Üçüncü denemede PR RTE'ye gider.", "Kimse, sonra RTE")
     for commit in commits:
         line = forbidden_line(commit.get("message") or "", settings["forbidden_commit_line_patterns"])
