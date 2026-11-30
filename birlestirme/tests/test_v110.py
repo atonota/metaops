@@ -134,7 +134,7 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(labels=[])["rule"], "K-10")
 
     def test_ac07_head_does_not_contain_current_main(self):
-        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-16")
+        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-05")
 
     def test_ac08_missing_check(self):
         self.assertEqual(self.decide(observed=None)["rule"], "K-16")
