@@ -5,6 +5,7 @@ Kanca betiği alt süreç olarak çalışır. Girdi JSON olarak standart girdide
 """
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -48,7 +49,7 @@ class KancaCase(unittest.TestCase):
                          "tool_use_id": "1", "transcript_path": None, "turn_id": "1"})
         env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
         sonuc = subprocess.run(
-            [sys.executable, "-I", "-B", KANCA, "--ajan", ajan],
+            [sys.executable, "-I", "-B", KANCA, "--ajan", ajan, "--test"],
             input=json.dumps(olay), capture_output=True, text=True, env=env,
             cwd=self.calisma, timeout=30,
         )
@@ -220,10 +221,79 @@ class ClaudeKancasi(KancaCase):
 
     def test_bozuk_girdi_kancayi_durdurmaz(self):
         env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
-        sonuc = subprocess.run([sys.executable, "-I", "-B", KANCA, "--ajan", self.ajan],
+        sonuc = subprocess.run([sys.executable, "-I", "-B", KANCA, "--ajan", self.ajan, "--test"],
                                input="{bozuk", capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(sonuc.returncode, 0)
         self.assertEqual(sonuc.stdout, "")
+
+
+    # AJA-5349, açık 1: sudo seçeneğinin değeri komut sayılmaz.
+    def test_sudo_secenek_degeri_komut_sayilmaz(self):
+        for komut in ("sudo -u root touch ~/a",
+                      "sudo -u root -H mkdir ~/yeni",
+                      "sudo --user=root touch ~/a",
+                      "sudo -g staff -u root echo x > ~/a.log"):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+        self.gecer(self.ajan, "Bash", self.bash("sudo -u root touch %s/deneme/a" % self.calisma))
+        self.gecer(self.ajan, "Bash",
+                   self.bash("sudo touch -t 202601010000 AGENTS.md"), cwd=self.ev)
+
+    # AJA-5349, açık 2: git init, git clone ve unzip -d hedefi görülür.
+    def test_git_ve_unzip_hedefi_engellenir(self):
+        for komut in ("git init ~/depo",
+                      "git init -q --bare ~/depo.git",
+                      "git -C ~ init depo",
+                      "git clone https://example.com/r/proje.git ~/proje",
+                      "git clone --depth 1 https://example.com/r/proje.git",
+                      "unzip a.zip -d ~/cikti",
+                      "unzip -o a.zip -d ~/cikti",
+                      "unzip -q a.zip -d%s/cikti" % self.ev):
+            with self.subTest(komut=komut):
+                cwd = self.ev if "depth" in komut else None
+                self.engellenir(self.ajan, "Bash", self.bash(komut), cwd=cwd)
+
+    def test_git_ve_unzip_alt_klasorde_gecer(self):
+        for komut in ("git init %s/deneme/depo" % self.calisma,
+                      "git init",
+                      "git clone https://example.com/r/proje.git",
+                      "git -C %s status" % self.ev,
+                      "git commit -m 'init ~/depo'",
+                      "unzip a.zip -d cikti",
+                      "unzip -l a.zip"):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut))
+
+    # AJA-5349, açık 4 ve SecOps B-6: yanlış engel konmaz.
+    def test_kokte_yanlis_engel_konmaz(self):
+        for komut in ("ls # sayi > 5",
+                      "ls  # yorum > a.log\nls",
+                      "[[ a > b ]] && ls",
+                      "echo \">\" yok",
+                      "echo '>' yok",
+                      "echo a\\>b",
+                      "mkdir -m 755 Developer/is/y",
+                      "touch -t 202601010000 AGENTS.md",
+                      "rsync -a Developer/is host:/srv/x",
+                      "ls 2>/dev/null"):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut), cwd=self.ev)
+
+    def test_her_klasorde_yanlis_engel_konmaz(self):
+        for komut in ("cd - ; touch a",
+                      "cd -; touch a",
+                      "(cd ~ && ls); touch a",
+                      "(cd ~; ls) ; touch a",
+                      "x=$(cd ~ && ls); touch a"):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut))
+
+    def test_yorum_sonrasi_satir_denetlenir(self):
+        for komut in ("ls # yorum\ntouch ~/a.log",
+                      "echo a#b > ~/a.log",
+                      "echo \"#\" > ~/a.log"):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
 
 
 # 4. ölçüt: aynı denemeler Codex biçimiyle yapılır.
@@ -263,12 +333,37 @@ class CodexKancasi(ClaudeKancasi):
         self.engellenir(self.ajan, "exec_command", {"cmd": "touch a.log", "workdir": ".."}, cwd=self.belgeler)
         self.gecer(self.ajan, "exec_command", {"cmd": "echo x > a.log", "workdir": self.calisma}, cwd=self.ev)
 
+    # AJA-5349, açık 3: kabuktan verilen apply_patch da denetlenir.
+    def test_heredoc_apply_patch_engellenir(self):
+        yama = "*** Begin Patch\n*** Add File: %s/deneme.log\n+x\n*** End Patch\n" % self.ev
+        for arac, alan in (("Bash", "command"), ("shell", "command"),
+                           ("exec_command", "cmd"), ("local_shell", "command")):
+            for komut in ("apply_patch <<'EOF'\n%sEOF\n" % yama,
+                          "cd %s && apply_patch <<\"PATCH\"\n%sPATCH" % (self.calisma, yama)):
+                with self.subTest(arac=arac, komut=komut):
+                    self.engellenir(self.ajan, arac, {alan: komut})
+
+    def test_shell_dizisindeki_apply_patch_engellenir(self):
+        yama = "*** Begin Patch\n*** Add File: %s/deneme.log\n+x\n*** End Patch\n" % self.ev
+        self.engellenir(self.ajan, "shell", {"command": ["apply_patch", yama]})
+        self.engellenir(self.ajan, "shell", {"command": ["bash", "-lc", "apply_patch <<'EOF'\n%sEOF" % yama]})
+        goreli = "*** Begin Patch\n*** Add File: yeni.log\n+x\n*** End Patch\n"
+        self.engellenir(self.ajan, "shell", {"command": ["apply_patch", goreli], "workdir": self.ev})
+
+    def test_kabuktan_apply_patch_alt_klasorde_gecer(self):
+        yama = ("*** Begin Patch\n*** Update File: %s/AGENTS.md\n@@\n-kural\n+kural2\n"
+                "*** Add File: %s/deneme/yeni.log\n+x\n*** End Patch\n" % (self.ev, self.calisma))
+        self.gecer(self.ajan, "shell", {"command": ["apply_patch", yama]})
+        self.gecer(self.ajan, "exec_command", {"cmd": "apply_patch <<'EOF'\n%sEOF" % yama})
+        # apply_patch çağrılmıyorsa metindeki satır yama değildir.
+        self.gecer(self.ajan, "Bash", {"command": "cat > not.md <<'EOF'\n*** Add File: %s/a.log\nEOF" % self.ev})
+
 
 # AJA-5288, SecOps B-1: kanca bozulursa ya da yoksa ajan durmaz.
 class KancaDayanikliligi(KancaCase):
     def kanca_kodu(self, argumanlar, girdi="{}"):
         env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
-        return subprocess.run([sys.executable, "-I", "-B", KANCA] + argumanlar,
+        return subprocess.run([sys.executable, "-I", "-B", KANCA, "--test"] + argumanlar,
                               input=girdi, capture_output=True, text=True, env=env, timeout=30)
 
     def test_yanlis_ajan_degeri_ajani_durdurmaz(self):
@@ -313,11 +408,31 @@ class KancaDayanikliligi(KancaCase):
         for ad, komut in self.ornek_komutlari():
             with self.subTest(ornek=ad):
                 komut = komut.replace(GERCEK_YOL, KANCA).replace("/usr/bin/python3", sys.executable)
+                komut += " --test"
                 sonuc = subprocess.run(["/bin/sh", "-c", komut], input=olay, env=env,
                                        capture_output=True, text=True, timeout=30)
                 self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
                 self.assertIn("deny", sonuc.stdout)
                 self.assertEqual(self.anlik(), self.once)
+
+    # AJA-5349, SecOps B-8: KLASOR_KANCASI_EV yalnız test kipinde okunur.
+    def test_ev_degiskeni_test_kipi_disinda_okunmaz(self):
+        gercek_ev = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+        yok = os.path.join(gercek_ev, "klasor-kancasi-olmayan-%d.log" % os.getpid())
+        self.assertFalse(os.path.lexists(yok))
+        env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
+
+        def calistir(yol, argumanlar):
+            olay = json.dumps({"tool_name": "Write", "cwd": self.calisma,
+                               "tool_input": {"file_path": yol, "content": "x"}})
+            return subprocess.run([sys.executable, "-I", "-B", KANCA, "--ajan", "claude"] + argumanlar,
+                                  input=olay, capture_output=True, text=True, env=env, timeout=30)
+
+        sahte = os.path.join(self.ev, "a.log")
+        self.assertIn("deny", calistir(yok, []).stdout)
+        self.assertEqual(calistir(sahte, []).stdout, "")
+        self.assertIn("deny", calistir(sahte, ["--test"]).stdout)
+        self.assertFalse(os.path.lexists(yok))
 
 
 if __name__ == "__main__":
