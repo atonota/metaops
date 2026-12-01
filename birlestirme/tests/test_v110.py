@@ -10,19 +10,19 @@ from test_pr_karar import pr_karar, pull, settings
 
 
 HEAD, MAIN = "a" * 40, "b" * 40
-REPO = "metafrappe/backend"
+REPO = "atonota/corecore"
 
 
-def comment(agent, action, sha=HEAD):
+def comment(agent, action, sha=HEAD, repo=REPO):
     return {
         "authorType": "agent", "authorAgentId": agent,
         "issueId": "issue", "companyId": "company",
-        "body": f"{action} {REPO}#7 {sha}",
+        "body": f"{action} {repo}#7 {sha}",
     }
 
 
 class CommitterAcceptance(unittest.TestCase):
-    def evidence(self, votes, status=200, runs=None):
+    def evidence(self, votes, status=200, runs=None, repo=REPO):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/api/issues/issue/comments":
@@ -44,7 +44,7 @@ class CommitterAcceptance(unittest.TestCase):
             try:
                 return pr_karar.committer_acceptance(
                     f"http://127.0.0.1:{server.server_port}", "fixture", "company", "issue",
-                    REPO, 7, HEAD, {"team-a": ["a1", "a2"], "team-b": ["b1"]},
+                    repo, 7, HEAD, {"team-a": ["a1", "a2"], "team-b": ["b1"]},
                 )
             finally:
                 server.shutdown()
@@ -63,6 +63,31 @@ class CommitterAcceptance(unittest.TestCase):
             self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")],
                         qa_at_head=False)["owner"], "QA",
         )
+
+    def test_renamed_repositories_accept_old_new_and_mixed_markers(self):
+        for old, new in (
+            ("metafrappe/backend", "atonota/corecore"),
+            ("metafrappe/frontend", "atonota/corecore-web"),
+            ("metafrappe/safeboard", "atonota/safeboard"),
+        ):
+            for author_repo, vote_repo in ((old, old), (new, new), (old, new), (new, old)):
+                with self.subTest(repo=new, author_repo=author_repo, vote_repo=vote_repo):
+                    votes = [comment("a1", "PR-YAZAR", repo=author_repo),
+                             comment("b1", "PR-KABUL", repo=vote_repo)]
+                    self.assertEqual(self.evidence(votes, repo=new), "accepted")
+
+    def test_renamed_repository_rejects_unrelated_markers(self):
+        repo = "atonota/corecore"
+        author = comment("a1", "PR-YAZAR", repo=repo)
+        for unrelated in ("metafrappe/frontend", "example/corecore"):
+            with self.subTest(repo=unrelated):
+                vote = comment("b1", "PR-KABUL", repo=unrelated)
+                self.assertEqual(self.evidence([author, vote], repo=repo), "unknown")
+
+    def test_renamed_repository_preserves_stale_acceptance(self):
+        votes = [comment("a1", "PR-YAZAR", repo="atonota/corecore"),
+                 comment("b1", "PR-KABUL", MAIN, repo="metafrappe/backend")]
+        self.assertEqual(self.evidence(votes, repo="atonota/corecore"), "stale")
 
     def test_local_board_agent_comments_count(self):
         votes = []

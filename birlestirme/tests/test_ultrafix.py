@@ -42,7 +42,7 @@ def settings():
 
 def pull(**override):
     pr = {
-        "repo": "metafrappe/backend", "number": 7, "head": "abc123", "base": "main", "is_draft": False,
+        "repo": "atonota/corecore", "number": 7, "head": "abc123", "base": "main", "is_draft": False,
         "mergeable": "MERGEABLE", "merge_state": "CLEAN", "labels": ["ultrafix"], "checks": GREEN,
         "paths": ["apps/x/y.py"],
         "commits": [{"oid": "1111111122", "message": "Bir iş", "author_emails": [ME],
@@ -142,13 +142,13 @@ class UltrafixWaits(unittest.TestCase):
         pages = [[{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T08:00:00Z"}],
                  [{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T10:00:00Z"}]]
         with patch.object(pr_karar, "gh", return_value=pages):
-            self.assertEqual(pr_karar.label_time("metafrappe/backend", 7, "ultrafix"), "2026-11-30T10:00:00Z")
+            self.assertEqual(pr_karar.label_time("atonota/corecore", 7, "ultrafix"), "2026-11-30T10:00:00Z")
 
     def test_normalize_reads_the_label_time_only_when_the_limit_is_set(self):
         raw = {"number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
                "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "ultrafix"}]}
         config = settings()
-        repo = "metafrappe/backend"
+        repo = "atonota/corecore"
         timestamp = "2026-11-30T10:00:00Z"
         with patch.object(pr_karar, "gh", return_value=[]):
             with patch.object(pr_karar, "label_time", return_value=timestamp) as read_label:

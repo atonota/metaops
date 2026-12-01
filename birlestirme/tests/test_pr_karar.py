@@ -29,7 +29,7 @@ def settings(**override):
 
 def pull(**override):
     pr = {
-        "repo": "metafrappe/backend", "number": 7, "head": "abc123", "is_draft": False,
+        "repo": "atonota/corecore", "number": 7, "head": "abc123", "is_draft": False,
         "mergeable": "MERGEABLE", "merge_state": "CLEAN", "labels": ["auto-merge"], "checks": GREEN,
         "paths": ["apps/x/y.py"],
         "commits": [{"oid": "1111111122", "message": "Bir iş", "author_emails": [ME], "committed_at": "2026-11-28T10:00:00Z"}],
@@ -293,7 +293,7 @@ class TargetBranch(unittest.TestCase):
                "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
                "baseRefName": "backend"}
         with patch.object(pr_karar, "gh", return_value=[]):
-            pr = pr_karar.normalize("metafrappe/backend", raw, settings(), "fixture")
+            pr = pr_karar.normalize("atonota/corecore", raw, settings(), "fixture")
         self.assertEqual(pr["base"], "backend")
 
     def test_t2_backend_conflict_and_update_name_origin_backend(self):
@@ -323,8 +323,8 @@ class TargetBranch(unittest.TestCase):
         green = [{"status": "completed", "conclusion": "success"}]
         with patch.object(pr_karar, "gh", side_effect=fake_gh), \
                 patch.object(pr_karar, "commit_checks", return_value=green):
-            self.assertIs(pr_karar.base_is_red("metafrappe/backend", "backend"), False)
-        self.assertEqual(calls, ["repos/metafrappe/backend/branches/backend"])
+            self.assertIs(pr_karar.base_is_red("atonota/corecore", "backend"), False)
+        self.assertEqual(calls, ["repos/atonota/corecore/branches/backend"])
 
     def test_t4b_red_target_branch_stops_merge_and_names_the_branch(self):
         result = pr_karar.decide(pull(base="backend"), settings(), main_ci_red=True)
@@ -620,7 +620,7 @@ class CorrectedRevert(unittest.TestCase):
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
                      ci_inputs=("scripts/ci/**",), status=None, labelled=False,
                      committed_at="2026-11-30T10:00:00Z", risky_paths=(), acceptance="accepted"):
-        repo = "metafrappe/backend"
+        repo = "atonota/corecore"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
         root = f"repos/{repo}"
@@ -807,7 +807,7 @@ class CorrectedRevert(unittest.TestCase):
     def test_security_approval_never_reads_the_label_time(self):
         for status in (None, approval()):
             self.protected(status=status)
-            self.assertIn("repos/metafrappe/backend/commits/%s/status?per_page=100" % HEAD, self.calls)
+            self.assertIn("repos/atonota/corecore/commits/%s/status?per_page=100" % HEAD, self.calls)
             self.assertEqual([call for call in self.calls if "/events" in call], [])
         self.assertFalse(hasattr(pr_karar, "fresh_revert_security_label"))
 

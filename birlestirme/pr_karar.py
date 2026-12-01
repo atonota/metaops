@@ -601,6 +601,11 @@ def restores_green_main(pr, green, base="main", *, settings=None):
 
 
 SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY_RENAMES = {
+    "metafrappe/backend": "atonota/corecore",
+    "metafrappe/frontend": "atonota/corecore-web",
+    "metafrappe/safeboard": "atonota/safeboard",
+}
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
             "**/pyproject.toml", "pytest.ini", "**/pytest.ini", "tox.ini", "**/tox.ini",
@@ -655,7 +660,11 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    marker = re.compile(r"(PR-YAZAR|PR-KABUL) " + re.escape(f"{repo}#{number}") + r" ([0-9a-f]{40})")
+    current_repo = REPOSITORY_RENAMES.get(repo, repo)
+    marker_repos = [current_repo]
+    marker_repos.extend(old for old, new in REPOSITORY_RENAMES.items() if new == current_repo)
+    repo_pattern = "|".join(re.escape(name) for name in marker_repos)
+    marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             comments = json.load(response)
