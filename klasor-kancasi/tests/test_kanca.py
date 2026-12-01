@@ -13,6 +13,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KANCA = os.path.join(os.path.dirname(HERE), "kanca.py")
+GERCEK_YOL = "/Users/w6x/Documents/metaops/klasor-kancasi/kanca.py"
 
 
 class KancaCase(unittest.TestCase):
@@ -149,6 +150,72 @@ class ClaudeKancasi(KancaCase):
             with self.subTest(komut=komut):
                 self.gecer(self.ajan, "Bash", self.bash(komut))
 
+    # AJA-5288, SecOps B-2: cd sonrası yönlendirme güncel klasöre bağlanır.
+    def test_cd_sonrasi_yonlendirme_engellenir(self):
+        for komut in ("cd ~ && echo x > a.log",
+                      "cd ~/Documents && cat > not.md <<EOF\nmetin\nEOF",
+                      "cd %s; echo x >> b.log" % self.ev):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+        self.gecer(self.ajan, "Bash", self.bash("cd %s && echo x > a.log" % self.calisma), cwd=self.ev)
+
+    # AJA-5288, SecOps B-3: <<< ve tırnak içindeki << sonraki satırları gizlemez.
+    def test_herestring_sonraki_satiri_gizlemez(self):
+        for komut in ("cat <<< x\ntouch ~/a.log",
+                      "python3 -c \"print(1 << x)\"\ntouch ~/a.log",
+                      "echo '<<EOF'\ntouch ~/a.log"):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+
+    # AJA-5288, QA 2 ve SecOps B-4: disk harf büyüklüğünü ayırmaz.
+    def test_farkli_harfle_yazilan_yol_engellenir(self):
+        degisik = self.ev.swapcase()
+        for komut in ("touch ~/documents/c.log",
+                      "touch %s/a.log" % degisik,
+                      "mkdir %s/DOCUMENTS/yeni" % degisik):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+        self.engellenir(self.ajan, "Write", {"file_path": degisik + "/a.log", "content": "x"})
+        self.gecer(self.ajan, "Write", {"file_path": degisik + "/agents.md", "content": "x"})
+        self.gecer(self.ajan, "Bash", self.bash("touch ~/developer/ajan-calisma/deneme/a.log"))
+
+    # AJA-5288, QA 1 ve SecOps B-5: kabuk kalıplarının içindeki yazma görünür.
+    def test_kabuk_kaliplari_icindeki_yazma_engellenir(self):
+        for komut in (
+            "if true; then touch ~/c.log; fi",
+            "if [ -d x ]; then mkdir ~/yeni; else ls; fi",
+            "for f in a; do touch ~/c.log; done",
+            "while false; do mkdir ~/yeni; done",
+            "true && { touch ~/a; }",
+            "! touch ~/a",
+            "time touch ~/a",
+            "time -p mkdir ~/yeni",
+            "env A=1 touch ~/a",
+            "env -i A=1 B=2 mkdir ~/yeni",
+            "A=1 env B=2 touch ~/a",
+            "echo ~/a | xargs touch",
+            "xargs -0 touch ~/a < liste",
+            "bash -c 'touch ~/a'",
+            "sh -c \"mkdir ~/yeni\"",
+            "bash -lc 'cd ~ && echo x > a.log'",
+            "pushd ~ && touch a",
+            "pushd ~ >/dev/null; mkdir yeni; popd",
+            "(cd ~ && touch a)",
+        ):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+
+    def test_kabuk_kaliplari_gereksiz_engel_koymaz(self):
+        for komut in (
+            "if true; then touch %s/deneme/a.log; fi" % self.calisma,
+            "pushd ~ && popd && touch a.log",
+            "(cd ~ && ls); touch a.log",
+            "bash -c 'touch a.log'",
+            "echo ~/AGENTS.md | xargs touch",
+        ):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut))
+
     def test_bozuk_girdi_kancayi_durdurmaz(self):
         env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
         sonuc = subprocess.run([sys.executable, "-I", "-B", KANCA, "--ajan", self.ajan],
@@ -184,6 +251,71 @@ class CodexKancasi(ClaudeKancasi):
         yama = "*** Begin Patch\n*** Add File: deneme.log\n+x\n*** End Patch\n"
         self.engellenir(self.ajan, "apply_patch", {"command": yama}, cwd=self.ev)
         self.gecer(self.ajan, "apply_patch", {"command": yama})
+
+
+    # AJA-5288, QA 3: Codex exec_command aracı cmd ve workdir alanlarını kullanır.
+    def test_cmd_ve_workdir_alanlari_okunur(self):
+        self.engellenir(self.ajan, "exec_command", {"cmd": "touch ~/a.log"})
+        self.engellenir(self.ajan, "exec_command", {"cmd": "echo x > a.log", "workdir": self.ev})
+        self.engellenir(self.ajan, "Bash", {"command": "mkdir yeni", "workdir": self.belgeler})
+        self.engellenir(self.ajan, "exec_command", {"cmd": "touch a.log", "workdir": ".."}, cwd=self.belgeler)
+        self.gecer(self.ajan, "exec_command", {"cmd": "echo x > a.log", "workdir": self.calisma}, cwd=self.ev)
+
+
+# AJA-5288, SecOps B-1: kanca bozulursa ya da yoksa ajan durmaz.
+class KancaDayanikliligi(KancaCase):
+    def kanca_kodu(self, argumanlar, girdi="{}"):
+        env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
+        return subprocess.run([sys.executable, "-I", "-B", KANCA] + argumanlar,
+                              input=girdi, capture_output=True, text=True, env=env, timeout=30)
+
+    def test_yanlis_ajan_degeri_ajani_durdurmaz(self):
+        for argumanlar in (["--ajan", "yanlis"], ["--ajan"], ["--bilinmeyen"], []):
+            with self.subTest(argumanlar=argumanlar):
+                sonuc = self.kanca_kodu(argumanlar)
+                self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+                self.assertEqual(sonuc.stdout, "")
+
+    def test_yanlis_ajan_degeri_engeli_kaldirmaz(self):
+        olay = json.dumps({"tool_name": "Bash", "cwd": self.calisma,
+                           "tool_input": {"command": "touch ~/a.log"}})
+        sonuc = self.kanca_kodu(["--ajan", "yanlis"], olay)
+        self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+        self.assertIn("deny", sonuc.stdout)
+
+    def ornek_komutlari(self):
+        klasor = os.path.join(os.path.dirname(HERE), "ornek")
+        for ad in sorted(os.listdir(klasor)):
+            with open(os.path.join(klasor, ad), encoding="utf-8") as f:
+                ayar = json.load(f)
+            for grup in ayar["hooks"]["PreToolUse"]:
+                for kanca in grup["hooks"]:
+                    yield ad, kanca["command"]
+
+    def test_ayar_komutu_kanca_yoksa_sifirla_cikar(self):
+        eksik = os.path.join(self.calisma, "yok", "kanca.py")
+        komutlar = list(self.ornek_komutlari())
+        self.assertEqual(len(komutlar), 2)
+        for ad, komut in komutlar:
+            with self.subTest(ornek=ad):
+                self.assertIn(GERCEK_YOL, komut)
+                sonuc = subprocess.run(["/bin/sh", "-c", komut.replace(GERCEK_YOL, eksik)],
+                                       input="{}", capture_output=True, text=True, timeout=30)
+                self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+                self.assertEqual(sonuc.stdout, "")
+
+    def test_ayar_komutu_kanca_varken_engeller(self):
+        olay = json.dumps({"tool_name": "Bash", "cwd": self.calisma,
+                           "tool_input": {"command": "touch ~/a.log"}})
+        env = dict(os.environ, KLASOR_KANCASI_EV=self.ev)
+        for ad, komut in self.ornek_komutlari():
+            with self.subTest(ornek=ad):
+                komut = komut.replace(GERCEK_YOL, KANCA).replace("/usr/bin/python3", sys.executable)
+                sonuc = subprocess.run(["/bin/sh", "-c", komut], input=olay, env=env,
+                                       capture_output=True, text=True, timeout=30)
+                self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+                self.assertIn("deny", sonuc.stdout)
+                self.assertEqual(self.anlik(), self.once)
 
 
 if __name__ == "__main__":
