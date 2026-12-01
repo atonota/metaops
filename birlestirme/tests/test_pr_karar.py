@@ -160,6 +160,20 @@ class Decide(unittest.TestCase):
         self.assertEqual(result["rule"], "K-14")
         self.assertEqual(result["command"], "gh pr merge 7 -R metafrappe/safeboard --merge --match-head-commit abc123")
 
+    def test_old_and_new_repository_names_during_transfer(self):
+        config = settings()
+        for repo in ("metafrappe/backend", "metafrappe/frontend",
+                     "atonota/corecore", "atonota/corecore-web", "atonota/safeboard"):
+            with self.subTest(repo=repo):
+                self.assertEqual(self.rule(pull(repo=repo, propr_verdict="blocked"), settings=config), "K-12")
+
+    def test_safeboard_continues_when_propr_readiness_is_unavailable(self):
+        repo = "atonota/safeboard"
+        pr = pull(repo=repo, propr_verdict="unavailable")
+        result = pr_karar.decide(pr, settings(propr_merge_access="pending"))
+        self.assertEqual(result["rule"], "K-15")
+        self.assertEqual(result["command"], "gh pr merge 7 -R atonota/safeboard --merge --match-head-commit abc123")
+
     def test_14b_propr_policy_file_is_merged_with_gh_after_security_label(self):
         pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
         self.assertEqual(self.rule(pr, settings=settings(propr_merge_access="ready")), "K-14")
@@ -179,7 +193,9 @@ class Decide(unittest.TestCase):
 
     def test_16_red_main_stops_every_merge(self):
         self.assertEqual(self.rule(pull(), main_ci_red=True), "K-16")
-        self.assertEqual(self.rule(pull(repo="metafrappe/safeboard", propr_verdict=None), main_ci_red=True), "K-16")
+        for repo in ("metafrappe/safeboard", "atonota/safeboard"):
+            with self.subTest(repo=repo):
+                self.assertEqual(self.rule(pull(repo=repo, propr_verdict=None), main_ci_red=True), "K-16")
 
     def test_16b_revert_that_restores_last_green_main_is_not_stopped(self):
         restoring = pull(restores_green_main=True)
@@ -190,6 +206,8 @@ class Decide(unittest.TestCase):
         outside = pr_karar.decide(pull(repo="metafrappe/safeboard", propr_verdict=None, restores_green_main=True),
                                   settings(), main_ci_red=True)
         self.assertEqual(outside["rule"], "K-14")
+        migrated = pull(repo="atonota/safeboard", propr_verdict=None, restores_green_main=True)
+        self.assertEqual(self.rule(migrated, settings=settings(propr_merge_access="pending"), main_ci_red=True), "K-15")
 
     def test_16c_restoring_pull_request_still_needs_every_earlier_gate(self):
         unlabelled = pull(labels=[], approval_labelled_at=None, propr_verdict=None, restores_green_main=True)
