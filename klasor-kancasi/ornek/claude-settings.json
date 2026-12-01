@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=/Users/w6x/Documents/metaops/klasor-kancasi/kanca.py; [ -f \"$f\" ] || exit 0; exec /usr/bin/python3 -I -B \"$f\" --ajan claude",
+            "command": "f=/Users/w6x/.local/share/klasor-kancasi/kanca.py; [ -f \"$f\" ] || exit 0; exec /usr/bin/python3 -I -B \"$f\" --ajan claude",
             "timeout": 10
           }
         ]
