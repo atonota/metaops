@@ -14,9 +14,11 @@ One run does five things and then exits:
      account; the pool does that (design AJA-4267, section 2).
   2. Declines "Connect Anthropic" cards that a usage limit caused.
   3. Releases agents that Paperclip parked although the pool has a free account.
-  4. Cancels run records whose process is gone (dead runs, AJA-4278). It calls
-     orkestrator/olu_calisma_kapat.cjs --apply in the foreground with a time
-     limit and writes every closed record to the duty log.
+  4. Reports run records whose process is gone (dead runs, AJA-5024). It reads
+     the Paperclip API with a time limit, writes a "DİKKAT" line per dead record
+     and cancels nothing: the cancel call cannot verify the process is dead.
+     Only when PAPERCLIP_DB_URL is set it runs the older path instead:
+     orkestrator/olu_calisma_kapat.cjs --apply (AJA-4278), which cancels.
   5. Prints the state of the pool.
 
 The file does real work at most once in ten minutes; a sooner call returns at
@@ -27,7 +29,7 @@ Environment: NOBET_DURUM_DIR (state, lock and log), CLAUDE_HAVUZ_DIR (pool
 folder; its durum/ holds the markers), NOBET_SINIR (cap shown, default 0.58),
 NOBET_HESAPLAR (accounts, default "01 02 03 04 05 06"), OLU_CALISMA_MIN_SANIYE
 (minimum age of a dead record, default 180), OLU_CALISMA_SURE (time limit of
-that step in seconds, default 120) and the variables of paperclip_baglanti.py.
+that step in seconds, default 120), PAPERCLIP_COMPANY_ID (the company scanned) and the variables of paperclip_baglanti.py.
 """
 import fcntl
 import importlib.util
@@ -36,6 +38,8 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -43,6 +47,8 @@ import paperclip_baglanti as pc  # noqa: E402
 
 MIN_GAP = 600
 DEFAULT_HAVUZ = os.path.join("~", ".config", "claude-denetim", "paperclip", "claude-havuz")
+LIVE_LIMIT = 50  # Paperclip returns at most this many live runs
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 MODELS = ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5")
 say = pc.log
 
@@ -148,8 +154,92 @@ def release_step(state):
                 wait_seconds=int(os.environ.get("KOTA_AC_SURE") or 330))
 
 
+def process_is_gone(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:  # the process exists but belongs to someone else
+        return False
+    return False
+
+
+def report_dead_runs():
+    """Read running records through the API and warn about dead ones. Writes nothing.
+
+    Returns True when something was reported. Raises on an unreadable or
+    unexpected answer; the caller turns that into one warning line.
+    """
+    # A process number only means something on the machine Paperclip runs on.
+    if urlsplit(pc.api_base()).hostname not in LOCAL_HOSTS:
+        raise RuntimeError("Paperclip başka bir makinede. Nöbet süreçleri denetleyemez.")
+    runs_api = load("kota_beklemesi_ac")
+    company = os.environ.get("PAPERCLIP_COMPANY_ID")
+    if not runs_api.valid_id(company):
+        raise RuntimeError("Paperclip şirket kimliği doğrulanamadı.")
+    minimum_age = int(os.environ.get("OLU_CALISMA_MIN_SANIYE") or 180)
+    deadline = time.monotonic() + int(os.environ.get("OLU_CALISMA_SURE") or 120)
+
+    def read(path, expected):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RuntimeError("Adım süre sınırına ulaştı.")
+        status, data = pc.get(path, timeout=min(left, 40))
+        if status != 200 or not isinstance(data, expected):
+            raise RuntimeError("Paperclip kaydı okunamadı (HTTP %s)." % status)
+        return data
+
+    def age(record):
+        started = runs_api.parse_date(record.get("processStartedAt") or record.get("startedAt"))
+        if started is None:
+            raise RuntimeError("Çalışmanın başlangıç saati doğrulanamadı.")
+        return (datetime.now(timezone.utc) - started).total_seconds()
+
+    live = read("/companies/%s/live-runs" % company, list)
+    reported = False
+    if len(live) >= LIVE_LIMIT:
+        reported = True
+        say("DİKKAT: Canlı çalışma listesi %d kayıtla dolu. Liste eksik olabilir. "
+            "Nöbet bazı çalışmaları görmemiş olabilir. Bu durumu nöbet işine yazın." % LIVE_LIMIT)
+    for row in live:
+        if (not isinstance(row, dict) or row.get("companyId") != company
+                or not runs_api.valid_id(row.get("id")) or not isinstance(row.get("agentName"), str)):
+            raise RuntimeError("Canlı çalışma kaydı doğrulanamadı.")
+        if row.get("status") != "running" or age(row) < minimum_age:
+            continue
+        run = read("/heartbeat-runs/%s" % row["id"], dict)
+        if (run.get("id") != row["id"] or run.get("companyId") != company
+                or run.get("agentId") != row.get("agentId")):
+            raise RuntimeError("Çalışma kaydı liste ile eşleşmedi.")
+        if run.get("status") != "running" or age(run) < minimum_age:
+            continue  # it finished or restarted since the list was read
+        pid = run.get("processPid")
+        if type(pid) is not int or pid <= 0:
+            reported = True
+            say("DİKKAT: %s ajanının %s çalışmasında süreç numarası yok. Nöbet bu kaydı denetleyemedi. "
+                "Bu durumu nöbet işine yazın." % (row["agentName"], row["id"]))
+        elif process_is_gone(pid):
+            reported = True
+            say("DİKKAT: Ölü çalışma kaydı var: %s, çalışma %s. Süreç %d yok. Nöbet kaydı kapatmadı. "
+                "Bu durumu nöbet işine yazın." % (row["agentName"], row["id"], pid))
+    return reported
+
+
 def dead_run_step(state):
-    """Cancel run records whose process is gone. Never raises."""
+    """Report run records whose process is gone. Never raises.
+
+    Without PAPERCLIP_DB_URL the step only reads the API and warns. With it the
+    older script runs and cancels dead records.
+    """
+    if not os.environ.get("PAPERCLIP_DB_URL"):
+        try:
+            reported = report_dead_runs()
+        except (OSError, ValueError, RuntimeError) as err:
+            say("DİKKAT: Ölü çalışma adımı durdu. %s Bu durumu nöbet işine yazın." % str(err)[:160])
+            return
+        if not reported:
+            say("Ölü çalışma kaydı yok.")
+        return
     script = os.path.join(os.path.dirname(HERE), "orkestrator", "olu_calisma_kapat.cjs")
     limit = int(os.environ.get("OLU_CALISMA_SURE") or 120)
     env = dict(os.environ)

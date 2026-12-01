@@ -8,6 +8,8 @@ All paths and addresses come from the environment:
                        local_trusted mode and treats such calls as the board
                        (SecOps decision, AJA-4268).
   PAPERCLIP_DB_URL     Postgres connection string. Required for database reads.
+                       No duty step needs it; the dead-run step reads the API
+                       when it is not set (AJA-5024).
                        It is never written to the repository, a log or argv.
   PAPERCLIP_PG_MODULE  Path of the node "pg" module. Required for database reads.
                        No folder is searched (same rule as
@@ -95,10 +97,10 @@ def log(text):
         handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
 
 
-def get(path):
+def get(path, timeout=40):
     """GET decoded JSON without logging response bodies or credentials."""
     try:
-        with urllib.request.urlopen(api_base() + path, timeout=40) as res:
+        with urllib.request.urlopen(api_base() + path, timeout=timeout) as res:
             return res.status, json.load(res)
     except urllib.error.HTTPError as err:
         with err:
