@@ -324,7 +324,10 @@ class ClaudeKancasi(KancaCase):
                       "echo \"$(echo \"$(touch ~/yeni)\")\"",
                       "cd ~ && echo \"$(touch yeni)\"",
                       "ls > \"$(touch ~/yeni)\"/x",
-                      "echo `echo \\`touch ~/yeni\\``"):
+                      "echo `echo \\`touch ~/yeni\\``",
+                      "cat <(touch ~/yeni)",
+                      "echo a | tee >(cat > ~/yeni)",
+                      "diff <(ls) <(mkdir ~/yeni)"):
             with self.subTest(komut=komut):
                 self.engellenir(self.ajan, "Bash", self.bash(komut))
 
@@ -336,7 +339,9 @@ class ClaudeKancasi(KancaCase):
                       "echo \"\\$(touch ~/yeni)\"",
                       "echo \"$(( 3 > 2 ))\"",
                       "x=\"$(cd ~ && ls)\"; touch a",
-                      "[[ $(date) > b ]]"):
+                      "[[ $(date) > b ]]",
+                      "diff <(ls) <(ls)",
+                      "echo a | tee >(cat > %s/x/y)" % self.calisma):
             with self.subTest(komut=komut):
                 self.gecer(self.ajan, "Bash", self.bash(komut))
 

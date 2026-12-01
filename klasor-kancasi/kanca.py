@@ -139,14 +139,68 @@ class Parca(str):
     """Kabuk sözcüğü. isaret alanı tırnaksız işlem işaretini gösterir.
 
     Tırnak içindeki ">" bir sözcüktür. Tırnaksız ">" bir yönlendirmedir.
+    altlar alanı sözcükteki komut yerine koymaların metnidir.
     """
     isaret = False
+    altlar = ()
 
 
-def _parca(metin, isaret):
+def _parca(metin, isaret, altlar=()):
     p = Parca(metin)
     p.isaret = isaret
+    p.altlar = tuple(altlar)
     return p
+
+
+def yerine_koyma(komut, i):
+    """i konumundaki $(, <(, >( ya da ` ile başlayan yerine koymayı okur.
+
+    İçteki komutu ve bitiş konumunu verir. $(( aritmetiktir, None verir.
+    Kapanış yoksa metnin sonu alınır. Kanca kuşkuda durdurmayı seçer.
+    Örnek: "$(touch ~/a)", "`touch ~/a`" ve "<(touch ~/a)" (SecOps B-5).
+    """
+    n = len(komut)
+    if komut[i:i + 2] in ("$(", "<(", ">("):
+        if komut.startswith("$((", i):
+            return None
+        j, derinlik = i + 2, 0
+        while j < n:
+            c = komut[j]
+            if c == "\\":
+                j += 2
+                continue
+            if c == "'":
+                k = komut.find("'", j + 1)
+                j = n if k < 0 else k + 1
+                continue
+            if c == '"':
+                j += 1
+                while j < n and komut[j] != '"':
+                    j += 2 if komut[j] == "\\" else 1
+                j += 1
+                continue
+            if c == "`":
+                ic = yerine_koyma(komut, j)
+                j = ic[1] if ic else j + 1
+                continue
+            if c == "(":
+                derinlik += 1
+            elif c == ")":
+                if not derinlik:
+                    return komut[i + 2:j], j + 1
+                derinlik -= 1
+            j += 1
+        return komut[i + 2:], n
+    if komut.startswith("`", i):
+        ic, j = [], i + 1
+        while j < n and komut[j] != "`":
+            # Ters tırnak içinde ters bölü, kendinden önce \\, ` ve $ işaretini kaçırır.
+            if komut[j] == "\\" and j + 1 < n and komut[j + 1] in "\\`$":
+                j += 1
+            ic.append(komut[j])
+            j += 1
+        return "".join(ic), min(j + 1, n)
+    return None
 
 
 def parcala(komut):
@@ -160,12 +214,13 @@ def parcala(komut):
     """
     cikti = []
     kelime, var, tirnakli = [], False, False
+    altlar = []  # Bu sözcükteki komut yerine koymalar.
     kosul = 0  # [[ ]] içindeyiz.
     aritmetik_son = 0  # Bu konuma kadar (( )) içindeyiz.
     bas = True  # Sıradaki sözcük komutun ilk sözcüğüdür.
 
     def bitir_kelime():
-        nonlocal kelime, var, tirnakli, kosul, bas
+        nonlocal kelime, var, tirnakli, kosul, bas, altlar
         if var:
             metin = "".join(kelime)
             if not tirnakli and metin == "[[" and bas:
@@ -173,8 +228,20 @@ def parcala(komut):
             elif not tirnakli and metin == "]]" and kosul:
                 kosul -= 1
             bas = bas and not tirnakli and metin in ANAHTAR
-            cikti.append(_parca(metin, False))
-        kelime, var, tirnakli = [], False, False
+            cikti.append(_parca(metin, False, altlar))
+        kelime, var, tirnakli, altlar = [], False, False, []
+
+    def koyma_ekle(j):
+        """j konumunda yerine koyma varsa sözcüğe ekler. Sonraki konumu verir."""
+        nonlocal var
+        sonuc = yerine_koyma(komut, j)
+        if sonuc is None:
+            return None
+        ic, son = sonuc
+        altlar.append(ic)
+        kelime.append(komut[j:son])
+        var = True
+        return son
 
     i, n = 0, len(komut)
     while i < n:
@@ -188,12 +255,21 @@ def parcala(komut):
         elif c == '"':
             i += 1
             while i < n and komut[i] != '"':
+                if komut[i] in "$`":
+                    son = koyma_ekle(i)
+                    if son is not None:
+                        i = son
+                        continue
                 if komut[i] == "\\" and i + 1 < n and komut[i + 1] in '"\\$`\n':
                     i += 1
                 kelime.append(komut[i])
                 i += 1
             var = tirnakli = True
             i += 1
+        elif (c in "$`" or (c in "<>" and not kosul and i >= aritmetik_son)) \
+                and yerine_koyma(komut, i) is not None:
+            # <( ve >( süreç yerine koymadır, yönlendirme değildir.
+            i = koyma_ekle(i)
         elif c == "\\":
             if i + 1 < n and komut[i + 1] != "\n":
                 kelime.append(komut[i + 1])
@@ -308,6 +384,7 @@ class KabukOkuyucu:
         self.altkabuk = []
         self.hedefler = []
         self.onceki = None
+        self.koymalar = []  # Komuttan önce çalışan yerine koymalar.
 
     def oku(self, komut):
         tokenler = parcala(heredoc_govdesini_at(komut))
@@ -316,6 +393,7 @@ class KabukOkuyucu:
         while i < len(tokenler):
             tok = tokenler[i]
             if not isaret_mi(tok):
+                self.koymalar.extend(tok.altlar)
                 sozcukler.append(tok)
                 i += 1
                 continue
@@ -339,6 +417,7 @@ class KabukOkuyucu:
                 i += 1
                 continue
             hedef = tokenler[i + 1] if i + 1 < len(tokenler) else ""
+            self.koymalar.extend(getattr(hedef, "altlar", ()))
             i += 2
             if ">" in tok:
                 if tok.endswith("&") and (hedef.isdigit() or hedef == "-"):
@@ -348,6 +427,12 @@ class KabukOkuyucu:
         return self.hedefler
 
     def bitir(self, sozcukler, yonler, ayirici):
+        # Yerine koyma komuttan önce, o anki klasörde ayrı bir alt kabukta çalışır.
+        koymalar, self.koymalar = self.koymalar, []
+        for ic in koymalar:
+            if self.derinlik < EN_DERIN:
+                alt = KabukOkuyucu(self.cwd, self.denetim, self.derinlik + 1)
+                self.hedefler.extend(alt.oku(ic))
         # Yönlendirme komut çalışmadan önce, o anki klasörde açılır.
         for hedef in yonler:
             self.hedefler.append(self.denetim.yol(hedef, self.cwd))
