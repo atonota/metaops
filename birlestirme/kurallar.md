@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.5. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.6. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -343,6 +343,9 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 
 Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
 
+Betik, adı değişen dosyanın eski ve yeni yolunu denetler.
+Bu denetim K-09 ve K-21 için geçerlidir.
+
 Riskli yol listesini System Architect ve SecOps genişletir.
 
 #### Bütün depolarda riskli yollar
@@ -362,6 +365,7 @@ K-09 ve K-21 aynı yolları denetler.
 - `dev/ai_readiness/scheduler_allow_list.py`
 - `dev/ai_readiness/gate.py`
 - `dev/ai_readiness/hook_validation.py`
+- `dev/ai_readiness/source.py`
 - `apps/platform_core/platform_core/access/reports.py`
 - `apps/platform_core/platform_core/hooks.py`
 - `apps/platform_core/platform_core/ai/policy.py`
@@ -700,3 +704,4 @@ Diğer her şey aynı kalır:
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
 - 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
+- 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.

@@ -884,6 +884,20 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
         return {**evidence, "unreadable": True}
 
 
+def pull_file_paths(repo, number):
+    # The REST list includes previous_filename for renames.
+    pages = gh("api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp")
+    files = [file for page in pages for file in page]
+    if len(files) >= 3000:
+        raise SystemExit("PR dosya listesi GitHub sınırına ulaştı. Betik karar vermez.")
+    paths = []
+    for file in files:
+        paths.append(file["filename"])
+        if file["status"] == "renamed":
+            paths.append(file["previous_filename"])
+    return paths
+
+
 def normalize(repo, raw, settings, token):
     labels = [l["name"] for l in raw["labels"]]
     # The REST list carries the committer. `gh pr view --json commits` does not.
@@ -894,7 +908,7 @@ def normalize(repo, raw, settings, token):
         "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
-        "paths": [f["path"] for f in raw.get("files") or []],
+        "paths": pull_file_paths(repo, raw["number"]),
         "commits": [commit_from_api(c) for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
@@ -923,7 +937,7 @@ def qa_at_head(pr):
         return False
 
 
-PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
+PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
 
 
 def main(argv=None):

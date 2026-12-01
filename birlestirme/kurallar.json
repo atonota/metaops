@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.5",
+    "version": "1.2.6",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -43,7 +43,8 @@
       "1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.",
       "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
-      "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler."
+      "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
+      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi."
     ]
   },
   "root_cause": {
@@ -417,6 +418,7 @@
             "dev/ai_readiness/scheduler_allow_list.py",
             "dev/ai_readiness/gate.py",
             "dev/ai_readiness/hook_validation.py",
+            "dev/ai_readiness/source.py",
             "apps/platform_core/platform_core/access/reports.py",
             "apps/platform_core/platform_core/hooks.py",
             "apps/platform_core/platform_core/ai/policy.py",
@@ -941,6 +943,7 @@
         "dev/ai_readiness/scheduler_allow_list.py",
         "dev/ai_readiness/gate.py",
         "dev/ai_readiness/hook_validation.py",
+        "dev/ai_readiness/source.py",
         "apps/platform_core/platform_core/access/reports.py",
         "apps/platform_core/platform_core/hooks.py",
         "apps/platform_core/platform_core/ai/policy.py",

@@ -629,7 +629,7 @@ class ThirdReviewFindings(unittest.TestCase):
             asked.append(" ".join(args))
             if args[0] == "pr":
                 return raw
-            if args[1].endswith("/commits"):
+            if args[1].endswith(("/commits", "/files?per_page=100")):
                 return []
             raise AssertionError("dal sorulmamalı: %s" % args[1])
 
