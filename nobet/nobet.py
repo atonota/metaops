@@ -21,8 +21,8 @@ One run does five things and then exits:
      orkestrator/olu_calisma_kapat.cjs --apply (AJA-4278), which cancels.
   5. Prints the state of the pool.
 
-The file does real work at most once in ten minutes; a sooner call returns at
-once. Lines that start with "DİKKAT" tell the agent what to do next.
+The file starts maintenance at most once in ten minutes. A sooner call reports
+only the pool. Lines that start with "DİKKAT" tell the agent what to do next.
 It creates no scheduled job and leaves no background process.
 
 Environment: NOBET_DURUM_DIR (state, lock and log), CLAUDE_HAVUZ_DIR (pool
@@ -35,6 +35,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -46,6 +47,9 @@ sys.path.insert(0, HERE)
 import paperclip_baglanti as pc  # noqa: E402
 
 MIN_GAP = 600
+DEFAULT_TOTAL_SECONDS = 450
+POOL_SECONDS = 5
+FINISH_SECONDS = 2
 DEFAULT_HAVUZ = os.path.join("~", ".config", "claude-denetim", "paperclip", "claude-havuz")
 LIVE_LIMIT = 50  # Paperclip returns at most this many live runs
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -147,7 +151,10 @@ def cards_step(state):
 def release_step(state):
     busy = subprocess.run(["pgrep", "-f", "kota_beklemesi_ac.py"], capture_output=True).returncode == 0
     if busy:
-        say("Bekletilen ajanları açan betik zaten çalışıyor. Bu adım atlandı.")
+        say("DİKKAT: Ajan açma adımı atlandı. Açma betiği zaten çalışıyor.")
+        return
+    if not pc.wait_for_load():
+        say("DİKKAT: Ajan açma adımı atlandı. Yük yüksek.")
         return
     opener = load("kota_beklemesi_ac")
     opener.main(tries=int(os.environ.get("KOTA_AC_DENEME") or 1),
@@ -281,7 +288,97 @@ def pool_step(state):
         say("DİKKAT: Bütün Claude hesapları dolu. Proje sahibine bir soru kartı açın ve durumu bildirin.")
 
 
-STEPS = (cap_step, cards_step, release_step, dead_run_step, pool_step)
+STEP_SETTINGS = {
+    "cap_step": (cap_step, "Hesap sınırı", 10),
+    "cards_step": (cards_step, "Kart", 90),
+    "release_step": (release_step, "Ajan açma", 210),
+    "dead_run_step": (dead_run_step, "Ölü çalışma", 120),
+    "pool_step": (pool_step, "Hesap havuzu", POOL_SECONDS),
+}
+STEPS = tuple(step for step, _, _ in STEP_SETTINGS.values())
+
+
+def total_seconds():
+    raw = os.environ.get("NOBET_TOPLAM_SURE")
+    if raw is None:
+        return DEFAULT_TOTAL_SECONDS
+    try:
+        seconds = int(raw)
+        if 10 <= seconds <= DEFAULT_TOTAL_SECONDS:
+            return seconds
+    except ValueError:
+        pass
+    say("DİKKAT: NOBET_TOPLAM_SURE 10 ile 450 arasında olmalı. Nöbet 450 saniye kullanacak.")
+    return DEFAULT_TOTAL_SECONDS
+
+
+def run_step(name, deadline):
+    _, label, limit = STEP_SETTINGS[name]
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        say(f"DİKKAT: {label} adımı atlandı. Toplam süre doldu.")
+        return False
+    say(f"{label} adımının bitmesi bekleniyor.")
+    command = [sys.executable, "-I", "-u", "-X", "utf8",
+               os.path.join(HERE, "nobet.py"), "--adim", name]
+    child = None
+    try:
+        # Defer SIGTERM until we have a handle to the child we must clean up.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            child = subprocess.Popen(command, start_new_session=True)
+        except OSError:
+            say(f"DİKKAT: {label} adımı atlandı. Süreç başlamadı.")
+            return False
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        result = child.wait(timeout=max(0, min(limit, deadline - time.monotonic())))
+    except BaseException as err:
+        if child is not None and child.returncode is None:
+            # Stop Node and any other children before moving on.
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+        if isinstance(err, subprocess.TimeoutExpired):
+            say(f"DİKKAT: {label} adımı atlandı. Süre sınırı doldu.")
+            return False
+        raise
+
+    if result != 0:
+        say(f"DİKKAT: {label} adımı durdu. Süreç hata verdi.")
+    return result == 0
+
+
+def run_duty(argv, steps, deadline):
+    with open(os.path.join(pc.durum_dir(), ".kilit"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("Başka bir nöbet koşusu sürüyor. Şimdi gerek yok.")
+            return
+        state = read_state()
+        since = time.time() - state.get("son", 0)
+        if since < MIN_GAP and "--zorla" not in argv:
+            print("Son nöbet %d dakika önce yapıldı. Şimdi gerek yok." % int(since // 60))
+            return
+        state["son"] = time.time()
+        write_state(state)
+        say("Nöbet başladı.")
+        if steps is None:
+            names = [name for name in STEP_SETTINGS if name != "pool_step"]
+            for index, name in enumerate(names):
+                # Give each later step a chance even when an earlier one uses its budget.
+                later = len(names) - index - 1
+                run_step(name, deadline - FINISH_SECONDS - POOL_SECONDS - later)
+        else:
+            for step in steps:
+                try:
+                    step(state)
+                except Exception as err:
+                    say(f"DİKKAT: {step.__name__} adımı hata verdi: {str(err)[:160]}")
+            write_state(state)
 
 
 def main(argv=None, steps=None):
@@ -292,29 +389,43 @@ def main(argv=None, steps=None):
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    with open(os.path.join(pc.durum_dir(), ".kilit"), "w") as lock:
+    started = time.monotonic()
+    previous = signal.signal(signal.SIGTERM, stop_duty)
+    try:
+        deadline = started + total_seconds()
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            print("Başka bir nöbet koşusu sürüyor. Şimdi gerek yok.")
-            return 0
-        state = read_state()
-        since = time.time() - state.get("son", 0)
-        if since < MIN_GAP and "--zorla" not in argv:
-            print("Son nöbet %d dakika önce yapıldı. Şimdi gerek yok." % int(since // 60))
-            return 0
-        state["son"] = time.time()
-        write_state(state)
-        say("Nöbet başladı.")
-        for step in (STEPS if steps is None else steps):
-            try:
-                step(state)
-            except Exception as err:  # one failing step must not hide the others
-                say("DİKKAT: %s adımı hata verdi: %s. Hatayı nöbet işine yazın." % (step.__name__, str(err)[:160]))
-        write_state(state)
-        say("Nöbet bitti.")
+            run_duty(argv, steps, deadline)
+        except (OSError, TypeError, ValueError):
+            say("DİKKAT: Nöbet durumu okunamadı veya yazılamadı.")
+        if steps is None and not run_step("pool_step", deadline - FINISH_SECONDS):
+            say("Hesap havuzu durumu bilinmiyor.")
+    except DutyInterrupted:
+        say("DİKKAT: Nöbet durduruldu. Sıradaki adımlar atlandı.")
+        say("Hesap havuzu durumu bilinmiyor.")
+        return 128 + signal.SIGTERM
+    finally:
+        try:
+            say("Nöbet bitti.")
+        finally:
+            signal.signal(signal.SIGTERM, previous)
     return 0
 
 
+class DutyInterrupted(BaseException):
+    """Cancel the supervisor and clean up its current worker."""
+
+
+def stop_duty(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise DutyInterrupted
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    if len(sys.argv) == 3 and sys.argv[1] == "--adim" and sys.argv[2] in STEP_SETTINGS:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+        try:
+            STEP_SETTINGS[sys.argv[2]][0]({})
+        except Exception:
+            sys.exit(1)
+    else:
+        sys.exit(main())
