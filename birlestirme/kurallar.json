@@ -926,7 +926,8 @@
     "propr_protected_paths_note": "Bu liste metafrappe depolarındaki .propr/workflow.yml dosyasının auto_merge.protected_paths listesiyle aynı kalır.",
     "propr_repositories": [
       "metafrappe/backend",
-      "metafrappe/frontend"
+      "metafrappe/frontend",
+      "atonota/safeboard"
     ],
     "propr_merge_access": "pending",
     "propr_merge_access_note": "ProPR birleştirme izni betiğe bağlanınca bu değer \"ready\" olur. O zamana kadar K-15 kuralı çalışır.",

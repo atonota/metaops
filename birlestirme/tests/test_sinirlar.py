@@ -8,7 +8,17 @@ import unittest
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "sinirlar.json"
 
 
+RULES_PATH = Path(__file__).resolve().parents[1] / "kurallar.json"
+
+
 class OpenPullRequestLimitsTests(unittest.TestCase):
+    def test_safeboard_moved_to_atonota(self):
+        limits = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["repository_limits"]
+        self.assertNotIn("metafrappe/safeboard", limits)
+        rules = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+        propr = rules["settings"]["propr_repositories"] if "settings" in rules else rules["propr_repositories"]
+        self.assertIn("atonota/safeboard", propr)
+
     def test_config_matches_approved_limits(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -25,7 +35,7 @@ class OpenPullRequestLimitsTests(unittest.TestCase):
                 "repository_limits": {
                     "metafrappe/backend": 39,
                     "metafrappe/frontend": 12,
-                    "metafrappe/safeboard": 8,
+                    "atonota/safeboard": 8,
                     "karacaismail/metaops": 6,
                     "karacaismail/atonota-web": 4,
                     "karacaismail/frappesetup": 21,

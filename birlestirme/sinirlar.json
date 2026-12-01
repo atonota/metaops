@@ -10,7 +10,7 @@
   "repository_limits": {
     "metafrappe/backend": 39,
     "metafrappe/frontend": 12,
-    "metafrappe/safeboard": 8,
+    "atonota/safeboard": 8,
     "karacaismail/metaops": 6,
     "karacaismail/atonota-web": 4,
     "karacaismail/frappesetup": 21
