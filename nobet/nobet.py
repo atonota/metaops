@@ -46,7 +46,7 @@ import paperclip_baglanti as pc  # noqa: E402
 
 MIN_GAP = 600
 DEFAULT_TOTAL_SECONDS = 450
-POOL_SECONDS = 5
+POOL_SECONDS = 30
 FINISH_SECONDS = 2
 DEFAULT_HAVUZ = os.path.join("~", ".config", "claude-denetim", "paperclip", "claude-havuz")
 LIVE_LIMIT = 50  # Paperclip returns at most this many live runs
@@ -151,7 +151,7 @@ def release_step(state):
     if busy:
         say("DİKKAT: Ajan açma adımı atlandı. Açma betiği zaten çalışıyor.")
         return
-    if not pc.wait_for_load():
+    if not pc.wait_for_load(tries=1):
         say("DİKKAT: Ajan açma adımı atlandı. Yük yüksek.")
         return
     opener = load("kota_beklemesi_ac")
@@ -356,10 +356,11 @@ def run_duty(argv, steps, deadline):
         say("Nöbet başladı.")
         if steps is None:
             names = [name for name in STEP_SETTINGS if name != "pool_step"]
+            pool_reserve = min(POOL_SECONDS, (deadline - time.monotonic()) / 4)
             for index, name in enumerate(names):
                 # Give each later step a chance even when an earlier one uses its budget.
                 later = len(names) - index - 1
-                run_step(name, deadline - FINISH_SECONDS - POOL_SECONDS - later)
+                run_step(name, deadline - FINISH_SECONDS - pool_reserve - later)
         else:
             for step in steps:
                 try:

@@ -36,7 +36,13 @@ Nöbet varsayılan olarak en çok 450 saniye ayırır. Her adımın ayrı sını
 | Kart | 90 saniye |
 | Ajan açma | 210 saniye |
 | Ölü çalışma | 120 saniye |
-| Hesap havuzu | 5 saniye |
+| Hesap havuzu | 30 saniye |
+
+Nöbet, hesap havuzu için kalan sürenin dörtte birini ayırır.
+Ayrılan süre en çok 30 saniyedir.
+Yük sınırına ulaşınca nöbet ajan açma adımını hemen atlar.
+Nöbet atlama nedenini yazar.
+
 
 Toplam süre azalırsa nöbet adımlara daha az süre verir.
 Süre dolarsa nöbet adımı kapatır ve bir uyarı yazar.
