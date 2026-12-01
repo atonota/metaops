@@ -95,9 +95,13 @@ Bu adım `PAPERCLIP_DB_URL` ve `PAPERCLIP_PG_MODULE` istemez.
 
 Kota beklemesi adımı (`release_step`), her ajanın çalışmalarını Paperclip API üzerinden okur.
 Bu adım veritabanı ayarı istemez.
-Bir ajanın listesi 1.000 kayda ulaşırsa betik “DİKKAT” yazar.
-Daha eski beklemeler bu listenin dışında kalabilir.
-Liste sınıra ulaşırsa betik yeni bir elle çalışma başlatmaz.
+Paperclip her ajan için en çok 1.000 çalışma gösterir.
+Liste doluysa nöbet, listenin son 24 saati kapsayıp kapsamadığına bakar.
+Bu süre, bir günlük çalışma yoğunluğunda yakın kayıtların listede kalmasını ölçer.
+Liste 24 saati kapsamıyorsa bazı yakın beklemeler dışarıda kalabilir.
+Nöbet bu durumda “DİKKAT” yazar.
+Bekleyen iş listede görünüyorsa nöbet liste doluyken de işleme devam eder.
+Nöbet, var olan bir elle çalıştırmayı önce kullanır.
 
 Kart betiği bir kartı reddetmeden önce şunlara bakar:
 
