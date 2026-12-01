@@ -2,6 +2,7 @@
 import contextlib
 import io
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from yardim import COMPANY, DutyCase, load, low_load, no_sleep
 
@@ -112,20 +113,30 @@ class ReleaseTests(DutyCase):
         self.assertIn(self.list_path, self.api.paths())
         self.assertIn("bekletilen iş bulunmadı", out)
 
-    def test_one_thousand_runs_warn_with_agent_name(self):
-        runs = [self.heartbeat(f"run-{i}", "succeeded") for i in range(1000)]
-        _, out = self.run_main(runs)
+    def capped_runs(self, hours, *first):
+        now = datetime.now(timezone.utc)
+        rows = list(first) + [
+            self.heartbeat(f"run-{i}", "cancelled") for i in range(1000 - len(first))
+        ]
+        for index, row in enumerate(rows):
+            row["createdAt"] = (now - timedelta(hours=hours * index / 999)).isoformat()
+        return rows
+
+    def test_one_thousand_runs_covering_more_than_one_day_do_not_warn(self):
+        _, out = self.run_main(self.capped_runs(25))
+        self.assertNotIn("DİKKAT", out)
+
+    def test_one_thousand_recent_runs_warn_with_agent_name(self):
+        _, out = self.run_main(self.capped_runs(1))
         self.assertIn("DİKKAT", out)
         self.assertIn("Team B QA", out)
-        self.assertIn(self.list_path, self.api.paths())
 
-    def test_capped_list_does_not_trigger_new_manual_run(self):
-        runs = [self.held(1), self.quota_failure()]
-        runs.extend(self.heartbeat(f"run-{i}", "cancelled") for i in range(998))
-        _, out = self.run_main(runs)
+    def test_capped_list_can_release_a_visible_held_run(self):
+        self.set_state("run-new-1", "succeeded")
+        _, out = self.run_main(self.capped_runs(1, self.held(1), self.quota_failure()))
         self.assertIn("DİKKAT", out)
-        self.assertEqual(self.invokes(), [])
-        self.assertEqual(self.retries(), [])
+        self.assertEqual(len(self.invokes()), 1)
+        self.assertEqual(len(self.retries()), 1)
 
     def test_unverified_run_cannot_trigger_mutations(self):
         held = self.held(1)
