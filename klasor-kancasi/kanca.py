@@ -21,6 +21,8 @@ import sys
 PUNCT = "();<>|&\n"
 HEREDOC_AD = re.compile(r"-?[ \t]*(['\"]?)\\?([A-Za-z_][A-Za-z0-9_]*)\1")
 PATCH_LINE = re.compile(r"^\*\*\* (?:Add File|Move to): (.+?)\s*$", re.M)
+UZAK = re.compile(r"^[^/]*:")  # host:/yol biçimi uzak makinedir.
+APPLY_PATCH = re.compile(r"(?:^|[\s;&|(\"'])(?:apply_patch|applypatch)(?:$|[\s<;&|)\"'])")
 ATAMA = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Kabuk sözcükleri komut değildir. Arkalarındaki komut denetlenir.
 ANAHTAR = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until",
@@ -29,6 +31,13 @@ ONEKLER = {"sudo", "command", "exec", "nohup", "nice", "builtin", "stdbuf"}
 # Bu seçenekler bir değer alır. Değer yol sayılmaz.
 DEGERLI = {
     "env": {"-u", "-C", "-S"},
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-U", "-r", "-t", "-D", "-R", "-T",
+             "--user", "--group", "--host", "--prompt", "--close-from",
+             "--other-user", "--role", "--type", "--chdir", "--chroot",
+             "--command-timeout"},
+    "nice": {"-n", "--adjustment"},
+    "stdbuf": {"-i", "-o", "-e"},
+    "rsync": {"-e", "--rsh"},
     "xargs": {"-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a"},
     "mkdir": {"-m"},
     "touch": {"-t", "-d", "-r", "-A"},
@@ -37,8 +46,9 @@ KABUKLAR = {"bash", "sh", "zsh", "dash", "ksh"}
 EN_DERIN = 3
 
 
-def ev_klasoru():
-    deger = os.environ.get("KLASOR_KANCASI_EV")
+def ev_klasoru(test=False):
+    """Gerçek ev klasörünü verir. Sahte ev yalnız --test kipinde okunur."""
+    deger = os.environ.get("KLASOR_KANCASI_EV") if test else None
     if deger:
         return os.path.realpath(deger)
     return os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
@@ -125,19 +135,151 @@ def heredoc_govdesini_at(metin):
     return "\n".join(cikti)
 
 
+class Parca(str):
+    """Kabuk sözcüğü. isaret alanı tırnaksız işlem işaretini gösterir.
+
+    Tırnak içindeki ">" bir sözcüktür. Tırnaksız ">" bir yönlendirmedir.
+    """
+    isaret = False
+
+
+def _parca(metin, isaret):
+    p = Parca(metin)
+    p.isaret = isaret
+    return p
+
+
 def parcala(komut):
-    lex = shlex.shlex(komut, posix=True, punctuation_chars=PUNCT)
-    lex.whitespace = " \t\r"
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        return list(lex)
-    except ValueError:
-        return komut.split()
+    """Komutu sözcüklere ve işaretlere ayırır.
+
+    Tırnak, ters bölü ve # yorumu kabuktaki gibi okunur. [[ ]] ve (( ))
+    içindeki < ve > karşılaştırmadır, yönlendirme değildir.
+
+    [[ yalnız komutun başında koşul açar. Koşul her komut ayırıcıda kapanır.
+    (( yalnız gerçek bir )) ile kapanırsa aritmetik sayılır (SecOps B-1).
+    """
+    cikti = []
+    kelime, var, tirnakli = [], False, False
+    kosul = 0  # [[ ]] içindeyiz.
+    aritmetik_son = 0  # Bu konuma kadar (( )) içindeyiz.
+    bas = True  # Sıradaki sözcük komutun ilk sözcüğüdür.
+
+    def bitir_kelime():
+        nonlocal kelime, var, tirnakli, kosul, bas
+        if var:
+            metin = "".join(kelime)
+            if not tirnakli and metin == "[[" and bas:
+                kosul += 1
+            elif not tirnakli and metin == "]]" and kosul:
+                kosul -= 1
+            bas = bas and not tirnakli and metin in ANAHTAR
+            cikti.append(_parca(metin, False))
+        kelime, var, tirnakli = [], False, False
+
+    i, n = 0, len(komut)
+    while i < n:
+        c = komut[i]
+        if c == "'":
+            j = komut.find("'", i + 1)
+            j = n if j < 0 else j
+            kelime.append(komut[i + 1:j])
+            var = tirnakli = True
+            i = j + 1
+        elif c == '"':
+            i += 1
+            while i < n and komut[i] != '"':
+                if komut[i] == "\\" and i + 1 < n and komut[i + 1] in '"\\$`\n':
+                    i += 1
+                kelime.append(komut[i])
+                i += 1
+            var = tirnakli = True
+            i += 1
+        elif c == "\\":
+            if i + 1 < n and komut[i + 1] != "\n":
+                kelime.append(komut[i + 1])
+                var = tirnakli = True
+            i += 2
+        elif c in " \t\r":
+            bitir_kelime()
+            i += 1
+        elif c == "#" and not var:
+            while i < n and komut[i] != "\n":
+                i += 1
+        elif (kosul or i < aritmetik_son) and c in "<>":
+            kelime.append(c)
+            var = True
+            i += 1
+        elif c in PUNCT:
+            # Yönlendirmeden hemen önceki sayı dosya numarasıdır. Örnek: 2>.
+            if c in "<>" and var and not tirnakli and "".join(kelime).isdigit():
+                kelime, var = [], False
+            onceki_dolar = var and not tirnakli and "".join(kelime).endswith("$")
+            bitir_kelime()
+            j = i
+            while j < n and komut[j] in PUNCT:
+                j += 1
+            isaret = komut[i:j]
+            k = isaret.find("((")
+            on = isaret[:k] if k > 0 else ""
+            if k >= 0 and i + k >= aritmetik_son and (
+                    (k == 0 and (bas or onceki_dolar))
+                    or (on and not any(a in on for a in "<>()"))):
+                # Örnek: "true;((3>2))" işaretinde (( ayırıcıdan sonra gelir.
+                aritmetik_son = aritmetik_sonu(komut, i + k + 2)
+            if any(a in isaret for a in (";", "|", "&", "\n")):
+                kosul = 0
+            bas = not any(a in isaret for a in "<>")
+            cikti.append(_parca(isaret, True))
+            i = j
+        else:
+            kelime.append(c)
+            var = True
+            i += 1
+    bitir_kelime()
+    return cikti
+
+
+def aritmetik_sonu(komut, i):
+    """(( sonrasındaki eş )) işaretinin bittiği konumu verir. Eş yoksa 0 verir.
+
+    Örnek: "((3>2))" aritmetiktir. "((echo hi) )" iç içe alt kabuktur.
+    Tırnak ve ters bölü kabuktaki gibi atlanır.
+    """
+    n, derinlik = len(komut), 0
+    while i < n:
+        c = komut[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            j = komut.find("'", i + 1)
+            if j < 0:
+                return 0
+            i = j + 1
+            continue
+        if c == '"':
+            i += 1
+            while i < n and komut[i] != '"':
+                i += 2 if komut[i] == "\\" else 1
+            if i >= n:
+                return 0
+            i += 1
+            continue
+        if c == "(":
+            derinlik += 1
+        elif c == ")":
+            if derinlik:
+                derinlik -= 1
+            elif komut.startswith("))", i):
+                return i + 2
+            else:
+                return 0
+        i += 1
+    return 0
 
 
 def isaret_mi(tok):
-    return bool(tok) and all(c in PUNCT for c in tok)
+    return getattr(tok, "isaret", False)
 
 
 def secenekleri_at(ad, sozcukler):
@@ -221,11 +363,7 @@ class KabukOkuyucu:
                 parca = parca[1:]
                 while ilk == "time" and parca and parca[0].startswith("-"):
                     parca = parca[1:]
-            elif ad in ONEKLER:
-                parca = secenekleri_at(ad, parca[1:]) if ad == "sudo" else parca[1:]
-                while parca and parca[0].startswith("-"):
-                    parca = parca[1:]
-            elif ad in ("env", "xargs"):
+            elif ad in ONEKLER or ad in ("env", "xargs"):
                 parca = self.onekten_sonra(ad, parca[1:])
                 xargs = xargs or ad == "xargs"
             else:
@@ -253,7 +391,15 @@ class KabukOkuyucu:
                 self.cwd = self.dizinler.pop()
         elif ad in ("mkdir", "touch", "tee"):
             self.hedefler.extend(self.denetim.yol(a, self.cwd) for a in argumanlar)
-        elif ad in ("cp", "mv", "ln", "install", "rsync") and len(argumanlar) >= 2:
+        elif ad == "git":
+            self.hedefler.extend(git_hedefleri(parca[1:], self.cwd, self.denetim))
+        elif ad == "unzip":
+            klasor = unzip_klasoru(parca[1:])
+            if klasor:
+                self.hedefler.append(self.denetim.yol(klasor, self.cwd))
+        elif ad in ("cp", "mv", "ln", "install", "rsync", "scp") and len(argumanlar) >= 2:
+            if ad in ("rsync", "scp") and UZAK.match(argumanlar[-1]):
+                return  # Hedef başka bir makinededir.
             hedef = self.denetim.yol(argumanlar[-1], self.cwd)
             if hedef and os.path.isdir(hedef):
                 for kaynak in argumanlar[:-1]:
@@ -269,17 +415,81 @@ class KabukOkuyucu:
 
     @staticmethod
     def onekten_sonra(ad, parca):
-        """env ve xargs seçeneklerini ve atamalarını atar. Kalan, çalışacak komuttur."""
-        degerli = DEGERLI[ad]
+        """Önek komutun seçeneklerini ve atamalarını atar. Kalan, çalışacak komuttur.
+
+        Örnek: "sudo -u root touch a" komutunda root değerdir, komut touch'tır.
+        """
+        degerli = DEGERLI.get(ad, set())
         while parca:
             s = parca[0]
             if s.startswith("-") and s != "-":
                 parca = parca[2:] if s in degerli else parca[1:]
-            elif ad == "env" and ATAMA.match(s):
+            elif ad in ("env", "sudo") and ATAMA.match(s):
                 parca = parca[1:]
             else:
                 break
         return parca
+
+
+GIT_DEGERLI = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+GIT_ALT_DEGERLI = {
+    "init": {"--template", "--separate-git-dir", "-b", "--initial-branch",
+             "--object-format", "--ref-format"},
+    "clone": {"-o", "--origin", "-b", "--branch", "-u", "--upload-pack",
+              "--template", "-c", "--config", "--depth", "--shallow-since",
+              "--shallow-exclude", "--reference", "--reference-if-able",
+              "--separate-git-dir", "-j", "--jobs", "--filter",
+              "--server-option", "--bundle-uri", "--ref-format"},
+}
+
+
+def git_hedefleri(argumanlar, cwd, denetim):
+    """git init ve git clone komutunun açacağı klasörü verir."""
+    i = 0
+    while i < len(argumanlar) and argumanlar[i].startswith("-"):
+        if argumanlar[i] == "-C" and i + 1 < len(argumanlar):
+            cwd = denetim.yol(argumanlar[i + 1], cwd)
+            if cwd is None:
+                return []
+        i += 2 if argumanlar[i] in GIT_DEGERLI else 1
+    if i >= len(argumanlar) or argumanlar[i] not in GIT_ALT_DEGERLI:
+        return []
+    alt = argumanlar[i]
+    degerli = GIT_ALT_DEGERLI[alt]
+    konum, bare, atla = [], False, False
+    for a in argumanlar[i + 1:]:
+        if atla:
+            atla = False
+        elif a == "--":
+            continue
+        elif a.startswith("-") and a != "-":
+            atla = a in degerli
+            bare = bare or a in ("--bare", "--mirror")
+        else:
+            konum.append(a)
+    if alt == "init":
+        if konum:
+            return [denetim.yol(konum[0], cwd)]
+        return [os.path.join(cwd, "HEAD" if bare else ".git")]
+    if len(konum) >= 2:
+        return [denetim.yol(konum[1], cwd)]
+    if konum:
+        ad = re.split(r"[/:]", konum[0].rstrip("/"))[-1]
+        if ad.endswith(".git"):
+            ad = ad[:-4]
+        if ad:
+            return [os.path.join(cwd, ad + (".git" if bare else ""))]
+    return []
+
+
+def unzip_klasoru(argumanlar):
+    """unzip -d seçeneğinin klasörünü verir. Seçenek yoksa None verir."""
+    for i, a in enumerate(argumanlar):
+        if a == "-d":
+            return argumanlar[i + 1] if i + 1 < len(argumanlar) else None
+        if a.startswith("-d") and len(a) > 2:
+            return a[2:]
+    return None
 
 
 def kabuk_betigi(argumanlar):
@@ -333,7 +543,13 @@ def hedefleri_bul(olay, denetim):
         workdir = girdi.get("workdir")
         if isinstance(workdir, str) and workdir:
             cwd = denetim.yol(workdir, cwd) or cwd
-        return bash_hedefleri(komut_metni(girdi), cwd, denetim)
+        komut = komut_metni(girdi)
+        hedefler = bash_hedefleri(komut, cwd, denetim)
+        # Codex apply_patch komutunu kabuktan da çağırır. Yama heredoc ya da argümandır.
+        if APPLY_PATCH.search(" ".join(metinler(girdi.get("command", girdi.get("cmd"))))):
+            for metin in metinler(girdi):
+                hedefler.extend(denetim.yol(m, cwd) for m in PATCH_LINE.findall(metin))
+        return hedefler
     if arac == "apply_patch":
         hedefler = []
         for metin in metinler(girdi):
@@ -356,18 +572,20 @@ def neden_yaz(ev, oge):
 
 
 def main(argv=None):
+    test = False
     try:
         # Yanlış argüman da ajanı durdurmaz. argparse hata verince SystemExit atar.
         parser = argparse.ArgumentParser(add_help=False)
         parser.add_argument("--ajan", default="claude")
-        parser.parse_known_args(argv)
+        parser.add_argument("--test", action="store_true")
+        test = parser.parse_known_args(argv)[0].test
     except (Exception, SystemExit):  # noqa: BLE001
         pass
     try:
         olay = json.loads(sys.stdin.read() or "{}")
         if not isinstance(olay, dict):
             return 0
-        denetim = Denetim(ev_klasoru())
+        denetim = Denetim(ev_klasoru(test))
         for hedef in hedefleri_bul(olay, denetim):
             oge = denetim.yeni_kok_ogesi(hedef)
             if oge:
