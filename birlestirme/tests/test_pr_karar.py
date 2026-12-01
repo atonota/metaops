@@ -39,6 +39,58 @@ def pull(**override):
     return pr
 
 
+class RiskyPullFiles(unittest.TestCase):
+    def decide_from_files(self, repo, pages, *, ultrafix=False):
+        config = settings(ultrafix_max_age_hours=None)
+        raw = {
+            "number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
+            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "labels": [{"name": "ultrafix"}] if ultrafix else [],
+            "statusCheckRollup": GREEN,
+            "files": [{"path": item["filename"]} for page in pages for item in page],
+        }
+
+        def github(*args):
+            if args[1] == f"repos/{repo}/pulls/7/files?per_page=100":
+                return pages
+            return []
+
+        with patch.object(pr_karar, "gh", side_effect=github):
+            pr = pr_karar.normalize(repo, raw, config, None)
+        return pr_karar.decide(pr, config)
+
+    def test_corecore_source_change_requires_secops(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": path, "status": "modified"}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+        self.assertNotEqual(self.decide_from_files("karacaismail/metaops", pages)["rule"], "K-09")
+
+    def test_old_risky_path_on_later_page_requires_secops(self):
+        path = ".github/workflows/ci.yml"
+        pages = [[{"filename": "README.md", "status": "modified"}],
+                 [{"filename": "docs/ci.yml", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_risky_file_stops_ultrafix(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": "dev/source.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages, ultrafix=True)
+        self.assertEqual(result["rule"], "K-21")
+        self.assertEqual(result["owner"], "Committer")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_exact_shared_path_requires_secops(self):
+        path = "birlestirme/pr_karar.py"
+        pages = [[{"filename": "birlestirme/karar.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("karacaismail/metaops", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+
 class Decide(unittest.TestCase):
     def rule(self, pr, **kwargs):
         return pr_karar.decide(pr, kwargs.pop("settings", settings()), **kwargs)["rule"]
