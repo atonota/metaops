@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.5. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -345,6 +345,42 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 
 Riskli yol listesini System Architect ve SecOps genişletir.
 
+#### Bütün depolarda riskli yollar
+
+- `.github/**`
+- `.propr/**`
+- `birlestirme/pr_karar.py`
+- `birlestirme/kurallar.json`
+
+#### Yalnız `atonota/corecore` deposunda riskli yollar
+
+Betik eski `metafrappe/backend` adını da aynı depo sayar.
+Betik depo adında büyük ve küçük harf ayrımı yapmaz.
+Bu yollar ortak listeye ek olarak geçerlidir.
+K-09 ve K-21 aynı yolları denetler.
+
+- `dev/ai_readiness/scheduler_allow_list.py`
+- `dev/ai_readiness/gate.py`
+- `dev/ai_readiness/hook_validation.py`
+- `apps/platform_core/platform_core/access/reports.py`
+- `apps/platform_core/platform_core/hooks.py`
+- `apps/platform_core/platform_core/ai/policy.py`
+- `apps/platform_core/platform_core/access/tests/test_auto_email_report.py`
+- `apps/platform_core/platform_core/access/tests/test_report_rules.py`
+- `apps/platform_core/platform_core/access/test_link_search.py`
+- `apps/platform_core/platform_core/identity/tests/mobile_stub.py`
+
+SecOps, izin listesi değişen dalın yerel kopyasını denetler.
+`CORECORE_KOPYA` değişkenine o kopyanın yolunu yazın.
+
+```sh
+CORECORE_KOPYA=/yerel/corecore python3 -I -B -m unittest discover -s birlestirme/tests -p test_k09_scheduler_paths.py
+```
+
+Yeni bir izinli dosya eksikse SecOps onay vermez.
+Yazar önce bu depodaki riskli yol listesini günceller.
+Yazar izin listesi değişikliğini ilk PR birleşince incelemeye sunar.
+
 ### K-10
 
 Bu kural şu koşulda çalışır:
@@ -663,3 +699,4 @@ Diğer her şey aynı kalır:
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
+- 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
