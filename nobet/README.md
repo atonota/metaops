@@ -9,6 +9,7 @@ Tasarım AJA-4267 işindedir. Yetki kararı AJA-4268 işindedir.
 - `nobet.py` nöbetin giriş betiğidir.
 - `baglanti_karti_reddet.py` gereksiz "Connect Anthropic" kartını reddeder.
 - `kota_beklemesi_ac.py` Paperclip'in beklettiği ajanları açar.
+- `../orkestrator/olu_calisma_kapat.cjs` ölü çalışma kayıtlarını kapatır. Nöbet bu dosyayı bu yoldan çağırır. İkinci kopya yoktur.
 - `paperclip_baglanti.py` ortak bağlantı kodunu tutar.
 - `tests/` klasöründe testler ve sahte Paperclip vardır.
 
@@ -32,8 +33,10 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 
 | Değişken | Anlamı | Varsayılan |
 | --- | --- | --- |
-| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Okuma için zorunludur. | yok |
-| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. | Paperclip'in npx önbelleğinde aranır. |
+| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Ölü çalışma adımı için zorunludur. | yok |
+| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Ölü çalışma adımı için zorunludur. | yok |
+| `OLU_CALISMA_MIN_SANIYE` | Ölü çalışma adımı yalnız bu kadar saniyeden eski kayıtlara bakar. | `180` |
+| `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
 | `PAPERCLIP_COMPANY_ID` | Bu şirketin kimliği. Kart betiği yalnız bu şirketin kartına bakar. | yok |
 | `NOBET_DURUM_DIR` | Durum, kilit ve günlük dosyalarının klasörü. | `~/.config/claude-denetim/nobet` |
@@ -62,6 +65,18 @@ Nöbet yalnız havuzun iki dosyasını okur:
 
 Oran sınırdaysa ve hesap açıksa nöbet "DİKKAT" yazar.
 
+## Ölü çalışma adımı
+
+Ölü çalışma kaydı şudur: Paperclip kaydı "running" der. Ama kaydın süreci artık yoktur.
+
+1. Nöbet `olu_calisma_kapat.cjs --apply` komutunu ön planda çalıştırır. Komutun süre sınırı vardır.
+2. Betik yalnız `OLU_CALISMA_MIN_SANIYE` kadar eski kayıtlara bakar.
+3. Betik yalnız süreci ölmüş kaydı Paperclip API ile iptal eder. Canlı sürecin kaydına dokunmaz.
+4. Kapatılan her kayıt nöbet günlüğüne yazılır.
+5. Adım hata verirse nöbetin diğer adımları yine çalışır.
+
+Betik veritabanını yalnız okur. `--apply` verilmezse yalnız listeler. Bağlantı adresi `PAPERCLIP_DB_URL` değişkeninden gelir. Şifre kodda yoktur.
+
 ## Yetki ve güvenlik
 
 Betikler Paperclip'e kimlik göndermez. Yerel Paperclip bu çağrıları yönetim kurulu sayar. Bu durum SecOps kararıyla kabul edildi.
@@ -74,12 +89,23 @@ Veritabanı yalnız okunur:
 
 Yazma işleri yalnız Paperclip API ile yapılır.
 
+Kart adımı (`cards_step`), şirketin işlerini Paperclip API üzerinden sayfa sayfa okur.
+Betik her işin kartlarını ve her uygun kartın kaynak çalışmasını API ile okur.
+Bu adım `PAPERCLIP_DB_URL` ve `PAPERCLIP_PG_MODULE` istemez.
+
+Kota beklemesi adımı (`release_step`), her ajanın çalışmalarını Paperclip API üzerinden okur.
+Bu adım veritabanı ayarı istemez.
+Bir ajanın listesi 1.000 kayda ulaşırsa betik “DİKKAT” yazar.
+Daha eski beklemeler bu listenin dışında kalabilir.
+Liste sınıra ulaşırsa betik yeni bir elle çalışma başlatmaz.
+
 Kart betiği bir kartı reddetmeden önce şunlara bakar:
 
-1. Kartın `source_run_id` alanındaki çalışma bulunmalıdır.
+1. Kartın `sourceRunId` alanındaki çalışma bulunmalıdır.
 2. O çalışmanın hata kodu `claude_auth_required` olmalıdır. Hata metni sınır hatası olmalıdır.
 3. Kartın `payload.serviceSlug` değeri `anthropic` olmalıdır.
-4. Kart bu şirketin kartı olmalıdır.
+4. Kart ve kaynak çalışma aynı işe ve bu şirkete ait olmalıdır.
+5. API, çalışmanın hata kodunu göstermelidir.
 
 Koşullardan biri tutmazsa betik kartı reddetmez. Betik "INCELE" yazar. Betik reddettiği her kartın kimliğini günlüğe yazar.
 

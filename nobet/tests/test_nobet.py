@@ -8,8 +8,9 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
-from yardim import NOBET, DutyCase, load
+from yardim import COMPANY, NOBET, DutyCase, load
 
 
 class DutyTests(DutyCase):
@@ -91,18 +92,51 @@ class DutyTests(DutyCase):
         for name in ("nobet-durum.json", "nobet.log", ".kilit"):
             self.assertFalse(os.path.exists(os.path.join(NOBET, name)), name)
 
+    def test_release_step_skips_when_opener_is_running(self):
+        command = ["pgrep", "-f", "kota_beklemesi_ac.py"]
+        with patch.object(self.mod.subprocess, "run",
+                          return_value=subprocess.CompletedProcess(command, 0)) as run, \
+                patch.object(self.mod, "load") as load_opener:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.mod.release_step({})
+        run.assert_called_once_with(command, capture_output=True)
+        load_opener.assert_not_called()
+        self.assertIn("Bu adım atlandı.", out.getvalue())
+
     def test_finishes_without_background_process(self):
         env = dict(os.environ)
         env.pop("PAPERCLIP_DB_URL", None)
-        env["PAPERCLIP_PG_MODULE"] = os.path.join(self.root, "pg-yok")
+        env.pop("PAPERCLIP_PG_MODULE", None)
+        env["NOBET_YUK_SINIR"] = "1000000"
+        path = f"/api/companies/{COMPANY}/issues?limit=100&sortField=id&sortDir=asc"
+        self.api.get_responses[path] = (200, [])
+        agents_path = f"/api/companies/{COMPANY}/agents"
+        self.api.get_responses[agents_path] = (200, [])
         env["NOBET_HESAPLAR"] = "02"
+        # Isolate the release step in the child. Keep the real leak check below.
+        pgrep = os.path.join(self.root, "pgrep")
+        with open(pgrep, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\n"
+                         'if [ "$#" -eq 2 ] && [ "$1" = -f ] && '
+                         '[ "$2" = kota_beklemesi_ac.py ]; then exit 1; fi\n'
+                         'exit 2\n')
+        os.chmod(pgrep, 0o700)
+        env["PATH"] = os.pathsep.join([self.root, os.environ.get("PATH", os.defpath)])
         proc = subprocess.run([sys.executable, "-I", os.path.join(NOBET, "nobet.py"), "--zorla"],
                               env=env, capture_output=True, text=True, timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("Nöbet bitti.", proc.stdout)
         left = subprocess.run(["pgrep", "-f", self.root], capture_output=True, text=True)
         self.assertEqual(left.stdout.strip(), "")
-        self.assertEqual(self.api.requests, [])
+        self.assertEqual(self.api.requests, [
+            {"method": "GET", "path": path},
+            {"method": "GET", "path": agents_path},
+        ])
+        self.assertIn("bekleyen baglanti karti yok", proc.stdout)
+        self.assertNotIn("DİKKAT: cards_step", proc.stdout)
+        self.assertNotIn("DİKKAT: release_step", proc.stdout)
+        self.assertNotIn("bir nedenle açılmış bağlantı kartı var", proc.stdout)
 
 
 class CapStepTests(DutyCase):

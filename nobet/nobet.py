@@ -7,14 +7,17 @@ file in the foreground at the start of a run:
 
     python3 -I <metaops>/nobet/nobet.py
 
-One run does four things and then exits:
+One run does five things and then exits:
 
   1. Reports the cap of the owner's account (pool name 01). It only reads the
      pool's 01.olcum and 01.dolu files. It never measures, closes or opens the
      account; the pool does that (design AJA-4267, section 2).
   2. Declines "Connect Anthropic" cards that a usage limit caused.
   3. Releases agents that Paperclip parked although the pool has a free account.
-  4. Prints the state of the pool.
+  4. Cancels run records whose process is gone (dead runs, AJA-4278). It calls
+     orkestrator/olu_calisma_kapat.cjs --apply in the foreground with a time
+     limit and writes every closed record to the duty log.
+  5. Prints the state of the pool.
 
 The file does real work at most once in ten minutes; a sooner call returns at
 once. Lines that start with "DİKKAT" tell the agent what to do next.
@@ -22,8 +25,9 @@ It creates no scheduled job and leaves no background process.
 
 Environment: NOBET_DURUM_DIR (state, lock and log), CLAUDE_HAVUZ_DIR (pool
 folder; its durum/ holds the markers), NOBET_SINIR (cap shown, default 0.58),
-NOBET_HESAPLAR (accounts, default "01 02 03 04 05 06") and the variables of
-paperclip_baglanti.py.
+NOBET_HESAPLAR (accounts, default "01 02 03 04 05 06"), OLU_CALISMA_MIN_SANIYE
+(minimum age of a dead record, default 180), OLU_CALISMA_SURE (time limit of
+that step in seconds, default 120) and the variables of paperclip_baglanti.py.
 """
 import fcntl
 import importlib.util
@@ -144,6 +148,33 @@ def release_step(state):
                 wait_seconds=int(os.environ.get("KOTA_AC_SURE") or 330))
 
 
+def dead_run_step(state):
+    """Cancel run records whose process is gone. Never raises."""
+    script = os.path.join(os.path.dirname(HERE), "orkestrator", "olu_calisma_kapat.cjs")
+    limit = int(os.environ.get("OLU_CALISMA_SURE") or 120)
+    env = dict(os.environ)
+    env.setdefault("OLU_CALISMA_MIN_SANIYE", "180")
+    try:
+        done = subprocess.run([os.environ.get("NOBET_NODE") or "node", script, "--apply"],
+                              capture_output=True, text=True, timeout=limit, env=env)
+    except subprocess.TimeoutExpired:
+        say("DİKKAT: Ölü çalışma adımı %d saniyede bitmedi. Bu durumu nöbet işine yazın." % limit)
+        return
+    except OSError as err:
+        say("DİKKAT: Ölü çalışma betiği başlamadı: %s. Bu durumu nöbet işine yazın." % str(err)[:160])
+        return
+    closed = 0
+    for line in done.stdout.splitlines():
+        if line.startswith("OLU KAYIT KAPANDI"):
+            closed += 1
+            say("Ölü çalışma kaydı kapatıldı: " + line[len("OLU KAYIT KAPANDI"):].strip())
+    for line in done.stderr.splitlines():
+        if line.strip():
+            say("DİKKAT: Ölü çalışma adımı: %s. Bu durumu nöbet işine yazın." % line.strip()[:200])
+    if closed == 0 and done.returncode == 0:
+        say("Kapatılacak ölü çalışma kaydı yok.")
+
+
 def pool_step(state):
     now = time.time()
     open_any = False
@@ -160,7 +191,7 @@ def pool_step(state):
         say("DİKKAT: Bütün Claude hesapları dolu. Proje sahibine bir soru kartı açın ve durumu bildirin.")
 
 
-STEPS = (cap_step, cards_step, release_step, pool_step)
+STEPS = (cap_step, cards_step, release_step, dead_run_step, pool_step)
 
 
 def main(argv=None, steps=None):

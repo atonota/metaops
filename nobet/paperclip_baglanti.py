@@ -9,8 +9,8 @@ All paths and addresses come from the environment:
                        (SecOps decision, AJA-4268).
   PAPERCLIP_DB_URL     Postgres connection string. Required for database reads.
                        It is never written to the repository, a log or argv.
-  PAPERCLIP_PG_MODULE  Path of the node "pg" module. When empty, the npx cache of
-                       the Paperclip install is searched (same method as
+  PAPERCLIP_PG_MODULE  Path of the node "pg" module. Required for database reads.
+                       No folder is searched (same rule as
                        orkestrator/olu_calisma_kapat.cjs).
   NOBET_DURUM_DIR      Folder for state, lock and log files
                        (default ~/.config/claude-denetim/nobet).
@@ -95,6 +95,16 @@ def log(text):
         handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
 
 
+def get(path):
+    """GET decoded JSON without logging response bodies or credentials."""
+    try:
+        with urllib.request.urlopen(api_base() + path, timeout=40) as res:
+            return res.status, json.load(res)
+    except urllib.error.HTTPError as err:
+        with err:
+            return err.code, None
+
+
 def post(path, body=None):
     """POST to the Paperclip API. Returns (status, decoded JSON body)."""
     data = json.dumps(body if body is not None else {}).encode()
@@ -108,20 +118,11 @@ def post(path, body=None):
         return err.code, {"error": err.read()[:200].decode(errors="replace")}
 
 
-def find_pg_module(home=None):
+def find_pg_module():
     configured = os.environ.get("PAPERCLIP_PG_MODULE")
-    if configured:
-        return configured
-    root = os.path.join(home or os.path.expanduser("~"), ".npm", "_npx")
-    try:
-        entries = sorted(os.listdir(root))
-    except OSError:
-        entries = []
-    for entry in entries:
-        modules = os.path.join(root, entry, "node_modules")
-        if os.path.isdir(os.path.join(modules, "@paperclipai")) and os.path.isdir(os.path.join(modules, "pg")):
-            return os.path.join(modules, "pg")
-    raise RuntimeError("pg module not found; set PAPERCLIP_PG_MODULE")
+    if not configured:
+        raise RuntimeError("PAPERCLIP_PG_MODULE is not set; the pg module path is required")
+    return configured
 
 
 def check_read_only(query):
