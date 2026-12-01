@@ -14,14 +14,14 @@ class ReleaseTests(DutyCase):
         self.mod = load("kota_beklemesi_ac")
         self.api.responses["/api/agents/%s/heartbeat/invoke" % AGENT] = (202, {"id": "run-new-1"})
 
-    def run_main(self, runs=()):
+    def run_main(self, runs=(), load_average=low_load):
         out = io.StringIO()
         self.api.get_responses[f"/api/companies/{COMPANY}/agents"] = (200, [
             {"id": AGENT, "name": "Team B QA", "companyId": COMPANY},
         ])
         self.api.get_responses[self.list_path] = (200, list(runs))
         with contextlib.redirect_stdout(out):
-            code = self.mod.main(load=low_load, sleep=no_sleep, tries=1, wait_seconds=60)
+            code = self.mod.main(load=load_average, sleep=no_sleep, tries=1, wait_seconds=60)
         return code, out.getvalue()
 
     list_path = f"/api/companies/{COMPANY}/heartbeat-runs?agentId={AGENT}&limit=1000"
@@ -80,6 +80,26 @@ class ReleaseTests(DutyCase):
         self.assertEqual(self.retries(), ["/api/issues/AJA-1/scheduled-retry/retry-now"])
         self.assertIn("/api/heartbeat-runs/run-queued-1", self.api.paths())
 
+    def test_manual_run_created_during_load_check_is_reused(self):
+        waiting = self.heartbeat("run-queued-1", "queued", invocationSource="on_demand")
+        self.set_state("run-queued-1", "succeeded")
+        before = [self.held(1), self.quota_failure()]
+
+        def load_average():
+            self.api.get_responses[self.list_path] = (200, before + [waiting])
+            return low_load()
+
+        self.run_main(before, load_average)
+        self.assertEqual(self.invokes(), [])
+        self.assertEqual(self.retries(), ["/api/issues/AJA-1/scheduled-retry/retry-now"])
+
+    def test_active_run_without_invocation_source_blocks_new_invocation(self):
+        active = self.heartbeat("unverified", "running")
+        _, out = self.run_main([self.held(1), self.quota_failure(), active])
+        self.assertIn("DİKKAT", out)
+        self.assertEqual(self.invokes(), [])
+        self.assertEqual(self.retries(), [])
+
     def test_success_newer_than_quota_failure_needs_no_manual_run(self):
         recent = self.heartbeat("success", "succeeded", finishedAt="2026-12-01T00:00:00Z")
         self.run_main([self.held(1), self.quota_failure(), recent])
@@ -90,7 +110,7 @@ class ReleaseTests(DutyCase):
         code, out = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn(self.list_path, self.api.paths())
-        self.assertIn("yok", out)
+        self.assertIn("bekletilen iş bulunmadı", out)
 
     def test_one_thousand_runs_warn_with_agent_name(self):
         runs = [self.heartbeat(f"run-{i}", "succeeded") for i in range(1000)]
@@ -98,6 +118,14 @@ class ReleaseTests(DutyCase):
         self.assertIn("DİKKAT", out)
         self.assertIn("Team B QA", out)
         self.assertIn(self.list_path, self.api.paths())
+
+    def test_capped_list_does_not_trigger_new_manual_run(self):
+        runs = [self.held(1), self.quota_failure()]
+        runs.extend(self.heartbeat(f"run-{i}", "cancelled") for i in range(998))
+        _, out = self.run_main(runs)
+        self.assertIn("DİKKAT", out)
+        self.assertEqual(self.invokes(), [])
+        self.assertEqual(self.retries(), [])
 
     def test_unverified_run_cannot_trigger_mutations(self):
         held = self.held(1)

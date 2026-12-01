@@ -98,6 +98,8 @@ class DutyTests(DutyCase):
         env["NOBET_YUK_SINIR"] = "1000000"
         path = f"/api/companies/{COMPANY}/issues?limit=100&sortField=id&sortDir=asc"
         self.api.get_responses[path] = (200, [])
+        agents_path = f"/api/companies/{COMPANY}/agents"
+        self.api.get_responses[agents_path] = (200, [])
         env["NOBET_HESAPLAR"] = "02"
         proc = subprocess.run([sys.executable, "-I", os.path.join(NOBET, "nobet.py"), "--zorla"],
                               env=env, capture_output=True, text=True, timeout=120)
@@ -105,9 +107,13 @@ class DutyTests(DutyCase):
         self.assertIn("Nöbet bitti.", proc.stdout)
         left = subprocess.run(["pgrep", "-f", self.root], capture_output=True, text=True)
         self.assertEqual(left.stdout.strip(), "")
-        self.assertEqual(self.api.requests, [{"method": "GET", "path": path}])
+        self.assertEqual(self.api.requests, [
+            {"method": "GET", "path": path},
+            {"method": "GET", "path": agents_path},
+        ])
         self.assertIn("bekleyen baglanti karti yok", proc.stdout)
         self.assertNotIn("DİKKAT: cards_step", proc.stdout)
+        self.assertNotIn("DİKKAT: release_step", proc.stdout)
         self.assertNotIn("bir nedenle açılmış bağlantı kartı var", proc.stdout)
 
 

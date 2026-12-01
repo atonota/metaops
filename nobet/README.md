@@ -33,8 +33,8 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 
 | Değişken | Anlamı | Varsayılan |
 | --- | --- | --- |
-| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Kota beklemesi ve ölü çalışma adımları için zorunludur. | yok |
-| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Kota beklemesi ve ölü çalışma adımları için zorunludur. | yok |
+| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Ölü çalışma adımı için zorunludur. | yok |
+| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Ölü çalışma adımı için zorunludur. | yok |
 | `OLU_CALISMA_MIN_SANIYE` | Ölü çalışma adımı yalnız bu kadar saniyeden eski kayıtlara bakar. | `180` |
 | `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
@@ -93,9 +93,11 @@ Kart adımı (`cards_step`), şirketin işlerini Paperclip API üzerinden sayfa 
 Betik her işin kartlarını ve her uygun kartın kaynak çalışmasını API ile okur.
 Bu adım `PAPERCLIP_DB_URL` ve `PAPERCLIP_PG_MODULE` istemez.
 
-Kota beklemesi adımı (`release_step`) veritabanını kullanmaya devam eder.
-Paperclip API çalışma listesini 1.000 kayıtta keser ve sonraki sayfayı vermez.
-Bu yüzden kota beklemesi adımı, gereken tüm çalışmaları API ile bulamaz.
+Kota beklemesi adımı (`release_step`), her ajanın çalışmalarını Paperclip API üzerinden okur.
+Bu adım veritabanı ayarı istemez.
+Bir ajanın listesi 1.000 kayda ulaşırsa betik “DİKKAT” yazar.
+Daha eski beklemeler bu listenin dışında kalabilir.
+Liste sınıra ulaşırsa betik yeni bir elle çalışma başlatmaz.
 
 Kart betiği bir kartı reddetmeden önce şunlara bakar:
 
