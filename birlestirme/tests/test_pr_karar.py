@@ -39,6 +39,75 @@ def pull(**override):
     return pr
 
 
+class RiskyPullFiles(unittest.TestCase):
+    def decide_from_files(self, repo, pages, *, ultrafix=False, current_head="abc123"):
+        config = settings(ultrafix_max_age_hours=None)
+        raw = {
+            "number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
+            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "labels": [{"name": "ultrafix"}] if ultrafix else [],
+            "statusCheckRollup": GREEN,
+            "files": [{"path": item["filename"]} for page in pages for item in page],
+        }
+
+        def github(*args):
+            if args[1] == f"repos/{repo}/pulls/7/files?per_page=100":
+                return pages
+            if args[:2] == ("pr", "view"):
+                return {"headRefOid": current_head}
+            return []
+
+        with patch.object(pr_karar, "gh", side_effect=github):
+            pr = pr_karar.normalize(repo, raw, config, None)
+        return pr_karar.decide(pr, config)
+
+    def test_corecore_source_change_requires_secops(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": path, "status": "modified"}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+        self.assertNotEqual(self.decide_from_files("karacaismail/metaops", pages)["rule"], "K-09")
+
+    def test_old_risky_path_on_later_page_requires_secops(self):
+        path = ".github/workflows/ci.yml"
+        pages = [[{"filename": "README.md", "status": "modified"}],
+                 [{"filename": "docs/ci.yml", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_risky_file_stops_ultrafix(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": "dev/source.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages, ultrafix=True)
+        self.assertEqual(result["rule"], "K-21")
+        self.assertEqual(result["owner"], "Committer")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_exact_shared_path_requires_secops(self):
+        path = "birlestirme/pr_karar.py"
+        pages = [[{"filename": "birlestirme/karar.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("karacaismail/metaops", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+    def test_changed_head_stops_the_decision(self):
+        pages = [[{"filename": "README.md", "status": "modified"}]]
+        with self.assertRaisesRegex(SystemExit, "son commit'i değişti"):
+            self.decide_from_files("atonota/corecore", pages, current_head="def456")
+
+    def test_missing_old_path_stops_the_decision(self):
+        pages = [[{"filename": "README.md", "status": "renamed"}]]
+        with self.assertRaisesRegex(SystemExit, "eski yolunu vermedi"):
+            self.decide_from_files("atonota/corecore", pages)
+
+    def test_github_file_limit_stops_the_decision(self):
+        page = [{"filename": f"docs/{index}.md", "status": "modified"} for index in range(100)]
+        with self.assertRaisesRegex(SystemExit, "GitHub sınırına ulaştı"):
+            self.decide_from_files("atonota/corecore", [page] * 30)
+
+
 class Decide(unittest.TestCase):
     def rule(self, pr, **kwargs):
         return pr_karar.decide(pr, kwargs.pop("settings", settings()), **kwargs)["rule"]
@@ -292,7 +361,7 @@ class TargetBranch(unittest.TestCase):
         raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
                "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
                "baseRefName": "backend"}
-        with patch.object(pr_karar, "gh", return_value=[]):
+        with patch.object(pr_karar, "gh", side_effect=[[], [], raw]):
             pr = pr_karar.normalize("atonota/corecore", raw, settings(), "fixture")
         self.assertEqual(pr["base"], "backend")
 
@@ -564,7 +633,7 @@ class ThirdReviewFindings(unittest.TestCase):
         raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
                "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
                "baseRefName": ""}
-        with patch.object(pr_karar, "gh", return_value=[]):
+        with patch.object(pr_karar, "gh", side_effect=[[], [], raw]):
             self.assertEqual(pr_karar.normalize("r/x", raw, settings(), "fixture")["base"], "")
 
     def test_v2b_empty_target_name_asks_github_nothing_about_a_branch(self):
@@ -577,7 +646,7 @@ class ThirdReviewFindings(unittest.TestCase):
             asked.append(" ".join(args))
             if args[0] == "pr":
                 return raw
-            if args[1].endswith("/commits"):
+            if args[1].endswith(("/commits", "/files?per_page=100")):
                 return []
             raise AssertionError("dal sorulmamalı: %s" % args[1])
 

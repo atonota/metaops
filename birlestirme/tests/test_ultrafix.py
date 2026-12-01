@@ -150,7 +150,7 @@ class UltrafixWaits(unittest.TestCase):
         config = settings()
         repo = "atonota/corecore"
         timestamp = "2026-11-30T10:00:00Z"
-        with patch.object(pr_karar, "gh", return_value=[]):
+        with patch.object(pr_karar, "gh", side_effect=lambda command, *args: raw if command == "pr" else []):
             with patch.object(pr_karar, "label_time", return_value=timestamp) as read_label:
                 config["ultrafix_max_age_hours"] = None
                 pr_karar.normalize(repo, raw, config, None)

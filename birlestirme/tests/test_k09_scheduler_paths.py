@@ -33,7 +33,7 @@ class SchedulerPaths(unittest.TestCase):
 
     def test_other_path_and_repository_keep_their_decision(self):
         for repo, path in (
-            ("atonota/corecore", "dev/ai_readiness/source.py"),
+            ("atonota/corecore", "dev/ai_readiness/source.py.bak"),
             ("atonota/corecore", ALLOW_LIST + ".bak"),
             ("karacaismail/metaops", ALLOW_LIST),
         ):
@@ -88,5 +88,10 @@ class SchedulerPathLists(unittest.TestCase):
                 self.assertEqual(prefix.conversion, -1)
                 self.assertIsNone(prefix.format_spec)
                 paths.add(platform + ast.literal_eval(suffix))
-        paths.update((ALLOW_LIST, "dev/ai_readiness/gate.py", "dev/ai_readiness/hook_validation.py"))
+        paths.update((
+            ALLOW_LIST,
+            "dev/ai_readiness/gate.py",
+            "dev/ai_readiness/hook_validation.py",
+            "dev/ai_readiness/source.py",
+        ))
         self.assertEqual(paths, set(settings()["risky_paths_by_repository"][CORECORE]))
