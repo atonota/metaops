@@ -13,15 +13,24 @@ import sys
 import tempfile
 import time
 
-CODEX = os.environ.get("KLASOR_KANCASI_CODEX", "/Users/w6x/.local/bin/codex")
+CODEX = "/Users/w6x/.local/bin/codex"
 
 
-def hooks_list(home, bekleme=30):
+def codex_yolu(test=False):
+    """Codex programının yolunu verir. Ortam değişkeni yalnız test kipinde okunur.
+
+    Gerçek ortamda değişken yok sayılır. Böylece ortam başka bir program seçemez (SecOps B-4).
+    """
+    deger = os.environ.get("KLASOR_KANCASI_CODEX") if test else None
+    return deger or CODEX
+
+
+def hooks_list(home, bekleme=30, test=False):
     env = dict(os.environ, CODEX_HOME=home)
     for ad in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"):
         env.pop(ad, None)
     calisma = tempfile.mkdtemp(prefix="klasor-kancasi-hooks-")
-    p = subprocess.Popen([CODEX, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen([codex_yolu(test), "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=env, text=True, cwd=calisma)
 
     def gonder(nesne):

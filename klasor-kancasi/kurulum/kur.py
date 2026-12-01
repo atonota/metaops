@@ -22,6 +22,8 @@ ORNEK = os.path.join(os.path.dirname(BURASI), "ornek")
 KURULUM = "/Users/w6x/.local/share/klasor-kancasi"
 KAYNAK_YOL = "klasor-kancasi/kanca.py"
 IZ = "klasor-kancasi/kanca.py"
+# Tam ad yazılır. Yerel "origin/main" adlı dal ana dal sayılmaz (SecOps B-2).
+ANA = "refs/remotes/origin/main"
 
 
 def ornek_kaydi(tur):
@@ -32,12 +34,23 @@ def ornek_kaydi(tur):
 
 def yedekle(yol, yedek):
     """Dosyanın içeriğini yedek klasörüne kopyalar. Bağlantının hedefi kopyalanır."""
+    """Yedek klasörü 0700, yedek dosyası 0600 izniyle yazılır (SecOps B-3).
+    Ayar dosyasında kişisel bilgi olabilir. Yedeği yalnız sahibi okur.
+    """
     if not yedek or not os.path.exists(yol):
         return None
-    os.makedirs(yedek, exist_ok=True)
+    if not os.path.isdir(yedek):
+        # Var olan klasörün iznine dokunulmaz. Yeni klasör umask'tan bağımsız 0700 olur.
+        os.makedirs(yedek, mode=0o700)
+        os.chmod(yedek, 0o700)
     ad = yol.strip("/").replace("/", "__")
     hedef = os.path.join(yedek, ad)
-    shutil.copyfile(yol, hedef)
+    if os.path.lexists(hedef):
+        os.unlink(hedef)
+    fd = os.open(hedef, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as hedef_dosya, open(yol, "rb") as kaynak_dosya:
+        os.fchmod(hedef_dosya.fileno(), 0o600)
+        shutil.copyfileobj(kaynak_dosya, hedef_dosya)
     return hedef
 
 
@@ -46,7 +59,7 @@ def git(depo, *argumanlar):
                           capture_output=True).stdout
 
 
-def kopya(depo, commit, hedef_klasor, yedek, ana="origin/main"):
+def kopya(depo, commit, hedef_klasor, yedek, ana=ANA):
     tam = git(depo, "rev-parse", "--verify", commit + "^{commit}").decode().strip()
     # Yalnız ana dala girmiş commit kurulur (SecOps B-7).
     subprocess.run(["git", "-C", depo, "merge-base", "--is-ancestor", tam, ana], check=True)

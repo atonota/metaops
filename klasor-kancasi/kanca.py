@@ -154,19 +154,25 @@ def parcala(komut):
 
     Tırnak, ters bölü ve # yorumu kabuktaki gibi okunur. [[ ]] ve (( ))
     içindeki < ve > karşılaştırmadır, yönlendirme değildir.
+
+    [[ yalnız komutun başında koşul açar. Koşul her komut ayırıcıda kapanır.
+    (( yalnız gerçek bir )) ile kapanırsa aritmetik sayılır (SecOps B-1).
     """
     cikti = []
     kelime, var, tirnakli = [], False, False
-    kosul = 0  # [[ ]] ya da (( )) içindeyiz.
+    kosul = 0  # [[ ]] içindeyiz.
+    aritmetik_son = 0  # Bu konuma kadar (( )) içindeyiz.
+    bas = True  # Sıradaki sözcük komutun ilk sözcüğüdür.
 
     def bitir_kelime():
-        nonlocal kelime, var, tirnakli, kosul
+        nonlocal kelime, var, tirnakli, kosul, bas
         if var:
             metin = "".join(kelime)
-            if not tirnakli and metin == "[[":
+            if not tirnakli and metin == "[[" and bas:
                 kosul += 1
             elif not tirnakli and metin == "]]" and kosul:
                 kosul -= 1
+            bas = bas and not tirnakli and metin in ANAHTAR
             cikti.append(_parca(metin, False))
         kelime, var, tirnakli = [], False, False
 
@@ -199,7 +205,7 @@ def parcala(komut):
         elif c == "#" and not var:
             while i < n and komut[i] != "\n":
                 i += 1
-        elif kosul and c in "<>":
+        elif (kosul or i < aritmetik_son) and c in "<>":
             kelime.append(c)
             var = True
             i += 1
@@ -207,15 +213,22 @@ def parcala(komut):
             # Yönlendirmeden hemen önceki sayı dosya numarasıdır. Örnek: 2>.
             if c in "<>" and var and not tirnakli and "".join(kelime).isdigit():
                 kelime, var = [], False
+            onceki_dolar = var and not tirnakli and "".join(kelime).endswith("$")
             bitir_kelime()
             j = i
             while j < n and komut[j] in PUNCT:
                 j += 1
             isaret = komut[i:j]
-            if isaret.startswith("((") and aritmetik_mi(cikti):
-                kosul += 1
-            elif isaret.startswith("))") and kosul:
-                kosul -= 1
+            k = isaret.find("((")
+            on = isaret[:k] if k > 0 else ""
+            if k >= 0 and i + k >= aritmetik_son and (
+                    (k == 0 and (bas or onceki_dolar))
+                    or (on and not any(a in on for a in "<>()"))):
+                # Örnek: "true;((3>2))" işaretinde (( ayırıcıdan sonra gelir.
+                aritmetik_son = aritmetik_sonu(komut, i + k + 2)
+            if any(a in isaret for a in (";", "|", "&", "\n")):
+                kosul = 0
+            bas = not any(a in isaret for a in "<>")
             cikti.append(_parca(isaret, True))
             i = j
         else:
@@ -226,9 +239,43 @@ def parcala(komut):
     return cikti
 
 
-def aritmetik_mi(cikti):
-    """(( komut başında ya da $(( içinde aritmetiktir. Örnek: x=$((3>2))."""
-    return not cikti or cikti[-1].isaret or cikti[-1].endswith("$")
+def aritmetik_sonu(komut, i):
+    """(( sonrasındaki eş )) işaretinin bittiği konumu verir. Eş yoksa 0 verir.
+
+    Örnek: "((3>2))" aritmetiktir. "((echo hi) )" iç içe alt kabuktur.
+    Tırnak ve ters bölü kabuktaki gibi atlanır.
+    """
+    n, derinlik = len(komut), 0
+    while i < n:
+        c = komut[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            j = komut.find("'", i + 1)
+            if j < 0:
+                return 0
+            i = j + 1
+            continue
+        if c == '"':
+            i += 1
+            while i < n and komut[i] != '"':
+                i += 2 if komut[i] == "\\" else 1
+            if i >= n:
+                return 0
+            i += 1
+            continue
+        if c == "(":
+            derinlik += 1
+        elif c == ")":
+            if derinlik:
+                derinlik -= 1
+            elif komut.startswith("))", i):
+                return i + 2
+            else:
+                return 0
+        i += 1
+    return 0
 
 
 def isaret_mi(tok):

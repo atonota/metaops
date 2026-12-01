@@ -92,7 +92,9 @@ Aşağıdaki adımları sırayla yapın. Örneklerde iş numarası `AJA-0000` ya
      --yedek /Users/w6x/Developer/ajan-calisma/AJA-0000/yedek
    ```
 
-   Betik commit `origin/main` dalında değilse durur. Betik eski `kanca.py` ve `KAYNAK` dosyasını yedekler. Yeni dosya salt okunur olur. `KAYNAK` dosyası commit'i ve SHA-256 özetini tutar.
+   Betik commit `origin/main` dalında değilse durur. Betik uzak dalın tam adını kullanır: `refs/remotes/origin/main`. Yerelde aynı adla açılmış dal sayılmaz. Betik eski `kanca.py` ve `KAYNAK` dosyasını yedekler. Yeni dosya salt okunur olur. `KAYNAK` dosyası commit'i ve SHA-256 özetini tutar.
+
+   Yedek klasörünü betik açarsa klasörün izni `0700` olur. Yedek dosyalarının izni `0600` olur. Böylece yedeği yalnız siz okursunuz.
 
 5. Kanca kaydını ayar dosyalarına ekleyin:
 
