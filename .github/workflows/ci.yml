@@ -33,6 +33,8 @@ jobs:
         run: python3 -I -m unittest discover -s gorev-sablonu/tests
       - name: Duty script tests
         run: python3 -I -B -m unittest discover -s nobet/tests
+      - name: Folder hook tests
+        run: python3 -I -B -m unittest discover -s klasor-kancasi/tests
 
   kimlik-denetimi:
     name: kimlik-denetimi

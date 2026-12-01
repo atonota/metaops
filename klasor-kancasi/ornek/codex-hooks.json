@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B /Users/w6x/Documents/metaops/klasor-kancasi/kanca.py --ajan codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
