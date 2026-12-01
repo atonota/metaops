@@ -643,6 +643,8 @@ Diğer her şey aynı kalır:
 
 ## Sürüm geçmişi
 
+- Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları yeni adları kullanır.
+
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
