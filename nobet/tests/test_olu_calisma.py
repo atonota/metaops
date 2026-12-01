@@ -1,5 +1,8 @@
 """Tests for the dead-run step (design AJA-4267 sections 5 and 6, work AJA-4278).
 
+Without PAPERCLIP_DB_URL the step reads the Paperclip API, warns about dead
+records and changes nothing (AJA-5024).
+
 orkestrator/olu_calisma_kapat.cjs is tested with a fake "pg" module and the
 fake Paperclip API. No test reaches a real database, Paperclip or account.
 """
@@ -8,10 +11,11 @@ import io
 import json
 import os
 import subprocess
-import tempfile
 import unittest
+import unittest.mock
+from datetime import datetime, timedelta, timezone
 
-from yardim import NOBET, DutyCase, load
+from yardim import COMPANY, NOBET, DutyCase, load
 
 ORKESTRATOR = os.path.join(os.path.dirname(NOBET), "orkestrator")
 SCRIPT = os.path.join(ORKESTRATOR, "olu_calisma_kapat.cjs")
@@ -205,6 +209,133 @@ class DeadRunStepTests(DeadRunBase):
         with contextlib.redirect_stdout(out):
             self.mod.main(["--zorla"], steps=[broken, after])
         self.assertEqual(called, ["after"])
+
+
+class DeadRunApiStepTests(DutyCase):
+    """Without a database address the step reads the API and only warns (AJA-5024)."""
+
+    LIVE = f"/api/companies/{COMPANY}/live-runs"
+
+    def setUp(self):
+        super().setUp()
+        self.mod = load("nobet")
+        self.live = []
+        self.api.get_responses[self.LIVE] = (200, self.live)
+
+    def add(self, run_id, name, pid, age=600, status="running", detail=None):
+        started = (datetime.now(timezone.utc) - timedelta(seconds=age)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        agent = "agent-" + run_id
+        self.live.append({"id": run_id, "companyId": COMPANY, "agentId": agent, "agentName": name,
+                          "status": status, "startedAt": started})
+        record = {"id": run_id, "companyId": COMPANY, "agentId": agent, "status": status,
+                  "startedAt": started, "processStartedAt": started, "processPid": pid}
+        record.update(detail or {})
+        self.api.get_responses["/api/heartbeat-runs/" + run_id] = (200, record)
+
+    def step(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.mod.dead_run_step({})
+        return out.getvalue()
+
+    def assert_read_only(self):
+        self.assertEqual(self.api.writes(), [])
+        self.assertTrue(self.api.requests)
+        self.assertEqual({r["method"] for r in self.api.requests}, {"GET"})
+
+    def test_no_database_address_reads_the_api_without_error(self):
+        self.assertNotIn("PAPERCLIP_DB_URL", os.environ)
+        out = self.step()
+        self.assertEqual(self.api.paths(), [self.LIVE])
+        self.assertNotIn("DİKKAT", out)
+        self.assertIn("Ölü çalışma kaydı yok.", out)
+
+    def test_live_processes_give_no_warning(self):
+        self.add("r-live", "Team SAFe RTE", os.getpid())
+        self.add("r-queued", "Team A QA", None, status="queued")
+        out = self.step()
+        self.assertNotIn("DİKKAT", out)
+        self.assertIn("/api/heartbeat-runs/r-live", self.api.paths())
+        self.assertNotIn("/api/heartbeat-runs/r-queued", self.api.paths())
+        self.assert_read_only()
+
+    def test_dead_record_warns_with_agent_name_and_run_id(self):
+        self.add("r-live", "Team SAFe RTE", os.getpid())
+        self.add("r-dead", "Team B QA", dead_pid())
+        out = self.step()
+        lines = [line for line in out.splitlines() if line.startswith("DİKKAT")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("Team B QA", lines[0])
+        self.assertIn("r-dead", lines[0])
+        self.assertIn("r-dead", self.log_text())
+        self.assertNotIn("r-live", out)
+
+    def test_dead_record_is_never_cancelled_or_changed(self):
+        self.add("r-dead", "Team B QA", dead_pid())
+        self.step()
+        self.assert_read_only()
+        self.assertEqual([p for p in self.api.paths() if "cancel" in p], [])
+
+    def test_young_dead_record_is_left_alone(self):
+        self.add("r-new", "Team B QA", dead_pid(), age=30)
+        self.assertNotIn("DİKKAT", self.step())
+
+    def test_minimum_age_variable_is_used(self):
+        self.add("r-dead", "Team B QA", dead_pid(), age=300)
+        os.environ["OLU_CALISMA_MIN_SANIYE"] = "900"
+        try:
+            self.assertNotIn("DİKKAT", self.step())
+        finally:
+            del os.environ["OLU_CALISMA_MIN_SANIYE"]
+
+    def test_record_that_finished_meanwhile_is_not_reported(self):
+        self.add("r-done", "Team B QA", dead_pid(), detail={"status": "succeeded"})
+        self.assertNotIn("DİKKAT", self.step())
+
+    def test_running_record_without_process_number_warns(self):
+        self.add("r-nopid", "Team B QA", None)
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertIn("Team B QA", out)
+        self.assertIn("r-nopid", out)
+        self.assert_read_only()
+
+    def test_full_live_list_warns(self):
+        for number in range(50):
+            self.add("r-%02d" % number, "Team A QA", None, status="queued")
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertIn("50", out)
+        self.assert_read_only()
+
+    def test_list_below_the_limit_does_not_warn(self):
+        for number in range(49):
+            self.add("r-%02d" % number, "Team A QA", None, status="queued")
+        self.assertNotIn("DİKKAT", self.step())
+
+    def test_unreadable_list_warns_and_does_not_raise(self):
+        self.api.get_responses[self.LIVE] = (500, {})
+        self.assertIn("DİKKAT", self.step())
+        self.assert_read_only()
+
+    def test_record_of_another_company_stops_the_step_with_a_warning(self):
+        self.add("r-other", "Team B QA", dead_pid())
+        self.live[0]["companyId"] = "22222222-2222-2222-2222-222222222222"
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertNotIn("r-other", out)
+
+    def test_remote_paperclip_is_not_checked(self):
+        # A process number only means something on the machine Paperclip runs on.
+        os.environ["PAPERCLIP_API"] = "http://paperclip.invalid/api"
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertEqual(self.api.requests, [])
+
+    def test_api_path_does_not_start_the_cancel_script(self):
+        with unittest.mock.patch.object(self.mod.subprocess, "run") as run_script:
+            self.step()
+        run_script.assert_not_called()
 
 
 class SingleCopyTests(unittest.TestCase):
