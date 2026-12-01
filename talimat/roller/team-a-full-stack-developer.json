@@ -1,0 +1,52 @@
+{
+  "ad": "Team A Full Stack Developer",
+  "anahtar": "team-a-full-stack-developer",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Full stack geliştirici",
+    "yonetici": "Team A PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "propr-gelistirici"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "yerel-test"
+    },
+    {
+      "ortak": "propr-review"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "uygulayici-a"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

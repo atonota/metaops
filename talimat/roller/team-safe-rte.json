@@ -1,0 +1,44 @@
+{
+  "ad": "Team SAFe RTE",
+  "anahtar": "team-safe-rte",
+  "takim": "Team SAFe",
+  "giris": {
+    "bicim": "safe",
+    "unvan": "Sürüm treni yöneticisi",
+    "yonetici": "Team SAFe Business Owner",
+    "bagli_ajanlar": [
+      "Team A Scrum Master",
+      "Team B Scrum Master"
+    ]
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr",
+      "ek": "rte"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

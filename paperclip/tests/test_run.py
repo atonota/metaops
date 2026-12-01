@@ -111,7 +111,7 @@ class RunScript(unittest.TestCase):
             "PAPERCLIP_WAIT_SECONDS": "1",
             "FAKE_RECORD": self.record,
             # Keep every test away from the live database.
-            "PAPERCLIP_DB_PORT": str(free_port()),
+            "PAPERCLIP_DB_URL": "postgres://fake.invalid:%d/db" % free_port(),
             "PAPERCLIP_PG_MODULE": self.fake_pg,
         }
         env.update(extra)

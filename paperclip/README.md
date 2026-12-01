@@ -27,6 +27,8 @@ Sunucu yanıt verince `run.sh` şu işi yapar:
 2. Süreci olmayan kayıt kapanır. İş kuyruğa döner.
 3. Süreci olan kayıt açık kalır.
 
+`olu_calisma_kapat.cjs` iki ortam değişkeni ister: `PAPERCLIP_PG_MODULE` ve `PAPERCLIP_DB_URL`. İkisini yerel ayar dosyasına yazın. Değişken yoksa betik açık bir hatayla çıkar. Sunucu yine açılır.
+
 Karar yalnız sürecin var olup olmadığına göre verilir. Bu kuralda süre sınırı yoktur. Kural bütün ajanları kapsar.
 
 Kapatma başarısız olursa sunucu yine çalışır. Betik hatayı bekçi kaydına yazar. Örneğin "recovery failed" satırı yazılır.
@@ -99,4 +101,28 @@ Bir döngüde betik engelin kendisini saymaz. Sayılar eşitse iş numarasına g
 
 ```sh
 python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
+```
+
+## Bekleme kuralı betiği
+
+`bekleme_kurali_ekle.py` betiği "Bekleme kuralı" bölümünü ajan dosyalarına ekler. Kaynak işler AJA-3467 ve AJA-3479 kayıtlarıdır.
+
+- Kuralın metni `kurallar/bekleme-kurali.md` dosyasındadır. Betik metni yalnız bu dosyadan alır.
+- Betik hedefleri Paperclip ajan listesinden alır. Betik yol ya da joker kalıbı kabul etmez.
+- Betik varsayılan olarak deneme kipinde çalışır. Deneme kipi hiçbir dosyayı değiştirmez.
+- Yazmak için `--yaz` bayrağını verin. Betik önce her dosyanın yedeğini alır.
+- Betik eski 3. maddeyi yalnız tam metin eşleşirse değiştirir. Eşleşme yoksa betik dosyayı atlar ve rapora `eslesme-yok` yazar.
+- Eski 3. maddenin iki tam biçimi vardır. İkinci biçim şu cümleyle biter: "Örneğin açık kalan bir test sunucusunu kapatın."
+- "İş devri kuralı" bölümünde "arka planda" geçen satır olmayabilir. O zaman betik 3. maddeye dokunmaz. Betik yalnız yeni bölümü ekler.
+
+Deneme kipini şöyle çalıştırın:
+
+```bash
+python3 -I paperclip/bekleme_kurali_ekle.py --fark
+```
+
+Testleri şöyle çalıştırın:
+
+```bash
+python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
 ```

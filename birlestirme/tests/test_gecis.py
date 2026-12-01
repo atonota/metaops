@@ -43,6 +43,11 @@ class Transition(unittest.TestCase):
             path.write_text(f'{{"{REPO}#7":"{MAIN}","{REPO}#7":"{HEAD}"}}', encoding="utf-8")
             self.assertEqual(self.rule(path), "K-18")
 
+    def test_listed_stale_pr_keeps_red_target_gate(self):
+        pr = pull(head=HEAD, merge_state="BEHIND")
+        pr_karar.apply_paperclip_evidence(pr, settings(), {f"{REPO}#7": HEAD})
+        self.assertEqual(pr_karar.decide(pr, settings(), main_ci_red=True)["rule"], "K-16")
+
     def test_current_forward_fix_is_unavailable_to_legacy_pr(self):
         pr = pull(head=HEAD, forward_fix={"verified": True})
         listed = {f"{REPO}#7": HEAD}
@@ -188,6 +193,14 @@ class Registry(unittest.TestCase):
             "issue_id": "AJA-1", "author_agent_id": "author", "head": HEAD,
         })
         self.assertEqual(transition, {f"{REPO}#7": HEAD})
+
+    def test_preserves_check_aliases(self):
+        aliases = {REPO: {"branch-check": "pr-check"}}
+        registry, _ = pr_kayit_uret.build_records(
+            [(REPO, self.pr)], {"check_aliases": aliases}, "company",
+            {"committer"}, self.read,
+        )
+        self.assertEqual(registry["check_aliases"], aliases)
 
     def test_unassigned_author_is_rejected(self):
         self.issues["AJA-1"]["assigneeAgentId"] = "someone-else"

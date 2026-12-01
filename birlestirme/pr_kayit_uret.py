@@ -67,7 +67,7 @@ def no_committer_work(read, linked, committers):
 
 
 def build_records(pulls, existing, company, committers, read, *, freeze=True):
-    registry = {"ci_inputs": existing["ci_inputs"]} if "ci_inputs" in existing else {}
+    registry = {key: existing[key] for key in ("ci_inputs", "check_aliases") if key in existing}
     transition = {}
     for repo, pr in pulls:
         head = pr["head"]["sha"]
