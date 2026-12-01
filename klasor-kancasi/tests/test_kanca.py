@@ -176,6 +176,8 @@ class ClaudeKancasi(KancaCase):
             with self.subTest(komut=komut):
                 self.engellenir(self.ajan, "Bash", self.bash(komut))
         self.engellenir(self.ajan, "Write", {"file_path": degisik + "/a.log", "content": "x"})
+        if not os.path.exists(degisik):
+            return  # Linux diski harf büyüklüğünü ayırır. Var olan öğe orada başka addır.
         self.gecer(self.ajan, "Write", {"file_path": degisik + "/agents.md", "content": "x"})
         self.gecer(self.ajan, "Bash", self.bash("touch ~/developer/ajan-calisma/deneme/a.log"))
 

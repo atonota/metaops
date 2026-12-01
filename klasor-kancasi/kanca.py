@@ -19,8 +19,22 @@ import shlex
 import sys
 
 PUNCT = "();<>|&\n"
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+HEREDOC_AD = re.compile(r"-?[ \t]*(['\"]?)\\?([A-Za-z_][A-Za-z0-9_]*)\1")
 PATCH_LINE = re.compile(r"^\*\*\* (?:Add File|Move to): (.+?)\s*$", re.M)
+ATAMA = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Kabuk sözcükleri komut değildir. Arkalarındaki komut denetlenir.
+ANAHTAR = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until",
+           "!", "{", "}", "time", "esac"}
+ONEKLER = {"sudo", "command", "exec", "nohup", "nice", "builtin", "stdbuf"}
+# Bu seçenekler bir değer alır. Değer yol sayılmaz.
+DEGERLI = {
+    "env": {"-u", "-C", "-S"},
+    "xargs": {"-I", "-n", "-L", "-P", "-s", "-E", "-d", "-a"},
+    "mkdir": {"-m"},
+    "touch": {"-t", "-d", "-r", "-A"},
+}
+KABUKLAR = {"bash", "sh", "zsh", "dash", "ksh"}
+EN_DERIN = 3
 
 
 def ev_klasoru():
@@ -49,15 +63,20 @@ class Denetim:
         return os.path.normpath(ham)
 
     def yeni_kok_ogesi(self, hedef):
-        """Hedef bir kökte yeni öğe açıyorsa o öğenin yolunu verir."""
+        """Hedef bir kökte yeni öğe açıyorsa o öğenin yolunu verir.
+
+        macOS diski büyük ve küçük harfi aynı sayar. Kök bu yüzden harf
+        büyüklüğüne bakılmadan karşılaştırılır.
+        """
         if hedef is None:
             return None
         ust = os.path.realpath(os.path.dirname(hedef))
         tam = os.path.join(ust, os.path.basename(hedef))
         for kok in self.kokler:
-            if not tam.startswith(kok + os.sep):
+            onek = kok + os.sep
+            if tam[:len(onek)].lower() != onek.lower():
                 continue
-            ilk = tam[len(kok) + 1:].split(os.sep, 1)[0]
+            ilk = tam[len(onek):].split(os.sep, 1)[0]
             if not ilk:
                 continue
             oge = os.path.join(kok, ilk)
@@ -67,16 +86,42 @@ class Denetim:
 
 
 def heredoc_govdesini_at(metin):
-    """Heredoc gövdesi komut değildir. Gövdedeki > işareti yanlış alarm verir."""
-    satirlar = metin.split("\n")
-    cikti, bekle = [], []
-    for satir in satirlar:
-        if bekle:
+    """Heredoc gövdesi komut değildir. Gövdedeki > işareti yanlış alarm verir.
+
+    Tırnak içindeki << ve <<< işareti heredoc başlatmaz.
+    """
+    cikti, bekle, tirnak = [], [], None
+    for satir in metin.split("\n"):
+        if bekle and tirnak is None:
             if satir.strip() == bekle[0]:
                 bekle.pop(0)
             continue
         cikti.append(satir)
-        bekle.extend(m.group(2) for m in HEREDOC.finditer(satir))
+        i = 0
+        while i < len(satir):
+            c = satir[i]
+            if tirnak == "'":
+                if c == "'":
+                    tirnak = None
+            elif c == "\\":
+                i += 1
+            elif tirnak == '"':
+                if c == '"':
+                    tirnak = None
+            elif c in "'\"":
+                tirnak = c
+            elif c == "#" and (i == 0 or satir[i - 1] in " \t;&|("):
+                break
+            elif satir.startswith("<<<", i):
+                i += 2
+            elif satir.startswith("<<", i):
+                m = HEREDOC_AD.match(satir, i + 2)
+                if m:
+                    bekle.append(m.group(2))
+                    i = m.end() - 1
+                else:
+                    i += 1
+            i += 1
     return "\n".join(cikti)
 
 
@@ -91,62 +136,165 @@ def parcala(komut):
         return komut.split()
 
 
-def ayirici_mi(tok):
-    return tok and all(c in PUNCT for c in tok) and ">" not in tok and "<" not in tok
+def isaret_mi(tok):
+    return bool(tok) and all(c in PUNCT for c in tok)
+
+
+def secenekleri_at(ad, sozcukler):
+    """Seçenekleri ve seçeneğin aldığı değeri atar. Kalanlar yoldur."""
+    degerli = DEGERLI.get(ad, set())
+    kalan, atla = [], False
+    for s in sozcukler:
+        if atla:
+            atla = False
+            continue
+        if s.startswith("-") and s != "-":
+            atla = s in degerli
+            continue
+        kalan.append(s)
+    return kalan
+
+
+class KabukOkuyucu:
+    """Komutları sırayla okur. Her komutun yazma hedefi o anki klasöre bağlanır."""
+
+    def __init__(self, cwd, denetim, derinlik):
+        self.cwd = cwd
+        self.denetim = denetim
+        self.derinlik = derinlik
+        self.dizinler = []
+        self.altkabuk = []
+        self.hedefler = []
+        self.onceki = None
+
+    def oku(self, komut):
+        tokenler = parcala(heredoc_govdesini_at(komut))
+        sozcukler, yonler = [], []
+        i = 0
+        while i < len(tokenler):
+            tok = tokenler[i]
+            if not isaret_mi(tok):
+                sozcukler.append(tok)
+                i += 1
+                continue
+            # Birleşik işaretler ayrılır. Örnek: ");" ya da ")>".
+            while tok and tok[0] in "()" or (tok and tok[0] in ";&|\n" and ">" not in tok and "<" not in tok):
+                if tok[0] == "(":
+                    self.bitir(sozcukler, yonler, "(")
+                    self.altkabuk.append((self.cwd, list(self.dizinler)))
+                    tok = tok[1:]
+                elif tok[0] == ")":
+                    self.bitir(sozcukler, yonler, ")")
+                    if self.altkabuk:
+                        self.cwd, self.dizinler = self.altkabuk.pop()
+                    tok = tok[1:]
+                else:
+                    ayirici = tok.split("(")[0].split(")")[0]
+                    self.bitir(sozcukler, yonler, ayirici)
+                    tok = tok[len(ayirici):]
+                sozcukler, yonler = [], []
+            if not tok:
+                i += 1
+                continue
+            hedef = tokenler[i + 1] if i + 1 < len(tokenler) else ""
+            i += 2
+            if ">" in tok:
+                if tok.endswith("&") and (hedef.isdigit() or hedef == "-"):
+                    continue
+                yonler.append(hedef)
+        self.bitir(sozcukler, yonler, "")
+        return self.hedefler
+
+    def bitir(self, sozcukler, yonler, ayirici):
+        # Yönlendirme komut çalışmadan önce, o anki klasörde açılır.
+        for hedef in yonler:
+            self.hedefler.append(self.denetim.yol(hedef, self.cwd))
+        onceki, self.onceki = self.onceki, None
+        parca = list(sozcukler)
+        del sozcukler[:]
+        del yonler[:]
+        xargs = False
+        while parca:
+            ilk = parca[0]
+            ad = os.path.basename(ilk)
+            if ATAMA.match(ilk) or ilk in ANAHTAR:
+                parca = parca[1:]
+                while ilk == "time" and parca and parca[0].startswith("-"):
+                    parca = parca[1:]
+            elif ad in ONEKLER:
+                parca = secenekleri_at(ad, parca[1:]) if ad == "sudo" else parca[1:]
+                while parca and parca[0].startswith("-"):
+                    parca = parca[1:]
+            elif ad in ("env", "xargs"):
+                parca = self.onekten_sonra(ad, parca[1:])
+                xargs = xargs or ad == "xargs"
+            else:
+                break
+        if ayirici in ("|", "|&"):
+            self.onceki = parca
+        if not parca:
+            return
+        ad = os.path.basename(parca[0])
+        if xargs and onceki and os.path.basename(onceki[0]) in ("echo", "printf"):
+            parca = parca + secenekleri_at("echo", onceki[1:])
+        argumanlar = secenekleri_at(ad, parca[1:])
+        if ad == "cd":
+            if "-" not in argumanlar:
+                yeni = self.denetim.yol(argumanlar[0] if argumanlar else "~", self.cwd)
+                if yeni:
+                    self.cwd = yeni
+        elif ad == "pushd" and argumanlar:
+            yeni = self.denetim.yol(argumanlar[0], self.cwd)
+            if yeni:
+                self.dizinler.append(self.cwd)
+                self.cwd = yeni
+        elif ad == "popd":
+            if self.dizinler:
+                self.cwd = self.dizinler.pop()
+        elif ad in ("mkdir", "touch", "tee"):
+            self.hedefler.extend(self.denetim.yol(a, self.cwd) for a in argumanlar)
+        elif ad in ("cp", "mv", "ln", "install", "rsync") and len(argumanlar) >= 2:
+            hedef = self.denetim.yol(argumanlar[-1], self.cwd)
+            if hedef and os.path.isdir(hedef):
+                for kaynak in argumanlar[:-1]:
+                    self.hedefler.append(
+                        os.path.join(hedef, os.path.basename(kaynak.rstrip("/"))))
+            else:
+                self.hedefler.append(hedef)
+        elif ad in KABUKLAR and self.derinlik < EN_DERIN:
+            betik = kabuk_betigi(parca[1:])
+            if betik is not None:
+                ic = KabukOkuyucu(self.cwd, self.denetim, self.derinlik + 1)
+                self.hedefler.extend(ic.oku(betik))
+
+    @staticmethod
+    def onekten_sonra(ad, parca):
+        """env ve xargs seçeneklerini ve atamalarını atar. Kalan, çalışacak komuttur."""
+        degerli = DEGERLI[ad]
+        while parca:
+            s = parca[0]
+            if s.startswith("-") and s != "-":
+                parca = parca[2:] if s in degerli else parca[1:]
+            elif ad == "env" and ATAMA.match(s):
+                parca = parca[1:]
+            else:
+                break
+        return parca
+
+
+def kabuk_betigi(argumanlar):
+    """bash -c 'betik' biçiminde betiği verir. Biçim başkaysa None verir."""
+    for i, a in enumerate(argumanlar):
+        if not a.startswith("-"):
+            return None
+        if "c" in a[1:] and not a.startswith("--"):
+            return argumanlar[i + 1] if i + 1 < len(argumanlar) else None
+    return None
 
 
 def bash_hedefleri(komut, cwd, denetim):
     """Komutun yazacağı yolları verir: yönlendirme, mkdir, touch, tee, cp, mv, ln."""
-    hedefler = []
-    tokenler = parcala(heredoc_govdesini_at(komut))
-    komutlar, simdiki = [], []
-    i = 0
-    while i < len(tokenler):
-        tok = tokenler[i]
-        if ">" in tok and all(c in PUNCT for c in tok):
-            hedef = tokenler[i + 1] if i + 1 < len(tokenler) else ""
-            i += 2
-            if tok.endswith("&") and (hedef.isdigit() or hedef == "-"):
-                continue
-            hedefler.append(denetim.yol(hedef, cwd))
-            continue
-        if "<" in tok and all(c in PUNCT for c in tok):
-            i += 2
-            continue
-        if ayirici_mi(tok):
-            if simdiki:
-                komutlar.append(simdiki)
-            simdiki = []
-            i += 1
-            continue
-        simdiki.append(tok)
-        i += 1
-    if simdiki:
-        komutlar.append(simdiki)
-
-    for parca in komutlar:
-        while parca and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", parca[0]):
-            parca = parca[1:]
-        while parca and parca[0] in ("sudo", "command", "exec", "nohup", "env"):
-            parca = parca[1:]
-        if not parca:
-            continue
-        ad = os.path.basename(parca[0])
-        argumanlar = [a for a in parca[1:] if not a.startswith("-")]
-        if ad == "cd":
-            yeni = denetim.yol(argumanlar[0] if argumanlar else "~", cwd)
-            if yeni:
-                cwd = yeni
-        elif ad in ("mkdir", "touch", "tee"):
-            hedefler.extend(denetim.yol(a, cwd) for a in argumanlar)
-        elif ad in ("cp", "mv", "ln", "install", "rsync") and len(argumanlar) >= 2:
-            hedef = denetim.yol(argumanlar[-1], cwd)
-            if hedef and os.path.isdir(hedef):
-                for kaynak in argumanlar[:-1]:
-                    hedefler.append(os.path.join(hedef, os.path.basename(kaynak.rstrip("/"))))
-            else:
-                hedefler.append(hedef)
-    return hedefler
+    return KabukOkuyucu(cwd, denetim, 0).oku(komut)
 
 
 def metinler(deger):
@@ -161,7 +309,11 @@ def metinler(deger):
 
 
 def komut_metni(girdi):
-    komut = girdi.get("command") if isinstance(girdi, dict) else None
+    komut = None
+    if isinstance(girdi, dict):
+        komut = girdi.get("command")
+        if komut is None:
+            komut = girdi.get("cmd")
     if isinstance(komut, list):
         if len(komut) >= 3 and komut[-2] in ("-c", "-lc"):
             return komut[-1]
@@ -177,6 +329,10 @@ def hedefleri_bul(olay, denetim):
         yol = girdi.get("file_path") or girdi.get("notebook_path") or ""
         return [denetim.yol(yol, cwd)]
     if arac in ("Bash", "shell", "local_shell", "exec_command"):
+        # Codex exec_command komutu cmd alanında, klasörü workdir alanında verir.
+        workdir = girdi.get("workdir")
+        if isinstance(workdir, str) and workdir:
+            cwd = denetim.yol(workdir, cwd) or cwd
         return bash_hedefleri(komut_metni(girdi), cwd, denetim)
     if arac == "apply_patch":
         hedefler = []
@@ -200,9 +356,13 @@ def neden_yaz(ev, oge):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ajan", choices=("claude", "codex"), default="claude")
-    parser.parse_args(argv)
+    try:
+        # Yanlış argüman da ajanı durdurmaz. argparse hata verince SystemExit atar.
+        parser = argparse.ArgumentParser(add_help=False)
+        parser.add_argument("--ajan", default="claude")
+        parser.parse_known_args(argv)
+    except (Exception, SystemExit):  # noqa: BLE001
+        pass
     try:
         olay = json.loads(sys.stdin.read() or "{}")
         if not isinstance(olay, dict):

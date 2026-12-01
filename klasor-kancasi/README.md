@@ -12,7 +12,12 @@ Kanca bu iki klasörün köküne yeni öğe açmayı durdurur. Öğe dosya ya da
 - Claude'un `Write` ve `NotebookEdit` araçlarıyla kökte yeni dosya açmasını durdurur.
 - Kabuk komutlarını da denetler: `mkdir`, `touch`, `tee`, `cp`, `mv`, `ln`, `install` ve `rsync`.
 - Yönlendirmeyi de denetler: `>`, `>>`, `&>` ve `2>`.
-- `cd` komutundan sonraki göreli yolu da doğru klasöre bağlar.
+- `cd`, `pushd` ve `popd` komutundan sonraki göreli yolu doğru klasöre bağlar. Yönlendirme de bu klasöre bağlanır. Örneğin `cd ~ && echo x > a.log` durdurulur.
+- Kabuk kalıplarının içine de bakar. Örnekler: `if`, `for`, `while`, `{ }`, `( )`, `time`, `env A=1`, `xargs` ve `bash -c`.
+- `echo ~/a | xargs touch` biçiminde `echo` çıktısını da yol sayar.
+- Yolu harf büyüklüğüne bakmadan karşılaştırır. macOS diski büyük ve küçük harfi aynı sayar. Örneğin `touch ~/documents/c.log` durdurulur.
+- `<<<` işareti ve tırnak içindeki `<<` heredoc sayılmaz. Bu yüzden sonraki satırlar da denetlenir.
+- Codex'in `cmd` ve `workdir` alanlarını da okur.
 - Codex'in `apply_patch` aracında `*** Add File:` ve `*** Move to:` satırlarını denetler.
 
 ## Kanca neyi durdurmaz
@@ -26,6 +31,11 @@ Kanca durdurduğu işte nedeni Türkçe yazar. Mesaj doğru klasörü gösterir:
 ## Bilinen sınırlar
 
 - Kanca girdiyi anlayamazsa aracı durdurmaz. Bozuk bir kanca bütün ajanları durdurmasın diye bu seçildi.
+- Yanlış `--ajan` değeri de aracı durdurmaz.
+- Kanca dosyası yoksa ayar komutu 0 koduyla çıkar. Bu durumda araç çalışır.
+- Kanca şu komutların yazdığı yolu görmez: `cp -t`, `git clone`, `curl -o`, `dd of=` ve `tar -C`.
+- Kanca tırnak içindeki `>` işaretini ayırt edemez. Örneğin `echo ">" yok` komutu çalışma klasörü kökteyken durdurulur.
+- Kanca `#` yorumunu ve `[[ a > b ]]` karşılaştırmasını yönlendirme sanabilir. Bu yanlış engel yalnız çalışma klasörü kökteyken çıkar.
 - Kanca bir programın kendi içinde açtığı dosyayı göremez. Örneğin `python3 betik.py` komutunun yazdığı dosya denetlenmez.
 - Kanca bilinmeyen kabuk değişkenini açamaz. Örneğin `$KLASOR/x.log` yolu denetlenmez. `~`, `$HOME` ve `${HOME}` açılır.
 - Bu açıkları denetim betiği yakalar. Denetim betiği ayrı bir iştir.
@@ -58,5 +68,7 @@ Codex 01 hesabının `hooks.json` dosyası `~/.codex/hooks.json` dosyasına bağ
 Codex kancası `~/.codex/config.toml` dosyasında `HOOKS = true` ayarı ister. Codex yeni kancayı ilk açılışta onaya sunabilir.
 
 Ayar parçaları kancayı `/Users/w6x/Documents/metaops/klasor-kancasi/kanca.py` yolundan çalıştırır. Bu yol, dal ana dala girdikten sonra geçerli olur.
+
+Ayar komutu önce kanca dosyasına bakar. Dosya yoksa komut 0 koduyla çıkar ve araç çalışır. Örneğin çalışma kopyası başka bir dala geçerse ajanlar durmaz.
 
 Kanca Codex 0.171.0 sürümünün kanca biçimine göre yazıldı. Codex bu sürümde Claude ile aynı `permissionDecision` çıktısını kabul eder.
