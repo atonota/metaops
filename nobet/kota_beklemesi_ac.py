@@ -15,6 +15,7 @@ Reads and changes use the Paperclip API.
 KOTA_AC_DENEME sets the manual tries per agent, KOTA_AC_SURE the wait per try.
 """
 import concurrent.futures
+from datetime import datetime, timedelta, timezone
 import os
 import re
 import sys
@@ -24,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paperclip_baglanti as pc  # noqa: E402
 
 RUN_LIMIT = 1000
+RUN_HISTORY = timedelta(hours=24)
 ACTIVE_STATES = {"queued", "running"}
 HELD_REASON = "ai_connection_pool_wait"
 IDENTIFIER = re.compile(r"[a-zA-Z0-9_-]+")
@@ -48,15 +50,44 @@ def run_matches(run, company, agent):
     )
 
 
-def agent_runs(company, agent, name):
+def parse_date(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        date = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    return date if date.tzinfo is not None else None
+
+
+def company_agents(company, read_json=read):
+    if not valid_id(company):
+        raise RuntimeError("Paperclip şirket kimliği doğrulanamadı.")
+    entries = {}
+    for agent in read_json(f"/companies/{company}/agents", list):
+        if (not isinstance(agent, dict) or agent.get("companyId") != company
+                or not valid_id(agent.get("id")) or not isinstance(agent.get("name"), str)):
+            raise RuntimeError("Paperclip ajan kaydı doğrulanamadı.")
+        entries[agent["id"]] = agent["name"]
+    return entries
+
+
+def agent_runs(company, agent, read_json=read):
     path = f"/companies/{company}/heartbeat-runs?agentId={agent}&limit={RUN_LIMIT}"
-    runs = read(path, list)
-    if len(runs) >= RUN_LIMIT:
-        print(f"DİKKAT: {name} için 1.000 kayıt sınırına ulaşıldı. Eski beklemeler listede olmayabilir.",
-              flush=True)
+    runs = read_json(path, list)
     if not all(run_matches(run, company, agent) for run in runs):
         raise RuntimeError("Çalışma kayıtları ajan ve şirket bilgisiyle eşleşmedi.")
     return runs
+
+
+def warn_short_history(name, runs):
+    if len(runs) < RUN_LIMIT:
+        return
+    cutoff = datetime.now(timezone.utc) - RUN_HISTORY
+    if not any(date is not None and date <= cutoff
+               for date in (parse_date(run.get("createdAt")) for run in runs)):
+        print(f"DİKKAT: {name} için 1.000 kayıt son 24 saati kapsamayabilir. "
+              "Bazı bekleyen işler liste dışında kalmış olabilir.", flush=True)
 
 
 def held_issues(company, runs):
@@ -118,7 +149,7 @@ class Releaser:
         return len(runs) < RUN_LIMIT
 
     def manual_run(self, agent, name, runs):
-        """Reuse a live manual run or start one when the list is complete."""
+        """Reuse a live manual run or start one for a visible held issue."""
         if self.wait_cleared(runs):
             print(name, "bekleme kalkmis, elle calisma gerekmedi", flush=True)
             return True
@@ -129,7 +160,7 @@ class Releaser:
                 return False
             if run_id is None:
                 # The load gate can wait. Re-read before deciding to create a run.
-                runs = agent_runs(self.company, agent, name)
+                runs = agent_runs(self.company, agent)
                 if self.wait_cleared(runs):
                     return True
                 active = [run for run in runs if run["status"] in ACTIVE_STATES]
@@ -138,8 +169,6 @@ class Releaser:
                 waiting = [run for run in active if run["invocationSource"] == "on_demand"]
                 if waiting:
                     run_id = min(waiting, key=lambda row: row.get("createdAt") or "")["id"]
-                elif len(runs) >= RUN_LIMIT:
-                    return False
                 else:
                     status, body = self.post("/agents/%s/heartbeat/invoke" % agent, {})
                     run_id = body.get("id") if isinstance(body, dict) else None
@@ -162,7 +191,8 @@ class Releaser:
     def release(self, entry):
         agent, name = entry
         try:
-            runs = agent_runs(self.company, agent, name)
+            runs = agent_runs(self.company, agent)
+            warn_short_history(name, runs)
             issues = held_issues(self.company, runs)
             if issues:
                 self.release_issues(agent, name, issues, runs)
@@ -190,15 +220,7 @@ class Releaser:
 
 def main(post=None, load=None, sleep=None, tries=None, wait_seconds=None):
     company = os.environ.get("PAPERCLIP_COMPANY_ID")
-    if not valid_id(company):
-        raise RuntimeError("Paperclip şirket kimliği doğrulanamadı.")
-    agents = read(f"/companies/{company}/agents", list)
-    entries = {}
-    for agent in agents:
-        if (not isinstance(agent, dict) or agent.get("companyId") != company
-                or not valid_id(agent.get("id")) or not isinstance(agent.get("name"), str)):
-            raise RuntimeError("Paperclip ajan kaydı doğrulanamadı.")
-        entries[agent["id"]] = agent["name"]
+    entries = company_agents(company)
     releaser = Releaser(
         company, post or pc.post, load, sleep or time.sleep,
         tries if tries is not None else int(os.environ.get("KOTA_AC_DENEME") or 3),
