@@ -9,7 +9,7 @@ import sys
 import time
 import unittest
 
-from yardim import NOBET, DutyCase, load
+from yardim import COMPANY, NOBET, DutyCase, load
 
 
 class DutyTests(DutyCase):
@@ -94,7 +94,12 @@ class DutyTests(DutyCase):
     def test_finishes_without_background_process(self):
         env = dict(os.environ)
         env.pop("PAPERCLIP_DB_URL", None)
-        env["PAPERCLIP_PG_MODULE"] = os.path.join(self.root, "pg-yok")
+        env.pop("PAPERCLIP_PG_MODULE", None)
+        env["NOBET_YUK_SINIR"] = "1000000"
+        path = f"/api/companies/{COMPANY}/issues?limit=100&sortField=id&sortDir=asc"
+        self.api.get_responses[path] = (200, [])
+        agents_path = f"/api/companies/{COMPANY}/agents"
+        self.api.get_responses[agents_path] = (200, [])
         env["NOBET_HESAPLAR"] = "02"
         proc = subprocess.run([sys.executable, "-I", os.path.join(NOBET, "nobet.py"), "--zorla"],
                               env=env, capture_output=True, text=True, timeout=120)
@@ -102,7 +107,14 @@ class DutyTests(DutyCase):
         self.assertIn("Nöbet bitti.", proc.stdout)
         left = subprocess.run(["pgrep", "-f", self.root], capture_output=True, text=True)
         self.assertEqual(left.stdout.strip(), "")
-        self.assertEqual(self.api.requests, [])
+        self.assertEqual(self.api.requests, [
+            {"method": "GET", "path": path},
+            {"method": "GET", "path": agents_path},
+        ])
+        self.assertIn("bekleyen baglanti karti yok", proc.stdout)
+        self.assertNotIn("DİKKAT: cards_step", proc.stdout)
+        self.assertNotIn("DİKKAT: release_step", proc.stdout)
+        self.assertNotIn("bir nedenle açılmış bağlantı kartı var", proc.stdout)
 
 
 class CapStepTests(DutyCase):

@@ -95,6 +95,16 @@ def log(text):
         handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
 
 
+def get(path):
+    """GET decoded JSON without logging response bodies or credentials."""
+    try:
+        with urllib.request.urlopen(api_base() + path, timeout=40) as res:
+            return res.status, json.load(res)
+    except urllib.error.HTTPError as err:
+        with err:
+            return err.code, None
+
+
 def post(path, body=None):
     """POST to the Paperclip API. Returns (status, decoded JSON body)."""
     data = json.dumps(body if body is not None else {}).encode()

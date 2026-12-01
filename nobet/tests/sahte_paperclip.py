@@ -12,10 +12,16 @@ class FakePaperclip:
     def __init__(self):
         self.requests = []
         self.responses = {}  # path -> (status, body)
+        self.get_responses = {}
         self.lock = threading.Lock()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                with fake.lock:
+                    fake.requests.append({"method": "GET", "path": self.path})
+                self.reply(*fake.get_responses.get(self.path, (404, {})))
+
             def do_POST(self):  # noqa: N802 (http.server API)
                 size = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(size) if size else b""
@@ -31,6 +37,9 @@ class FakePaperclip:
                         "auth": self.headers.get("Authorization"),
                     })
                 status, reply = fake.responses.get(self.path, (200, {}))
+                self.reply(status, reply)
+
+            def reply(self, status, reply):
                 data = json.dumps(reply).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
