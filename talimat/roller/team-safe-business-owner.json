@@ -19,6 +19,9 @@
       "ortak": "herkes-icin-kurallar"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "co-authored-by"
     },
     {
@@ -26,6 +29,9 @@
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

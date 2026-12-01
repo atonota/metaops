@@ -44,6 +44,9 @@
       "bicim": "po"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "co-authored-by"
     },
     {
@@ -51,6 +54,9 @@
     },
     {
       "rol": "kabul-review"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

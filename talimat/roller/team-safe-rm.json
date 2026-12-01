@@ -24,13 +24,20 @@
       "ortak": "herkes-icin-kurallar"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "co-authored-by"
     },
     {
-      "ortak": "commit-pr"
+      "ortak": "commit-pr",
+      "ek": "rm"
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

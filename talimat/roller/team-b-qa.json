@@ -35,10 +35,16 @@
       "bicim": "uygulayici-b"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "commit-pr"
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

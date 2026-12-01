@@ -113,6 +113,7 @@ class MainK09(unittest.TestCase):
             for name, value in {
                 "gh_token": "", "load_settings": settings(), "normalize": pr,
                 "paperclip_evidence": "accepted", "qa_at_head": True, "base_is_red": False,
+                "copy_status": {"state": "current"},
             }.items():
                 stack.enter_context(patch.object(pr_karar, name, return_value=value))
             stack.enter_context(patch.object(pr_karar, "gh", side_effect=github))

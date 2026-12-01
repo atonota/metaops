@@ -13,6 +13,12 @@
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

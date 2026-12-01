@@ -35,7 +35,13 @@
       "bicim": "committer-b"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

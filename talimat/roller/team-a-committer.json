@@ -35,10 +35,16 @@
       "bicim": "committer-a"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "co-authored-by"
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

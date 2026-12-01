@@ -299,7 +299,84 @@ def decide(pr, settings, main_ci_red=False):
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
 
 
+def stale_copy_decision(status):
+    """K-20: only a verified current copy can make a decision."""
+    state = (status or {}).get("state")
+    if state == "current":
+        return None
+    if state == "behind":
+        return decision("K-20", "Betiğin kopyası eski. Kopya origin/main dalının gerisinde. Betik karar vermez. RTE kopyayı günceller ve betiği yeniden çalıştırır.",
+                        "Team SAFe RTE")
+    if state == "modified":
+        return decision("K-20", "Betiğin klasöründe yerel değişiklik var. Betik karar vermez. RTE kopyayı inceler.",
+                        "Team SAFe RTE")
+    return decision("K-20", "Betik kopyanın yerini veya origin/main ile uyumunu doğrulayamadı. Betik karar vermez. RTE kopyayı inceler.",
+                    "Team SAFe RTE")
+
+
 # ---- Reading the real state. Everything below talks to gh or ProPR. ----
+
+# Git reads these before -C. An inherited value would point the check at another repository.
+GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
+GIT_CONFIG_VARIABLES = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+GIT_CONFIG_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+
+
+def copy_status(directory=HERE):
+    """Verify the rule directory against the live main branch on its origin remote.
+
+    Returns a state (current, behind, modified or unreadable) and verified commit IDs when available.
+    """
+    env = {
+        key: value for key, value in os.environ.items()
+        if key not in GIT_LOCATION_VARIABLES + GIT_CONFIG_VARIABLES
+        and not key.startswith(GIT_CONFIG_PREFIXES)
+    }
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    directory = os.path.abspath(directory)
+    expected_root, rule_directory = os.path.split(directory)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, env=env, timeout=60)
+
+    try:
+        root = git("rev-parse", "--show-toplevel")
+        if root.returncode or os.path.realpath(root.stdout.rstrip("\n")) != os.path.realpath(expected_root):
+            return {"state": "unreadable"}
+        dirty = git("status", "--porcelain=v1", "--untracked-files=all", "--", ".")
+        if dirty.returncode:
+            return {"state": "unreadable"}
+        if dirty.stdout:
+            return {"state": "modified"}
+
+        head = git("rev-parse", "--verify", "HEAD^{commit}")
+        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/main")
+        head_sha = head.stdout.strip()
+        fields = remote.stdout.split()
+        remote_sha = fields[0] if remote.returncode == 0 and len(fields) == 2 else ""
+        if head.returncode or not SHA.fullmatch(head_sha) or not SHA.fullmatch(remote_sha):
+            return {"state": "unreadable"}
+        status = {"head": head_sha, "origin_main": remote_sha}
+        if remote_sha == head_sha:
+            return {"state": "current", **status}
+        # The newest main commit is not in this copy at all: the copy is behind.
+        if git("cat-file", "-e", remote_sha + "^{commit}").returncode != 0:
+            return {"state": "behind", **status}
+        ancestor = git("merge-base", "--is-ancestor", remote_sha, head_sha).returncode
+        if ancestor == 1:
+            return {"state": "behind", **status}
+        if ancestor == 0:
+            diff = git("diff", "--quiet", "--no-ext-diff", "--no-textconv",
+                       remote_sha, head_sha, "--", f":(top,literal){rule_directory}").returncode
+            if diff in (0, 1):
+                return {"state": "modified" if diff else "current", **status}
+    except (OSError, subprocess.SubprocessError):
+        return {"state": "unreadable"}
+    return {"state": "unreadable", **status}
+
 
 def gh(*args):
     last = None
@@ -854,6 +931,15 @@ def main(argv=None):
         raws = [gh("pr", "view", str(args.pr), "-R", args.repo, "--json", fields)]
     else:
         raws = gh("pr", "list", "-R", args.repo, "--state", "open", "-L", "300", "--json", fields)
+    copy = copy_status()
+    stale = stale_copy_decision(copy)
+    if stale:
+        # K-20 comes before every other rule. The script reads nothing else and decides nothing.
+        results = [{**stale, "copy": copy, "repo": args.repo, "number": r["number"], "title": (r.get("title") or "")[:70]}
+                   for r in sorted(raws, key=lambda r: r["number"])]
+        # With no open pull request the refusal is still written, so RTE sees the stale copy.
+        results = results or [{**stale, "copy": copy, "repo": args.repo, "number": None, "title": ""}]
+        return report(results, args.json)
     # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
     for attempt in range(2):
         unknown = [r for r in raws if (r.get("state") or "OPEN") == "OPEN" and r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
@@ -909,13 +995,17 @@ def main(argv=None):
             result["strict"] = pr["forward_fix"]["strict"]
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
-    if args.json:
+    report(results, args.json)
+
+
+def report(results, as_json):
+    if as_json:
         json.dump(results, sys.stdout, ensure_ascii=False, indent=1)
         print()
         return 0
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
-        print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
+        print("#%s %s | %s | İşi yapan: %s" % ("-" if r["number"] is None else r["number"], r["rule"], r["action"], r["owner"]))
         if "strict" in r:
             print("    strict: %s" % json.dumps(r["strict"]))
         for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):

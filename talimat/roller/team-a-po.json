@@ -41,10 +41,16 @@
       "bicim": "po"
     },
     {
+      "ortak": "bekleme-kurali"
+    },
+    {
       "ortak": "co-authored-by"
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

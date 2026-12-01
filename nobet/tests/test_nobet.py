@@ -1,0 +1,159 @@
+"""Tests for nobet.py (design section 5, duty tests; the dead-run step is AJA-4278)."""
+import contextlib
+import fcntl
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+
+from yardim import NOBET, DutyCase, load
+
+
+class DutyTests(DutyCase):
+    def setUp(self):
+        super().setUp()
+        self.mod = load("nobet")
+        self.called = []
+
+    def run_main(self, argv=(), steps=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.mod.main(list(argv), steps=steps)
+        return code, out.getvalue()
+
+    def step(self, name):
+        def fn(state):
+            self.called.append(name)
+        fn.__name__ = name
+        return fn
+
+    def write_marker(self, name, until):
+        with open(os.path.join(self.havuz, "durum", name), "w") as handle:
+            handle.write(str(int(until)))
+
+    def test_recent_duty_does_nothing(self):
+        with open(os.path.join(self.durum, "nobet-durum.json"), "w") as handle:
+            json.dump({"son": time.time() - 120}, handle)
+        code, out = self.run_main(steps=[self.step("a")])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.called, [])
+        self.assertIn("gerek yok", out)
+
+    def test_old_duty_runs(self):
+        with open(os.path.join(self.durum, "nobet-durum.json"), "w") as handle:
+            json.dump({"son": time.time() - 700}, handle)
+        self.run_main(steps=[self.step("a")])
+        self.assertEqual(self.called, ["a"])
+
+    def test_held_lock_blocks_second_run(self):
+        with open(os.path.join(self.durum, ".kilit"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, out = self.run_main(["--zorla"], steps=[self.step("a")])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.called, [])
+        self.assertIn("Başka bir nöbet", out)
+
+    def test_failing_step_does_not_stop_the_others(self):
+        def broken(state):
+            raise RuntimeError("bozuk")
+        broken.__name__ = "broken"
+        code, out = self.run_main(["--zorla"], steps=[broken, self.step("after")])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.called, ["after"])
+        self.assertIn("DİKKAT: broken adımı hata verdi: bozuk", out)
+        self.assertIn("bozuk", self.log_text())
+
+    def test_all_accounts_full_prints_warning(self):
+        os.environ["NOBET_HESAPLAR"] = "02 03"
+        self.write_marker("02.dolu", time.time() + 3600)
+        self.write_marker("03.dolu", time.time() + 3600)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.mod.pool_step({})
+        self.assertIn("DİKKAT: Bütün Claude hesapları dolu", out.getvalue())
+
+    def test_one_free_account_gives_no_warning(self):
+        os.environ["NOBET_HESAPLAR"] = "02 03"
+        self.write_marker("02.dolu", time.time() + 3600)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.mod.pool_step({})
+        self.assertNotIn("DİKKAT", out.getvalue())
+        self.assertIn("Hesap 03 açık", out.getvalue())
+
+    def test_state_and_log_stay_in_durum_dir(self):
+        self.run_main(["--zorla"], steps=[self.step("a")])
+        self.assertTrue(os.path.exists(os.path.join(self.durum, "nobet-durum.json")))
+        self.assertTrue(os.path.exists(os.path.join(self.durum, "nobet.log")))
+        for name in ("nobet-durum.json", "nobet.log", ".kilit"):
+            self.assertFalse(os.path.exists(os.path.join(NOBET, name)), name)
+
+    def test_finishes_without_background_process(self):
+        env = dict(os.environ)
+        env.pop("PAPERCLIP_DB_URL", None)
+        env["PAPERCLIP_PG_MODULE"] = os.path.join(self.root, "pg-yok")
+        env["NOBET_HESAPLAR"] = "02"
+        proc = subprocess.run([sys.executable, "-I", os.path.join(NOBET, "nobet.py"), "--zorla"],
+                              env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Nöbet bitti.", proc.stdout)
+        left = subprocess.run(["pgrep", "-f", self.root], capture_output=True, text=True)
+        self.assertEqual(left.stdout.strip(), "")
+        self.assertEqual(self.api.requests, [])
+
+
+class CapStepTests(DutyCase):
+    """The cap step only reads 01.olcum and 01.dolu; it never measures or writes."""
+
+    def setUp(self):
+        super().setUp()
+        self.mod = load("nobet")
+        self.state_dir = os.path.join(self.havuz, "durum")
+
+    def cap(self):
+        before = sorted(os.listdir(self.state_dir))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.mod.cap_step({})
+        self.assertEqual(sorted(os.listdir(self.state_dir)), before)
+        return out.getvalue()
+
+    def write(self, name, text):
+        with open(os.path.join(self.state_dir, name), "w") as handle:
+            handle.write(text)
+
+    def test_closed_account_is_reported(self):
+        self.write("01.dolu", str(int(time.time() + 3600)))
+        self.assertIn("kapalı", self.cap())
+
+    def test_measurement_below_cap_is_reported(self):
+        self.write("01.olcum", json.dumps({"oran": 0.42, "yenilenme": int(time.time() + 9000)}))
+        out = self.cap()
+        self.assertIn("yüzde 42", out)
+        self.assertNotIn("DİKKAT", out)
+
+    def test_measurement_at_cap_but_open_warns(self):
+        self.write("01.olcum", json.dumps({"oran": 0.58, "yenilenme": int(time.time() + 9000)}))
+        self.assertIn("DİKKAT", self.cap())
+
+    def test_rejected_but_open_warns(self):
+        self.write("01.olcum", json.dumps({"oran": 0.1, "durum": "rejected"}))
+        self.assertIn("DİKKAT", self.cap())
+
+    def test_missing_measurement_is_reported(self):
+        self.assertIn("ölçüm yok", self.cap())
+
+    def test_broken_measurement_is_reported(self):
+        self.write("01.olcum", "bozuk")
+        self.assertIn("okunamadı", self.cap())
+
+    def test_cap_step_does_not_load_sinir01(self):
+        with open(os.path.join(NOBET, "nobet.py"), encoding="utf-8") as handle:
+            self.assertNotIn("sinir01", handle.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

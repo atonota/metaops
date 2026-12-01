@@ -27,6 +27,8 @@ Sunucu yanıt verince `run.sh` şu işi yapar:
 2. Süreci olmayan kayıt kapanır. İş kuyruğa döner.
 3. Süreci olan kayıt açık kalır.
 
+`olu_calisma_kapat.cjs` iki ortam değişkeni ister: `PAPERCLIP_PG_MODULE` ve `PAPERCLIP_DB_URL`. İkisini yerel ayar dosyasına yazın. Değişken yoksa betik açık bir hatayla çıkar. Sunucu yine açılır.
+
 Karar yalnız sürecin var olup olmadığına göre verilir. Bu kuralda süre sınırı yoktur. Kural bütün ajanları kapsar.
 
 Kapatma başarısız olursa sunucu yine çalışır. Betik hatayı bekçi kaydına yazar. Örneğin "recovery failed" satırı yazılır.
