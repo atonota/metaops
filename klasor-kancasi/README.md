@@ -23,6 +23,8 @@ Kanca bu iki klasörün köküne yeni öğe açmayı durdurur. Öğe dosya ya da
 - `sudo -u root touch ~/a` komutunda `root` değerini komut saymaz. Çalışan komut `touch` olur. `nice -n 5` ve `env -u AD` de böyle okunur.
 - `git init ~/depo` ve `git clone <adres> ~/depo` komutunun açacağı klasörü denetler. Klasör adı verilmezse adı adresten çıkarır. `git -C ~ init depo` biçimini de okur.
 - `unzip a.zip -d ~/cikti` komutunun klasörünü denetler.
+- Komut yerine koymanın içine de bakar. Komut yerine koyma, bir komutun çıktısını başka bir komuta verir. Örnekler: ``ls `touch ~/yeni` ``, `echo "$(echo > ~/yeni)"` ve `[[ $(echo > ~/yeni) ]]`. Çift tırnak içindeki yerine koyma da denetlenir.
+- Süreç yerine koymanın içine de bakar. Örnek: `cat <(touch ~/yeni)`.
 
 ## Kanca neyi durdurmaz
 
@@ -48,6 +50,9 @@ Kanca durdurduğu işte nedeni Türkçe yazar. Mesaj doğru klasörü gösterir:
 - `unzip -d ~` komutu dosyaları doğrudan köke açar. Kanca bu dosyaların adını bilemez. Bu yüzden komutu durdurmaz.
 - Kanca bir programın kendi içinde açtığı dosyayı göremez. Örneğin `python3 betik.py` komutunun yazdığı dosya denetlenmez.
 - Kanca bilinmeyen kabuk değişkenini açamaz. Örneğin `$KLASOR/x.log` yolu denetlenmez. `~`, `$HOME` ve `${HOME}` açılır.
+- Kanca heredoc gövdesindeki komut yerine koymayı denetlemez. Örneğin `cat <<EOF` satırından sonraki `$(touch ~/yeni)` satırı denetlenmez.
+- Kanca iç içe yerine koymayı en çok 3 kat açar. Örneğin `echo $(echo $(echo $(echo $(touch ~/yeni))))` komutu denetlenmez.
+- Yerine koymanın içindeki `case` kalıbı kapanış ayracını şaşırtır. Örneğin `echo "$(case a in a) touch ~/yeni;; esac)"` komutu denetlenmez.
 - Bu açıkları denetim betiği yakalar. Denetim betiği ayrı bir iştir.
 
 ## Testler
