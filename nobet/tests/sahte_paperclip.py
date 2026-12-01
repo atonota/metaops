@@ -23,6 +23,18 @@ class FakePaperclip:
                 self.reply(*fake.get_responses.get(self.path, (404, {})))
 
             def do_POST(self):  # noqa: N802 (http.server API)
+                self.write("POST")
+
+            def do_PUT(self):  # noqa: N802
+                self.write("PUT")
+
+            def do_PATCH(self):  # noqa: N802
+                self.write("PATCH")
+
+            def do_DELETE(self):  # noqa: N802
+                self.write("DELETE")
+
+            def write(self, method):
                 size = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(size) if size else b""
                 try:
@@ -31,7 +43,7 @@ class FakePaperclip:
                     body = {"_raw": raw.decode(errors="replace")}
                 with fake.lock:
                     fake.requests.append({
-                        "method": "POST",
+                        "method": method,
                         "path": self.path,
                         "body": body,
                         "auth": self.headers.get("Authorization"),
@@ -64,6 +76,11 @@ class FakePaperclip:
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
+
+    def writes(self):
+        """Every recorded request that is not a plain read."""
+        with self.lock:
+            return [r for r in self.requests if r["method"] != "GET"]
 
     def paths(self):
         with self.lock:

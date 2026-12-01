@@ -113,6 +113,8 @@ class DutyTests(DutyCase):
         self.api.get_responses[path] = (200, [])
         agents_path = f"/api/companies/{COMPANY}/agents"
         self.api.get_responses[agents_path] = (200, [])
+        live_path = f"/api/companies/{COMPANY}/live-runs"
+        self.api.get_responses[live_path] = (200, [])
         env["NOBET_HESAPLAR"] = "02"
         # Isolate the release step in the child. Keep the real leak check below.
         pgrep = os.path.join(self.root, "pgrep")
@@ -132,7 +134,9 @@ class DutyTests(DutyCase):
         self.assertEqual(self.api.requests, [
             {"method": "GET", "path": path},
             {"method": "GET", "path": agents_path},
+            {"method": "GET", "path": live_path},
         ])
+        self.assertNotIn("DİKKAT: Ölü çalışma", proc.stdout)
         self.assertIn("bekleyen baglanti karti yok", proc.stdout)
         self.assertNotIn("DİKKAT: cards_step", proc.stdout)
         self.assertNotIn("DİKKAT: release_step", proc.stdout)
