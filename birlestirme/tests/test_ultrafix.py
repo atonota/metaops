@@ -9,6 +9,7 @@ Run: python3 -I -m unittest discover -s birlestirme/tests
 """
 import copy
 import json
+import re
 import os
 import sys
 import unittest
@@ -22,7 +23,6 @@ import pr_karar  # noqa: E402
 ME = "35493655+karacaismail@users.noreply.github.com"
 GREEN = [{"name": "build-and-test", "conclusion": "SUCCESS", "status": "COMPLETED"}]
 RED = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
-VERSION = "1.2.4"
 IDENTITY_AUDIT_VERSION = "1.2.1"
 
 
@@ -246,17 +246,21 @@ class UltrafixRuleFiles(unittest.TestCase):
 
     def test_version_and_history(self):
         rules, text = rule_file(), rule_text()
-        self.assertEqual(rules["meta"]["version"], VERSION)
-        self.assertIn("Belgenin sürümü %s." % VERSION, text)
+        version = rules["meta"]["version"]
+        self.assertIn("Belgenin sürümü %s." % version, text)
         changes = rules["meta"]["changes"]
-        self.assertTrue(changes[-4].startswith(IDENTITY_AUDIT_VERSION + ":"))
-        self.assertIn("AJA-3259", changes[-4])
-        self.assertTrue(changes[-3].startswith("1.2.2 (AJA-4045):"))
-        self.assertTrue(changes[-2].startswith("1.2.3 (AJA-4128):"))
-        self.assertTrue(changes[-1].startswith(VERSION + ":"))
-        self.assertIn("AJA-3794", changes[-1])
+        self.assertRegex(changes[-1], r"^" + re.escape(version) + r"[: ]")
+        for release, issue in (
+            (IDENTITY_AUDIT_VERSION, "AJA-3259"),
+            ("1.2.2", "AJA-4045"),
+            ("1.2.3", "AJA-4128"),
+            ("1.2.4", "AJA-3794"),
+        ):
+            self.assertTrue(any(note.startswith(release) and issue in note for note in changes))
         history = text.split("## Sürüm geçmişi", 1)[1]
-        self.assertEqual(history.strip().splitlines()[-4:], ["- " + line for line in changes[-4:]])
+        start = next(i for i, note in enumerate(changes) if note.startswith(IDENTITY_AUDIT_VERSION + ":"))
+        recent_changes = ["- " + note for note in changes[start:]]
+        self.assertEqual(history.strip().splitlines()[-len(recent_changes):], recent_changes)
 
 
 if __name__ == "__main__":
