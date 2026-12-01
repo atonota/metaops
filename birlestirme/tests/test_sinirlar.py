@@ -23,9 +23,9 @@ class OpenPullRequestLimitsTests(unittest.TestCase):
                 "formula": "floor(merged_pull_requests / 3 * 2)",
                 "default_limit": 2,
                 "repository_limits": {
-                    "metafrappe/backend": 39,
-                    "metafrappe/frontend": 12,
-                    "metafrappe/safeboard": 8,
+                    "atonota/corecore": 39,
+                    "atonota/corecore-web": 12,
+                    "atonota/safeboard": 8,
                     "karacaismail/metaops": 6,
                     "karacaismail/atonota-web": 4,
                     "karacaismail/frappesetup": 21,
