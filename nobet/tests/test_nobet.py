@@ -104,6 +104,69 @@ class DutyTests(DutyCase):
         load_opener.assert_not_called()
         self.assertIn("Bu adım atlandı.", out.getvalue())
 
+    def test_high_load_stops_mutations_and_reports_pool(self):
+        self.check_step_timeouts(high_load=True)
+
+    def test_unresponsive_api_leaves_time_for_pool(self):
+        self.check_step_timeouts(high_load=False)
+
+    def check_step_timeouts(self, high_load):
+        now = 0
+        started = []
+        killed = []
+
+        class StepProcess:
+            def __init__(process, command, **kwargs):
+                process.name = command[-1]
+                process.pid = len(started) + 1
+                started.append(process.name)
+                self.assertTrue(kwargs["start_new_session"])
+
+            def wait(process, timeout=None):
+                nonlocal now
+                if timeout is None:  # Reap the stopped child.
+                    return -9
+
+                def stall(seconds):
+                    nonlocal now
+                    now += min(seconds, deadline - now)
+                    if now >= deadline:
+                        raise subprocess.TimeoutExpired(process.name, timeout)
+
+                def get(*args, **kwargs):
+                    stall(1000)
+
+                deadline = now + timeout
+                step = getattr(self.mod, process.name)
+                with patch.object(self.mod.pc, "get", side_effect=get), \
+                        patch.object(self.mod.pc.time, "sleep", side_effect=stall):
+                    step({})
+                return 0
+
+        pgrep = subprocess.CompletedProcess([], 1)
+        with patch.dict(os.environ, {"NOBET_TOPLAM_SURE": "20", "NOBET_HESAPLAR": "02",
+                                     "NOBET_YUK_SINIR": "36"}), \
+                patch.object(self.mod.time, "monotonic", side_effect=lambda: now), \
+                patch.object(self.mod.pc, "load_average", return_value=99 if high_load else 1), \
+                patch.object(self.mod.pc, "post") as post, \
+                patch.object(self.mod.pc.time, "sleep"), \
+                patch.object(self.mod.subprocess, "run", return_value=pgrep), \
+                patch.object(self.mod.subprocess, "Popen", StepProcess), \
+                patch("os.killpg", side_effect=lambda pid, sig: killed.append(pid)):
+            code, out = self.run_main(["--zorla"])
+
+        self.assertEqual(code, 0)
+        self.assertLessEqual(now, 20)
+        self.assertIn("cards_step", started)
+        self.assertEqual(started[-1], "pool_step")
+        self.assertTrue(killed)
+        post.assert_not_called()
+        self.assertIn("DİKKAT: Kart adımı atlandı.", out)
+        self.assertIn("Hesap 02 açık.", out)
+        self.assertIn("Nöbet bitti.", out)
+        if high_load:
+            self.assertIn("Yük yüksek. Yükün düşmesi bekleniyor.", out)
+
     def test_finishes_without_background_process(self):
         env = dict(os.environ)
         env.pop("PAPERCLIP_DB_URL", None)
