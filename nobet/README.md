@@ -33,10 +33,12 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 
 | Değişken | Anlamı | Varsayılan |
 | --- | --- | --- |
+| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Ölü çalışma adımı için zorunludur. | yok |
+| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Ölü çalışma adımı için zorunludur. | yok |
 | `OLU_CALISMA_MIN_SANIYE` | Ölü çalışma adımı yalnız bu kadar saniyeden eski kayıtlara bakar. | `180` |
 | `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
-| `PAPERCLIP_COMPANY_ID` | Paperclip şirket kimliği. Nöbet yalnız bu şirketi tarar. | yok |
+| `PAPERCLIP_COMPANY_ID` | Bu şirketin kimliği. Kart betiği yalnız bu şirketin kartına bakar. | yok |
 | `NOBET_DURUM_DIR` | Durum, kilit ve günlük dosyalarının klasörü. | `~/.config/claude-denetim/nobet` |
 | `CLAUDE_HAVUZ_DIR` | Havuz klasörü. İşaret dosyaları bunun `durum/` klasöründedir. | `~/.config/claude-denetim/paperclip/claude-havuz` |
 | `NOBET_SINIR` | 01 hesabı için raporda gösterilen sınır. | `0.58` |
@@ -44,6 +46,7 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 | `NOBET_YUK_SINIR` | Bu yükte hiçbir istek gönderilmez. | `36` |
 | `KOTA_AC_DENEME`, `KOTA_AC_SURE` | Elle çalıştırma deneme sayısı ve bekleme saniyesi. | nöbette 1 ve 330 |
 
+`PAPERCLIP_DB_URL` adresini günlüğe ve komut satırına yazmayın. Betik adresi alt sürece ortam değişkeniyle verir.
 
 ## Sınır adımı
 
@@ -66,21 +69,25 @@ Oran sınırdaysa ve hesap açıksa nöbet "DİKKAT" yazar.
 
 Ölü çalışma kaydı şudur: Paperclip kaydı "running" der. Ama kaydın süreci artık yoktur.
 
-1. Nöbet her ajanın çalışma listesini Paperclip API üzerinden okur.
-2. Nöbet en az 180 saniyedir çalışan kayıtları denetler.
-3. Süreç yoksa nöbet kaydı ve süreç numarasını yeniden denetler.
-4. Süreç hâlâ yoksa nöbet kaydı API üzerinden iptal eder.
-5. Nöbet kapattığı her kaydı günlüğe yazar.
+1. Nöbet `olu_calisma_kapat.cjs --apply` komutunu ön planda çalıştırır. Komutun süre sınırı vardır.
+2. Betik yalnız `OLU_CALISMA_MIN_SANIYE` kadar eski kayıtlara bakar.
+3. Betik yalnız süreci ölmüş kaydı Paperclip API ile iptal eder. Canlı sürecin kaydına dokunmaz.
+4. Kapatılan her kayıt nöbet günlüğüne yazılır.
+5. Adım hata verirse nöbetin diğer adımları yine çalışır.
 
-Nöbet ve Paperclip aynı makinede çalışmalıdır.
-Bu adım veritabanı bağlantısı istemez.
-Adım hata verirse nöbet diğer adımları sürdürür.
+Betik veritabanını yalnız okur. `--apply` verilmezse yalnız listeler. Bağlantı adresi `PAPERCLIP_DB_URL` değişkeninden gelir. Şifre kodda yoktur.
 
 ## Yetki ve güvenlik
 
 Betikler Paperclip'e kimlik göndermez. Yerel Paperclip bu çağrıları yönetim kurulu sayar. Bu durum SecOps kararıyla kabul edildi.
 
-Nöbetin beş adımı da veritabanı ayarı olmadan çalışır.
+Veritabanı yalnız okunur:
+
+1. Betik yalnız tek bir `SELECT` sorgusu çalıştırır.
+2. Değerler parametreyle verilir. Örneğin `$1` kullanılır.
+3. Sorgu salt okunur bir işlem içinde çalışır. İşlem sonunda geri alınır.
+
+Yazma işleri yalnız Paperclip API ile yapılır.
 
 Kart adımı (`cards_step`), şirketin işlerini Paperclip API üzerinden sayfa sayfa okur.
 Betik her işin kartlarını ve her uygun kartın kaynak çalışmasını API ile okur.

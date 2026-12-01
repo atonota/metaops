@@ -14,8 +14,9 @@ One run does five things and then exits:
      account; the pool does that (design AJA-4267, section 2).
   2. Declines "Connect Anthropic" cards that a usage limit caused.
   3. Releases agents that Paperclip parked although the pool has a free account.
-  4. Reads runs through the Paperclip API with a time limit. It cancels stale
-     running records whose local process is gone and logs each cancellation.
+  4. Cancels run records whose process is gone (dead runs, AJA-4278). It calls
+     orkestrator/olu_calisma_kapat.cjs --apply in the foreground with a time
+     limit and writes every closed record to the duty log.
   5. Prints the state of the pool.
 
 The file does real work at most once in ten minutes; a sooner call returns at
@@ -35,8 +36,6 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -150,74 +149,30 @@ def release_step(state):
 
 
 def dead_run_step(state):
-    """Cancel only stale running records with a verified missing local PID."""
+    """Cancel run records whose process is gone. Never raises."""
+    script = os.path.join(os.path.dirname(HERE), "orkestrator", "olu_calisma_kapat.cjs")
+    limit = int(os.environ.get("OLU_CALISMA_SURE") or 120)
+    env = dict(os.environ)
+    env.setdefault("OLU_CALISMA_MIN_SANIYE", "180")
     try:
-        closed = close_dead_runs()
-    except (OSError, ValueError, RuntimeError) as err:
-        say("DİKKAT: Ölü çalışma adımı durdu. %s" % str(err)[:160])
+        done = subprocess.run([os.environ.get("NOBET_NODE") or "node", script, "--apply"],
+                              capture_output=True, text=True, timeout=limit, env=env)
+    except subprocess.TimeoutExpired:
+        say("DİKKAT: Ölü çalışma adımı %d saniyede bitmedi. Bu durumu nöbet işine yazın." % limit)
         return
-    if not closed:
-        say("Kapatılacak ölü çalışma kaydı yok.")
-
-
-def missing_process(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
-
-
-def close_dead_runs():
-    # The local PID check only applies when Paperclip runs on the same host.
-    if urlsplit(pc.api_base()).hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise RuntimeError("Paperclip ile nöbet aynı makinede çalışmalıdır.")
-
-    runs_api = load("kota_beklemesi_ac")
-    company = os.environ.get("PAPERCLIP_COMPANY_ID")
-    minimum_age = int(os.environ.get("OLU_CALISMA_MIN_SANIYE") or 180)
-    deadline = time.monotonic() + int(os.environ.get("OLU_CALISMA_SURE") or 120)
-
-    def remaining():
-        seconds = deadline - time.monotonic()
-        if seconds <= 0:
-            raise TimeoutError("Ölü çalışma adımı süre sınırına ulaştı.")
-        return min(seconds, 40)
-
-    def read_json(path, expected):
-        status, data = pc.get(path, timeout=remaining())
-        if status != 200 or not isinstance(data, expected):
-            raise RuntimeError(f"Paperclip kaydı okunamadı (HTTP {status}).")
-        return data
-
+    except OSError as err:
+        say("DİKKAT: Ölü çalışma betiği başlamadı: %s. Bu durumu nöbet işine yazın." % str(err)[:160])
+        return
     closed = 0
-    for agent, name in runs_api.company_agents(company, read_json).items():
-        for run in runs_api.agent_runs(company, agent, read_json):
-            pid = run.get("processPid")
-            if run["status"] != "running" or type(pid) is not int or pid <= 0:
-                continue
-            started = runs_api.parse_date(run.get("processStartedAt") or run.get("startedAt"))
-            if started is None or (datetime.now(timezone.utc) - started).total_seconds() < minimum_age:
-                continue
-            if not missing_process(pid):
-                continue
-
-            path = f"/heartbeat-runs/{run['id']}"
-            current = read_json(path, dict)
-            fields = ("id", "status", "processPid", "processStartedAt", "startedAt")
-            if (not runs_api.run_matches(current, company, agent)
-                    or any(current.get(field) != run.get(field) for field in fields)
-                    or not missing_process(pid)):
-                continue
-            status, _ = pc.post(path + "/cancel", timeout=remaining())
-            if status not in (200, 202, 204):
-                say(f"DİKKAT: {name} için {run['id']} kaydı kapanmadı (HTTP {status}).")
-                continue
+    for line in done.stdout.splitlines():
+        if line.startswith("OLU KAYIT KAPANDI"):
             closed += 1
-            say(f"Ölü çalışma kaydı kapatıldı: {name} ({run['id']})")
-    return closed
+            say("Ölü çalışma kaydı kapatıldı: " + line[len("OLU KAYIT KAPANDI"):].strip())
+    for line in done.stderr.splitlines():
+        if line.strip():
+            say("DİKKAT: Ölü çalışma adımı: %s. Bu durumu nöbet işine yazın." % line.strip()[:200])
+    if closed == 0 and done.returncode == 0:
+        say("Kapatılacak ölü çalışma kaydı yok.")
 
 
 def pool_step(state):

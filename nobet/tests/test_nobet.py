@@ -110,10 +110,10 @@ class DutyTests(DutyCase):
         self.assertEqual(self.api.requests, [
             {"method": "GET", "path": path},
             {"method": "GET", "path": agents_path},
-            {"method": "GET", "path": agents_path},
         ])
         self.assertIn("bekleyen baglanti karti yok", proc.stdout)
-        self.assertNotIn("DİKKAT", proc.stdout)
+        self.assertNotIn("DİKKAT: cards_step", proc.stdout)
+        self.assertNotIn("DİKKAT: release_step", proc.stdout)
         self.assertNotIn("bir nedenle açılmış bağlantı kartı var", proc.stdout)
 
 

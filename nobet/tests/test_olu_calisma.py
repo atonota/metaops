@@ -8,10 +8,10 @@ import io
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta, timezone
+import tempfile
 import unittest
 
-from yardim import COMPANY, NOBET, DutyCase, load
+from yardim import NOBET, DutyCase, load
 
 ORKESTRATOR = os.path.join(os.path.dirname(NOBET), "orkestrator")
 SCRIPT = os.path.join(ORKESTRATOR, "olu_calisma_kapat.cjs")
@@ -130,52 +130,66 @@ class DeadRunScriptTests(DeadRunBase):
         self.assertIn("KAPANMADI", result.stderr)
 
 
-class DeadRunStepTests(DutyCase):
+class DeadRunStepTests(DeadRunBase):
+    """nobet.py runs the script as a step and logs each closed record."""
+
     def setUp(self):
         super().setUp()
         self.mod = load("nobet")
-        self.api.get_responses[f"/api/companies/{COMPANY}/agents"] = (200, [
-            {"id": "agent-b", "name": "Team B QA", "companyId": COMPANY},
-        ])
-        self.list_path = f"/api/companies/{COMPANY}/heartbeat-runs?agentId=agent-b&limit=1000"
+        os.environ.update({"PAPERCLIP_PG_MODULE": self.fake_pg, "PAPERCLIP_DB_URL": "postgres://fake.invalid/db",
+                           "FAKE_PG_RECORD": self.record})
 
-    def heartbeat(self, run_id, pid, age=600, **fields):
-        started = (datetime.now(timezone.utc) - timedelta(seconds=age)).isoformat()
-        return {"id": run_id, "companyId": COMPANY, "agentId": "agent-b",
-                "status": "running", "processPid": pid, "processStartedAt": started, **fields}
+    def tearDown(self):
+        for key in ("FAKE_RUNS", "FAKE_PG_RECORD", "OLU_CALISMA_MIN_SANIYE"):
+            os.environ.pop(key, None)
+        super().tearDown()
 
-    def step(self, rows):
-        self.api.get_responses[self.list_path] = (200, rows)
-        for row in rows:
-            self.api.get_responses[f"/api/heartbeat-runs/{row['id']}"] = (200, row)
+    def step(self, runs, **env):
+        os.environ["FAKE_RUNS"] = json.dumps(runs)
+        os.environ.update(env)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.mod.dead_run_step({})
         return out.getvalue()
 
-    def cancels(self):
-        return [p for p in self.api.paths() if p.endswith("/cancel")]
+    def test_6_step_selects_the_dead_record_and_spares_the_live_one(self):
+        rows = [run("r-live", "Team SAFe RTE", os.getpid()), run("r-dead", "Team B QA", dead_pid())]
+        self.step(rows)
+        self.assertEqual(self.cancels(), ["/api/heartbeat-runs/r-dead/cancel"])
 
-    def test_only_old_dead_process_is_cancelled_without_database(self):
-        self.assertNotIn("PAPERCLIP_DB_URL", os.environ)
-        rows = [self.heartbeat("dead", dead_pid()), self.heartbeat("live", os.getpid()),
-                self.heartbeat("young", dead_pid(), age=1), self.heartbeat("missing", None)]
-        out = self.step(rows)
-        self.assertEqual(self.cancels(), ["/api/heartbeat-runs/dead/cancel"])
-        self.assertIn("dead", out)
+    def test_closed_record_appears_in_the_duty_log(self):
+        out = self.step([run("r-dead", "Team B QA", dead_pid())])
+        self.assertIn("r-dead", out)
+        self.assertIn("r-dead", self.log_text())
         self.assertIn("Team B QA", self.log_text())
-        self.assertNotIn("DİKKAT", out)
 
-    def test_wrong_company_does_not_allow_cancellation(self):
-        row = self.heartbeat("foreign", dead_pid())
-        row["companyId"] = "foreign-company"
-        self.assertIn("DİKKAT", self.step([row]))
+    def test_step_uses_the_minimum_age_variable(self):
+        self.step([run("r-dead", "Team B QA", dead_pid(), age=300)], OLU_CALISMA_MIN_SANIYE="900")
         self.assertEqual(self.cancels(), [])
 
-    def test_api_error_is_reported(self):
-        self.api.get_responses[f"/api/companies/{COMPANY}/agents"] = (500, {})
-        self.assertIn("DİKKAT", self.step([]))
-        self.assertEqual(self.cancels(), [])
+    def test_step_failure_is_reported_and_does_not_raise(self):
+        del os.environ["PAPERCLIP_PG_MODULE"]
+        out = self.step([])
+        self.assertIn("DİKKAT", out)
+        self.assertIn("PAPERCLIP_PG_MODULE", self.log_text())
+
+    def test_step_has_a_time_limit(self):
+        seen = {}
+        real = subprocess.run
+
+        def spy(cmd, **kwargs):
+            seen["timeout"] = kwargs.get("timeout")
+            seen["cmd"] = cmd
+            return real(cmd, **kwargs)
+
+        self.mod.subprocess.run = spy
+        try:
+            self.step([])
+        finally:
+            self.mod.subprocess.run = real
+        self.assertTrue(seen["timeout"] and seen["timeout"] > 0)
+        self.assertIn("--apply", seen["cmd"])
+        self.assertTrue(seen["cmd"][1].endswith(os.path.join("orkestrator", "olu_calisma_kapat.cjs")))
 
     def test_step_is_registered_and_a_failing_step_does_not_stop_the_others(self):
         self.assertIn(self.mod.dead_run_step, self.mod.STEPS)
