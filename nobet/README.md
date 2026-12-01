@@ -33,8 +33,8 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 
 | Değişken | Anlamı | Varsayılan |
 | --- | --- | --- |
-| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Okuma için zorunludur. | yok |
-| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Veritabanı okuması ve ölü çalışma adımı için zorunludur. Hiçbir klasörde aranmaz. | yok |
+| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Kota beklemesi ve ölü çalışma adımları için zorunludur. | yok |
+| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Kota beklemesi ve ölü çalışma adımları için zorunludur. | yok |
 | `OLU_CALISMA_MIN_SANIYE` | Ölü çalışma adımı yalnız bu kadar saniyeden eski kayıtlara bakar. | `180` |
 | `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
@@ -89,12 +89,21 @@ Veritabanı yalnız okunur:
 
 Yazma işleri yalnız Paperclip API ile yapılır.
 
+Kart adımı (`cards_step`), şirketin işlerini Paperclip API üzerinden sayfa sayfa okur.
+Betik her işin kartlarını ve her uygun kartın kaynak çalışmasını API ile okur.
+Bu adım `PAPERCLIP_DB_URL` ve `PAPERCLIP_PG_MODULE` istemez.
+
+Kota beklemesi adımı (`release_step`) veritabanını kullanmaya devam eder.
+Paperclip API çalışma listesini 1.000 kayıtta keser ve sonraki sayfayı vermez.
+Bu yüzden kota beklemesi adımı, gereken tüm çalışmaları API ile bulamaz.
+
 Kart betiği bir kartı reddetmeden önce şunlara bakar:
 
-1. Kartın `source_run_id` alanındaki çalışma bulunmalıdır.
+1. Kartın `sourceRunId` alanındaki çalışma bulunmalıdır.
 2. O çalışmanın hata kodu `claude_auth_required` olmalıdır. Hata metni sınır hatası olmalıdır.
 3. Kartın `payload.serviceSlug` değeri `anthropic` olmalıdır.
-4. Kart bu şirketin kartı olmalıdır.
+4. Kart ve kaynak çalışma aynı işe ve bu şirkete ait olmalıdır.
+5. API, çalışmanın hata kodunu göstermelidir.
 
 Koşullardan biri tutmazsa betik kartı reddetmez. Betik "INCELE" yazar. Betik reddettiği her kartın kimliğini günlüğe yazar.
 
