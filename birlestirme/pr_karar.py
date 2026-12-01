@@ -884,7 +884,7 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
         return {**evidence, "unreadable": True}
 
 
-def pull_file_paths(repo, number):
+def pull_file_paths(repo, number, head):
     # The REST list includes previous_filename for renames.
     pages = gh("api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp")
     files = [file for page in pages for file in page]
@@ -894,7 +894,13 @@ def pull_file_paths(repo, number):
     for file in files:
         paths.append(file["filename"])
         if file["status"] == "renamed":
-            paths.append(file["previous_filename"])
+            old_path = file.get("previous_filename")
+            if not old_path:
+                raise SystemExit("GitHub dosyanın eski yolunu vermedi. Betik karar vermez.")
+            paths.append(old_path)
+    current = gh("pr", "view", str(number), "-R", repo, "--json", "headRefOid")
+    if current["headRefOid"] != head:
+        raise SystemExit("Dosyalar okunurken PR'ın son commit'i değişti. Betik karar vermez.")
     return paths
 
 
@@ -908,7 +914,7 @@ def normalize(repo, raw, settings, token):
         "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
-        "paths": pull_file_paths(repo, raw["number"]),
+        "paths": pull_file_paths(repo, raw["number"], raw["headRefOid"]),
         "commits": [commit_from_api(c) for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
