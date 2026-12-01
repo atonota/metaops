@@ -51,7 +51,9 @@ class CardTests(DutyCase):
                     run["errorCode"] = row["run_code"]
                 self.api.get_responses[f"/api/heartbeat-runs/{row['source_run']}"] = (200, run)
         for offset in range(len(issues) + 1):
-            path = f"{self.issue_list}?limit=100&offset={offset}&sortField=id&sortDir=asc"
+            path = f"{self.issue_list}?limit=100&sortField=id&sortDir=asc"
+            if offset:
+                path += f"&afterId={issues[offset - 1]['id']}"
             self.api.get_responses[path] = (200, issues[offset:offset + 1])
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -97,6 +99,7 @@ class CardTests(DutyCase):
     def test_reads_later_issues_and_the_cards_exact_source_run(self):
         code, _ = self.run_main([card("first", service="github"), card("later", run="r2")])
         self.assertEqual(code, 1)
+        self.assertIn(f"{self.issue_list}?limit=100&sortField=id&sortDir=asc&afterId=i0", self.api.paths())
         self.assertIn("/api/issues/i1/interactions", self.api.paths())
         self.assertIn("/api/heartbeat-runs/r2", self.api.paths())
         self.assertEqual(self.declined(), ["/api/connection-intents/later/decline"])

@@ -96,7 +96,7 @@ class DutyTests(DutyCase):
         env.pop("PAPERCLIP_DB_URL", None)
         env.pop("PAPERCLIP_PG_MODULE", None)
         env["NOBET_YUK_SINIR"] = "1000000"
-        path = f"/api/companies/{COMPANY}/issues?limit=100&offset=0&sortField=id&sortDir=asc"
+        path = f"/api/companies/{COMPANY}/issues?limit=100&sortField=id&sortDir=asc"
         self.api.get_responses[path] = (200, [])
         env["NOBET_HESAPLAR"] = "02"
         proc = subprocess.run([sys.executable, "-I", os.path.join(NOBET, "nobet.py"), "--zorla"],
