@@ -40,21 +40,20 @@ def valid_id(value):
 def read_cards(company):
     """Read all issue pages before declining cards, in creation order."""
     cards = []
-    seen = set()
-    offset = 0
+    after_id = ""
+    page_path = f"/companies/{company}/issues?limit={PAGE_SIZE}&sortField=id&sortDir=asc"
     while True:
-        status, issues = pc.get(
-            f"/companies/{company}/issues?limit={PAGE_SIZE}&offset={offset}&sortField=id&sortDir=asc"
-        )
+        path = f"{page_path}&afterId={after_id}" if after_id else page_path
+        status, issues = pc.get(path)
         if status != 200 or not isinstance(issues, list):
             raise RuntimeError(f"Paperclip iş listesi okunamadı (HTTP {status}).")
         if not issues:
             break
         for issue in issues:
             issue_id = issue.get("id") if isinstance(issue, dict) else None
-            if not valid_id(issue_id) or issue_id in seen or issue.get("companyId") != company:
+            if not valid_id(issue_id) or issue_id <= after_id or issue.get("companyId") != company:
                 raise RuntimeError("Paperclip iş listesi doğrulanamadı.")
-            seen.add(issue_id)
+            after_id = issue_id
             status, interactions = pc.get(f"/issues/{issue_id}/interactions")
             if status != 200 or not isinstance(interactions, list):
                 raise RuntimeError(f"Paperclip kart listesi okunamadı (HTTP {status}).")
@@ -63,7 +62,6 @@ def read_cards(company):
                     raise RuntimeError("Paperclip kart kaydı doğrulanamadı.")
                 if card.get("kind") == "connection_intent" and card.get("status") == "pending":
                     cards.append((issue, card))
-        offset += len(issues)
     return sorted(cards, key=lambda item: item[1].get("createdAt") or "")
 
 
