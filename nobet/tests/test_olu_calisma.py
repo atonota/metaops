@@ -271,7 +271,7 @@ class DeadRunApiStepTests(DutyCase):
         with unittest.mock.patch.object(self.mod.time, "monotonic", side_effect=[0, 0, 121]):
             out = self.step()
         self.assertIn("DİKKAT", out)
-        self.assertIn("süre sınır", out)
+        self.assertIn("Süre sınırı doldu.", out)
         self.assertEqual(self.api.paths(), [self.LIVE])
 
     def test_database_address_does_not_enable_cancellation(self):
