@@ -10,7 +10,7 @@ from test_pr_karar import pr_karar, pull, settings
 
 
 HEAD, MAIN = "a" * 40, "b" * 40
-REPO = "metafrappe/backend"
+REPO = "atonota/corecore"
 
 
 def comment(agent, action, sha=HEAD, repo=REPO):
