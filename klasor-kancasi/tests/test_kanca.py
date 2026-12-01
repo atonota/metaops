@@ -313,6 +313,33 @@ class ClaudeKancasi(KancaCase):
             with self.subTest(komut=komut):
                 self.gecer(self.ajan, "Bash", self.bash(komut), cwd=self.ev)
 
+    # AJA-5370, SecOps B-5: komut yerine koymanın içindeki yazma denetlenir.
+    def test_komut_yerine_koymadaki_yazma_engellenir(self):
+        for komut in ("ls `touch ~/yeni`",
+                      "echo \"$(echo > ~/yeni)\"",
+                      "[[ $(echo > ~/yeni) ]]",
+                      "echo $(touch ~/yeni)",
+                      "echo \"a `touch ~/yeni` b\"",
+                      "x=\"$(mkdir ~/yeni)\"; ls",
+                      "echo \"$(echo \"$(touch ~/yeni)\")\"",
+                      "cd ~ && echo \"$(touch yeni)\"",
+                      "ls > \"$(touch ~/yeni)\"/x",
+                      "echo `echo \\`touch ~/yeni\\``"):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+
+    def test_komut_yerine_koyma_gereksiz_engel_koymaz(self):
+        for komut in ("[[ a > b ]]",
+                      "echo \"$(date)\" > %s/x/y" % self.calisma,
+                      "echo '$(touch ~/yeni)'",
+                      "echo '`touch ~/yeni`'",
+                      "echo \"\\$(touch ~/yeni)\"",
+                      "echo \"$(( 3 > 2 ))\"",
+                      "x=\"$(cd ~ && ls)\"; touch a",
+                      "[[ $(date) > b ]]"):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut))
+
     def test_yorum_sonrasi_satir_denetlenir(self):
         for komut in ("ls # yorum\ntouch ~/a.log",
                       "echo a#b > ~/a.log",
