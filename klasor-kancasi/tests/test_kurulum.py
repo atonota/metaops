@@ -18,6 +18,7 @@ KOK = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(KOK, "kurulum"))
 
 import guven  # noqa: E402
+import hooks_list  # noqa: E402
 import kur  # noqa: E402
 
 DIGER = {"matcher": "Bash", "hooks": [{"type": "command", "command": "baska-kanca"}]}
@@ -126,6 +127,116 @@ class KopyaTesti(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             kur.kopya(self.depo, "0" * 40, hedef, self.klasor, ana="HEAD")
         self.assertFalse(os.path.exists(hedef))
+
+
+# AJA-5356, SecOps B-2: yerel "origin/main" dalı ana dal sayılmaz.
+class AnaDalTesti(unittest.TestCase):
+    KIMLIK = ["-c", "user.name=karacaismail",
+              "-c", "user.email=35493655+karacaismail@users.noreply.github.com"]
+
+    def setUp(self):
+        self.klasor = tempfile.mkdtemp(prefix="klasor-kancasi-ana-")
+        self.depo = os.path.join(self.klasor, "depo")
+        os.makedirs(os.path.join(self.depo, "klasor-kancasi"))
+        with open(os.path.join(self.depo, kur.KAYNAK_YOL), "w", encoding="utf-8") as f:
+            f.write("print('kanca')\n")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git(*self.KIMLIK, "commit", "-q", "-m", "deneme")
+        self.commit = self.git("rev-parse", "HEAD").strip()
+
+    def tearDown(self):
+        for kok, _, dosyalar in os.walk(self.klasor):
+            for ad in dosyalar:
+                os.chmod(os.path.join(kok, ad), 0o600)
+        shutil.rmtree(self.klasor, ignore_errors=True)
+
+    def git(self, *argumanlar):
+        return subprocess.run(["git", "-C", self.depo] + list(argumanlar), check=True,
+                              capture_output=True, text=True).stdout
+
+    def test_yerel_origin_main_dali_reddedilir(self):
+        self.git("branch", "origin/main", self.commit)
+        hedef = os.path.join(self.klasor, "kurulum")
+        with self.assertRaises(subprocess.CalledProcessError):
+            kur.kopya(self.depo, self.commit, hedef, os.path.join(self.klasor, "yedek"))
+        self.assertFalse(os.path.exists(os.path.join(hedef, "kanca.py")))
+
+    def test_uzak_origin_main_kabul_edilir(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+        hedef = os.path.join(self.klasor, "kurulum")
+        tam, _ = kur.kopya(self.depo, self.commit, hedef, os.path.join(self.klasor, "yedek"))
+        self.assertEqual(tam, self.commit)
+
+    def test_ana_dal_tam_adla_yazilir(self):
+        self.assertEqual(kur.ANA, "refs/remotes/origin/main")
+
+
+# AJA-5356, SecOps B-3: yedek klasörü 0700, yedek dosyası 0600 olur.
+class YedekIzniTesti(unittest.TestCase):
+    def setUp(self):
+        self.klasor = tempfile.mkdtemp(prefix="klasor-kancasi-yedek-")
+        self.eski_umask = os.umask(0o022)
+
+    def tearDown(self):
+        os.umask(self.eski_umask)
+        shutil.rmtree(self.klasor, ignore_errors=True)
+
+    def izin(self, yol):
+        return stat.S_IMODE(os.stat(yol).st_mode)
+
+    def test_kur_ayar_yedegi_kapali_yazilir(self):
+        yol = os.path.join(self.klasor, "claude.json")
+        with open(yol, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        os.chmod(yol, 0o644)
+        yedek = os.path.join(self.klasor, "yedek")
+        kur.ayar([("claude", yol)], yedek)
+        self.assertEqual(self.izin(yedek), 0o700)
+        dosyalar = os.listdir(yedek)
+        self.assertEqual(len(dosyalar), 1)
+        self.assertEqual(self.izin(os.path.join(yedek, dosyalar[0])), 0o600)
+
+    def test_guven_yedegi_kapali_yazilir(self):
+        home = os.path.join(self.klasor, "codex")
+        os.makedirs(home)
+        yol = os.path.join(home, "config.toml")
+        with open(yol, "w", encoding="utf-8") as f:
+            f.write("a = 1\n")
+        os.chmod(yol, 0o644)
+        yanit = {"result": {"data": [{"hooks": [{
+            "command": "python3 /x/%s" % kur.IZ, "key": "k",
+            "trustStatus": "untrusted", "currentHash": "sha256:x"}]}]}}
+        eski = guven.hooks_list
+        guven.hooks_list = lambda home: yanit
+        try:
+            yedek = os.path.join(self.klasor, "yedek")
+            guven.yenile(home, yedek)
+        finally:
+            guven.hooks_list = eski
+        self.assertEqual(self.izin(yedek), 0o700)
+        for ad in os.listdir(yedek):
+            self.assertEqual(self.izin(os.path.join(yedek, ad)), 0o600)
+
+
+# AJA-5356, SecOps B-4: Codex programı yalnız test kipinde ortamdan seçilir.
+class CodexYoluTesti(unittest.TestCase):
+    def setUp(self):
+        self.eski = os.environ.get("KLASOR_KANCASI_CODEX")
+        os.environ["KLASOR_KANCASI_CODEX"] = "/tmp/sahte-codex"
+
+    def tearDown(self):
+        if self.eski is None:
+            os.environ.pop("KLASOR_KANCASI_CODEX", None)
+        else:
+            os.environ["KLASOR_KANCASI_CODEX"] = self.eski
+
+    def test_gercek_ortamda_degisken_yok_sayilir(self):
+        self.assertEqual(hooks_list.codex_yolu(), hooks_list.CODEX)
+        self.assertEqual(hooks_list.CODEX, "/Users/w6x/.local/bin/codex")
+
+    def test_test_kipinde_degisken_okunur(self):
+        self.assertEqual(hooks_list.codex_yolu(test=True), "/tmp/sahte-codex")
 
 
 class GuvenTesti(unittest.TestCase):

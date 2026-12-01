@@ -291,6 +291,28 @@ class ClaudeKancasi(KancaCase):
             with self.subTest(komut=komut):
                 self.gecer(self.ajan, "Bash", self.bash(komut))
 
+    # AJA-5356, SecOps B-1: [[ yalnız komut başında koşul açar.
+    def test_kosul_isareti_yazmayi_gizlemez(self):
+        for komut in ("echo [[ > ~/yeni",
+                      "printf \"%s\" [[ >> ~/yeni",
+                      "true -- [[ ; echo > ~/yeni",
+                      "bash -c 'echo [[ > ~/yeni'",
+                      "((echo hi) ) > ~/yeni",
+                      "[[ a ; echo > ~/yeni",
+                      "[[ a | echo > ~/yeni",
+                      "[[ a\necho > ~/yeni"):
+            with self.subTest(komut=komut):
+                self.engellenir(self.ajan, "Bash", self.bash(komut))
+
+    def test_kosul_ve_aritmetik_hala_gecer(self):
+        for komut in ("[[ a > b ]]",
+                      "if [[ a > b ]]; then ls; fi",
+                      "true && [[ a < b ]] && ls",
+                      "(( 3 > 2 ))",
+                      "((x = 3 > 2)) || ls"):
+            with self.subTest(komut=komut):
+                self.gecer(self.ajan, "Bash", self.bash(komut), cwd=self.ev)
+
     def test_yorum_sonrasi_satir_denetlenir(self):
         for komut in ("ls # yorum\ntouch ~/a.log",
                       "echo a#b > ~/a.log",
