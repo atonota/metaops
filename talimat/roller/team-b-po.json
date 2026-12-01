@@ -54,6 +54,9 @@
     },
     {
       "rol": "kabul-review"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

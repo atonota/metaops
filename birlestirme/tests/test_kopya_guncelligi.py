@@ -46,6 +46,8 @@ class CopyStatus(unittest.TestCase):
         subprocess.run(["git", "clone", "-q", self.origin, self.other], check=True, capture_output=True, env=GIT_ENV)
         git(self.other, "checkout", "-q", "-b", "main")
         commit(self.other, "a.txt")
+        os.mkdir(os.path.join(self.other, "birlestirme"))
+        commit(self.other, "birlestirme/kurallar.json")
         git(self.other, "push", "-q", "origin", "main")
         subprocess.run(["git", "clone", "-q", self.origin, self.copy], check=True, capture_output=True, env=GIT_ENV)
 
@@ -53,7 +55,7 @@ class CopyStatus(unittest.TestCase):
         self.tmp.cleanup()
 
     def state(self, directory=None):
-        return pr_karar.copy_status(directory or self.copy)["state"]
+        return pr_karar.copy_status(directory or os.path.join(self.copy, "birlestirme"))["state"]
 
     def test_current_copy_is_current(self):
         self.assertEqual(self.state(), "current")
@@ -73,6 +75,52 @@ class CopyStatus(unittest.TestCase):
         git(self.copy, "checkout", "-q", "-b", "is")
         commit(self.copy, "c.txt")
         self.assertEqual(self.state(), "current")
+
+    def assert_blocks_copy(self, directory=None):
+        result = pr_karar.stale_copy_decision({"state": self.state(directory)})
+        self.assertIsNotNone(result)
+        self.assertEqual(result["rule"], "K-20")
+
+    def test_copy_nested_in_another_checkout_is_blocked(self):
+        nested = os.path.join(self.copy, "nested", "birlestirme")
+        os.makedirs(nested)
+        self.assert_blocks_copy(nested)
+
+    def test_uncommitted_changes_in_rule_directory_are_blocked(self):
+        tracked = os.path.join(self.copy, "birlestirme", "kurallar.json")
+        untracked = os.path.join(self.copy, "birlestirme", "yeni.json")
+        with open(tracked, "a", encoding="utf-8") as fh:
+            fh.write("changed")
+        with self.subTest(change="unstaged"):
+            self.assert_blocks_copy()
+        git(self.copy, "add", tracked)
+        with self.subTest(change="staged"):
+            self.assert_blocks_copy()
+        git(self.copy, "restore", "--source=HEAD", "--staged", "--worktree", tracked)
+        with open(untracked, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        with self.subTest(change="untracked"):
+            self.assert_blocks_copy()
+
+    def test_committed_changes_in_rule_directory_are_blocked(self):
+        commit(self.copy, "birlestirme/yeni.json")
+        self.assert_blocks_copy()
+
+    def test_git_config_overrides_are_not_passed_to_git(self):
+        overrides = {
+            "GIT_CONFIG_COUNT": "0",
+            "GIT_CONFIG_KEY_2": "unused",
+            "GIT_CONFIG_VALUE_2": "unused",
+            "GIT_CONFIG_PARAMETERS": "",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        }
+        with patch.dict(os.environ, overrides), patch.object(
+            pr_karar.subprocess, "run", wraps=subprocess.run
+        ) as run:
+            self.assertEqual(self.state(), "current")
+        for call in run.call_args_list:
+            self.assertFalse(overrides.keys() & call.kwargs["env"].keys())
 
     def test_missing_origin_is_unreadable(self):
         git(self.copy, "remote", "remove", "origin")
@@ -190,7 +238,6 @@ class RuleFiles(unittest.TestCase):
         notes = [line for line in history.splitlines() if "AJA-3794" in line]
         self.assertEqual(len(notes), 1)
         self.assertIn("K-20", notes[0])
-        # K-20 came in 1.2.4. Later versions add their own notes (AJA-4366).
         self.assertTrue(notes[0].startswith("- 1.2.4:"))
         self.assertIn("Belgenin sürümü %s." % self.rules["meta"]["version"], self.text)
 

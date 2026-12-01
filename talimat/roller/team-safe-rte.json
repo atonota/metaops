@@ -31,10 +31,14 @@
       "ortak": "co-authored-by"
     },
     {
-      "ortak": "commit-pr"
+      "ortak": "commit-pr",
+      "ek": "rte"
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

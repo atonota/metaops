@@ -7,9 +7,28 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - `memory/`: Ajanların ortak belleği. mcp-memory-service 13.1.0 sürümünü çalıştırır. Dockerfile ve compose dosyası buradadır.
 - `claude-havuz/`: Paperclip ajanlarını Claude hesaplarına dağıtan havuz programı ve testleri.
 - `claude-havuz/sinirlar.json`: Havuzun L-2, L-3 ve L-4 sınırları. Dosyada sürüm numarası vardır. Kurallar şimdilik yalnız kayıt yazar. Betik hiçbir çalışmayı bekletmez ve durdurmaz. Kayıtlar `durum/sinir-kayit.jsonl` dosyasına düşer.
+  - L-5 hesap sınırıdır. Kural dosyanın `hesaplar` bölümündedir. L-5 hesabı gerçekten kapatır.
+  - Havuz Claude çıktısındaki `rate_limit_event` satırını okur. Haftalık oranı `durum/NN.olcum` dosyasına yazar.
+  - Oran `haftalik_sinir` değerine gelirse havuz `durum/NN.dolu` dosyasını yazar. Durum `rejected` olursa da yazar. Dosyadaki saat, yenilenme saatinden 5 dakika sonradır.
+  - Çalışan iş durdurulmaz. Sonraki seçimde hesap atlanır.
+  - 01 hesabı üç koşulla seçilir. `CLAUDE_HAVUZ_01=1` olmalıdır. `hesaplar` bölümünde geçerli `01` kaydı olmalıdır. Saat `acik_son` saatinden önce olmalıdır.
+  - Art arda `olcumsuz_kapat` kadar çalışma ölçüm vermezse havuz 01 hesabını `acik_son` saatine kadar kapatır.
+  - Havuz hiçbir `.dolu` dosyasını silmez ve kısaltmaz.
+  - `acik_son` alanını yalnız proje sahibinin yeni kararı değiştirir. Bu değişiklik PR ile gelir.
 - `orkestrator/`: Paperclip'i izleyen ve yöneten yardımcı betikler.
 - `kurulum/canli-kurulum-kurali.md`: Depodaki dosyanın canlı kopyaya nasıl kurulacağını anlatır. Kuralın sahibi Team SAFe RM ajanıdır.
 - `claude-havuz/havuz-ayari-kurali.md`: Hangi hesabın yedek olduğunu ve ne zaman açılacağını anlatır. Kuralın sahibi Team SAFe RTE ajanıdır.
+- `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
+
+## PR kararını okuma
+
+corecore deposundaki açık PR'lar için şu komutu çalıştırın.
+
+```bash
+python3 -I birlestirme/pr_karar.py atonota/corecore
+```
+
+Diğer komutları [birleştirme rehberinde](birlestirme/README.md) bulabilirsiniz.
 
 ## Kurallar
 
@@ -55,6 +74,16 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
 - Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
   Paperclip bu saati kota bekleme süresi için kullanır.
 
+Bir hesap çalışma sırasında dolabilir. Gemini kapalıyken de havuz şunları yapar:
+
+1. Havuz Claude'un kota sonucunu hemen yazmaz. Satırı bekletir.
+2. Havuz dolan hesabın `.dolu` dosyasını yazar.
+3. Havuz bekletilen satırın yerine yeni bir kota satırı yazar. Satırdaki saat en erken açılış saatidir.
+4. Başka bir hesap boşsa bu saat bir dakika sonrasıdır. Paperclip işi bir dakika sonra yeniden dener.
+5. Kapalı 01 hesabı bu hesaba girmez. Ölçümü sınıra gelen hesap da boş sayılmaz.
+
+Başarılı sonuçta ve kota dışındaki hatalarda çıktı değişmez.
+
 Paperclip, Gemini kullanımını Anthropic altında gösterebilir.
 Paperclip'in saat biçimi, bir günden uzun kota bekleyişini tam gösteremez.
 
@@ -68,6 +97,12 @@ PAPERCLIP_CLAUDE_PARSE_JS=/tam/yol/parse.js \
 ```
 
 `parse.js` yolunu kurulu `@paperclipai/adapter-claude-local` paketinden alın.
+
+Nöbet betiklerinin testlerini çalıştırmak için:
+
+```bash
+python3 -I -m unittest discover -s nobet/tests
+```
 
 ## Lisans
 

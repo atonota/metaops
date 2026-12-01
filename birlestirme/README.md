@@ -26,13 +26,13 @@ Betik yalnız okur. Betik hiçbir PR'ı değiştirmez ve birleştirmez.
 Bir deponun bütün açık PR'ları için:
 
 ```bash
-python3 -I birlestirme/pr_karar.py metafrappe/backend
+python3 -I birlestirme/pr_karar.py atonota/corecore
 ```
 
 Tek bir PR için:
 
 ```bash
-python3 -I birlestirme/pr_karar.py metafrappe/backend --pr 49
+python3 -I birlestirme/pr_karar.py atonota/corecore --pr 49
 ```
 
 Betik `gh` aracını kullanır. `gh` aracında oturum açık olmalıdır.
@@ -83,7 +83,7 @@ Araç `qa/acceptance` adlı commit durumunu yazar. Commit durumu tek bir commit 
 QA denediği commit kodunu ve kanıt bağlantısını verir.
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --commit <commit-kodu> --sonuc kabul --kanit <https-bağlantısı>
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --commit <commit-kodu> --sonuc kabul --kanit <https-bağlantısı>
 ```
 
 Araç `qa/acceptance` durumunu `success` yazar. Kanıt bağlantısı durumun `target_url` alanına yazılır. Kanıt bağlantısı örneğin QA'nın Paperclip yorumu ya da PR yorumu olabilir.
@@ -91,7 +91,7 @@ Araç `qa/acceptance` durumunu `success` yazar. Kanıt bağlantısı durumun `ta
 ### QA reddettiyse
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --commit <commit-kodu> --sonuc ret --kanit <https-bağlantısı>
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --commit <commit-kodu> --sonuc ret --kanit <https-bağlantısı>
 ```
 
 Araç durumu `failure` yazar.
@@ -107,7 +107,7 @@ Araç durum yazmazsa çıkış kodu 2 olur ve hata nedeni yazılır.
 ### Durumu okumak: `--denetle`
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --denetle
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --denetle
 ```
 
 Bu kip PR'ın son commit'ini bulur. Sonra o commit'teki `qa/acceptance` durumunu yazar. Durum yoksa `qa/acceptance: yok` yazar. Belirli bir commit için `--pr` yerine `--commit <commit-kodu>` verin. `--json` makine için JSON çıktı verir.
@@ -129,7 +129,7 @@ Aracı yalnız SecOps kullanır.
 ### SecOps onayladıysa
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --commit <40-haneli-commit-kodu> --sonuc onay --kanit <https-bağlantısı>
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --commit <40-haneli-commit-kodu> --sonuc onay --kanit <https-bağlantısı>
 ```
 
 Araç iki iş yapar:
@@ -142,7 +142,7 @@ Araç durumun açıklamasına PR numarasını ve hedef dalı yazar. Örneğin `S
 ### SecOps reddettiyse
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --commit <40-haneli-commit-kodu> --sonuc ret --kanit <https-bağlantısı>
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --commit <40-haneli-commit-kodu> --sonuc ret --kanit <https-bağlantısı>
 ```
 
 Araç iki iş yapar:
@@ -165,7 +165,7 @@ Araç yazmazsa çıkış kodu 2 olur ve hata nedeni yazılır.
 ### Durumu okumak: `--denetle`
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --denetle
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --denetle
 ```
 
 Bu kip PR'ın son commit'ini bulur. Sonra o commit'teki `secops/approval` durumunu yazar. Bu kip hiçbir şey değiştirmez. `--json` makine için JSON çıktı verir.

@@ -26,10 +26,22 @@ Limits L-2 (load), L-3 (silence) and L-4 (run ceiling) run in record mode
 ("kayit"): they write to the log and to durum/sinir-kayit.jsonl, one line per
 run. They never delay or stop a run. Customer decision, 29 Nov 2026.
 
+L-5 (account limit) really closes an account. It reads the "hesaplar" section
+of the limits file and the weekly window of each rate_limit_event line. When
+the weekly utilization reaches "haftalik_sinir", or the status is "rejected",
+the pool writes NN.dolu until the reset time plus 5 minutes. The running job is
+not stopped; the next selection skips the account. Account 01 (the owner's own
+login) is selected only when CLAUDE_HAVUZ_01=1, its "hesaplar" entry is valid
+and the current time is before its "acik_son". After "olcumsuz_kapat" runs in a
+row without a measurement it is closed until "acik_son". The pool never removes
+or shortens any .dolu marker. Design AJA-4267, owner decision 30 Nov 2026.
+
 Markers in <dir>/durum:
   NN.dolu            account-wide limit until <epoch>
   NN-<model>.dolu    model-specific limit until <epoch>
   NN.giris           login broken until <epoch>
+  NN.olcum           last weekly measurement (JSON: oran, yenilenme, durum, zaman)
+  NN.olcumsuz        runs in a row without a measurement (L-5 accounts only)
 """
 import fcntl
 import hashlib
@@ -75,6 +87,8 @@ LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
 GIRIS_SURE = 24 * 3600
 TAMPON = 120                     # seconds added after a reset time
+L5_TAMPON = 300                  # L-5: seconds added after the weekly reset time
+L5_VARSAYILAN = 3 * 86400        # L-5: used when a closing measurement has no reset time
 KULLANIM_PENCERE = 3 * 3600      # selections counted for load spreading
 
 LIMIT_RE = re.compile(r"hit your (?:[\w-]+ )?limit|usage limit reached|out of (?:extra )?usage|limit reached", re.I)
@@ -117,6 +131,19 @@ def yaz(ad, epoch):
     os.replace(yol + ".tmp", yol)
 
 
+def dolu_yaz(ad, epoch):
+    """Write a .dolu marker without ever shortening it.
+
+    Callers must not hold Kilit: flock on a second descriptor would block.
+    """
+    with Kilit():
+        eski = oku(ad)
+        if eski >= int(epoch):
+            return eski
+        yaz(ad, epoch)
+        return int(epoch)
+
+
 def hesap_engeli(n):
     """Time until which the account is unusable for every model."""
     return max(oku(n + ".dolu"), oku(n + ".giris"))
@@ -126,11 +153,11 @@ def engel(n, model):
     return max(hesap_engeli(n), oku("%s-%s.dolu" % (n, model)) if model else 0)
 
 
-def hesaplar():
+def hesaplar(l5=None):
     sira = [h for h in SIRA if h in HESAPLAR] + [h for h in HESAPLAR if h not in SIRA]
     if not IZIN_01:
         sira = [h for h in sira if h != "01"]
-    return sira
+    return [h for h in sira if sahip_acik(h, l5)]
 
 
 def arg_degeri(args, *adlar):
@@ -185,11 +212,12 @@ def kullanim_yaz(veri):
     os.replace(yol + ".tmp", yol)
 
 
-def sec(model_sirasi, sid, *, kullanim_kaydet=True):
+def sec(model_sirasi, sid, *, kullanim_kaydet=True, l5=None):
     """Pick (account, model). Prefer the session's account, then the least used one."""
-    sira = hesaplar()
+    sira = hesaplar(l5)
     with Kilit():
         t = simdi()
+        sira = [n for n in sira if not olcum_sinirda(n, l5, t)]
         kul = {k: [x for x in v if x > t - KULLANIM_PENCERE] for k, v in kullanim_oku().items()}
         for model in model_sirasi:
             bos = [n for n in sira if engel(n, model) <= t]
@@ -205,10 +233,19 @@ def sec(model_sirasi, sid, *, kullanim_kaydet=True):
     return None, None
 
 
-def en_erken_acilis(model_sirasi):
+def olcum_acilisi(n, l5, t):
+    """Reopening time of an account whose last measurement reached its limit, else 0."""
+    if not olcum_sinirda(n, l5, t):
+        return 0
+    yenilenme = sayi((olcum_oku(n) or {}).get("yenilenme"))
+    return int(yenilenme) + L5_TAMPON if yenilenme else t + L5_VARSAYILAN
+
+
+def en_erken_acilis(model_sirasi, l5=None):
+    """Earliest time a selectable account opens. Closed owner accounts are not counted."""
     t = simdi()
-    adaylar = [engel(n, m) for n in hesaplar() for m in model_sirasi] or [t + VARSAYILAN_SURE]
-    return max(min(adaylar), t + 60)
+    adaylar = [max(engel(n, m), olcum_acilisi(n, l5, t)) for n in hesaplar(l5) for m in model_sirasi]
+    return max(min(adaylar or [t + VARSAYILAN_SURE]), t + 60)
 
 
 def saat_metni(epoch):
@@ -355,6 +392,153 @@ def sayi(deger):
         return float(deger)
     except (TypeError, ValueError):
         return None
+
+
+def hesap_ayarlari():
+    """The "hesaplar" section of the limits file (L-5), or None when unreadable.
+
+    Never raises. None closes owner accounts and leaves the other accounts as today.
+    """
+    try:
+        with open(SINIRLAR) as fh:
+            cfg = json.load(fh)
+        if not isinstance(cfg, dict):
+            raise ValueError("nesne degil")
+        h = cfg.get("hesaplar", {})
+        if not isinstance(h, dict):
+            raise ValueError("hesaplar nesne degil")
+        return {k: v for k, v in h.items() if isinstance(v, dict)}
+    except (OSError, ValueError) as e:
+        if not isinstance(e, FileNotFoundError):
+            log("L-5 HESAPLAR OKUNAMADI %s: %s" % (SINIRLAR, e))
+        return None
+
+
+def zaman_epoch(metin):
+    """Epoch of an ISO time with an explicit offset, or None."""
+    if not isinstance(metin, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(metin)
+    except ValueError:
+        return None
+    return int(dt.timestamp()) if dt.tzinfo else None
+
+
+def l5_sinir(n, l5):
+    """Weekly limit of account n as a ratio in (0, 1], or None."""
+    oran = sayi((l5 or {}).get(n, {}).get("haftalik_sinir"))
+    return oran if oran is not None and 0 < oran <= 1 else None
+
+
+def sahip_mi(n, l5):
+    return n == "01" or (l5 or {}).get(n, {}).get("sahip") is True
+
+
+def sahip_acik(n, l5):
+    """Owner accounts open only with a valid entry and before "acik_son"."""
+    if not sahip_mi(n, l5):
+        return True
+    h = (l5 or {}).get(n)
+    if not h or l5_sinir(n, l5) is None:
+        return False
+    son = zaman_epoch(h.get("acik_son"))
+    kapat = sayi(h.get("olcumsuz_kapat"))
+    return son is not None and simdi() < son and kapat is not None and kapat >= 1
+
+
+def olcum_oku(n):
+    try:
+        with open(os.path.join(DURUM, n + ".olcum")) as fh:
+            o = json.load(fh)
+        return o if isinstance(o, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def olcum_sinirda(n, l5, t):
+    """Second check against races: the last measurement already reached the limit."""
+    sinir = l5_sinir(n, l5)
+    if sinir is None:
+        return False
+    o = olcum_oku(n) or {}
+    oran = sayi(o.get("oran"))
+    yenilenme = sayi(o.get("yenilenme"))
+    if yenilenme is not None and yenilenme <= t:
+        return False
+    return (oran is not None and oran >= sinir) or o.get("durum") == "rejected"
+
+
+def haftalik_olcum(o):
+    """(ratio, reset epoch, status) from a rate_limit_event line, or None."""
+    if not isinstance(o, dict) or o.get("type") != "rate_limit_event":
+        return None
+    info = o.get("rate_limit_info")
+    if not isinstance(info, dict):
+        return None
+    hafta = (info.get("unifiedWindows") or {}).get("seven_day")
+    if not isinstance(hafta, dict):
+        hafta = {}
+    oran = sayi(hafta.get("utilization"))
+    durum = hafta.get("status") or info.get("status")
+    if info.get("status") == "rejected":
+        durum = "rejected"
+    yenilenme = sayi(hafta.get("resetsAt")) or sayi(info.get("resetsAt"))
+    if oran is None and durum != "rejected":
+        return None
+    return oran, (int(yenilenme) if yenilenme else None), durum
+
+
+class HesapSiniri:
+    """L-5 for one run on account n. Errors are logged and never break the run."""
+
+    def __init__(self, n, l5):
+        self.n = n
+        self.l5 = l5
+        self.olcum_var = False
+
+    def satir(self, o):
+        try:
+            olcum = haftalik_olcum(o)
+            if olcum is None:
+                return
+            self.olcum_var = True
+            oran, yenilenme, durum = olcum
+            os.makedirs(DURUM, exist_ok=True)
+            yol = os.path.join(DURUM, self.n + ".olcum")
+            with open(yol + ".tmp", "w") as fh:
+                json.dump({"oran": oran, "yenilenme": yenilenme, "durum": durum, "zaman": simdi()}, fh)
+            os.replace(yol + ".tmp", yol)
+            sinir = l5_sinir(self.n, self.l5)
+            if sinir is None:
+                return
+            if durum == "rejected" or (oran is not None and oran >= sinir):
+                bitis = (yenilenme + L5_TAMPON) if yenilenme else simdi() + L5_VARSAYILAN
+                son = dolu_yaz(self.n + ".dolu", bitis)
+                log("L-5 hesap=%s KAPANDI oran=%s sinir=%s durum=%s acilis=%s" % (
+                    self.n, oran, sinir, durum, time.strftime("%Y-%m-%d %H:%M", time.localtime(son))))
+        except Exception as e:
+            log("L-5 HATASI hesap=%s %s" % (self.n, e))
+
+    def bitir(self):
+        try:
+            h = (self.l5 or {}).get(self.n) or {}
+            kapat = sayi(h.get("olcumsuz_kapat"))
+            if kapat is None or l5_sinir(self.n, self.l5) is None:
+                return
+            ad = self.n + ".olcumsuz"
+            if self.olcum_var:
+                yaz(ad, 0)
+                return
+            sayac = oku(ad) + 1
+            yaz(ad, sayac)
+            if sayac >= kapat:
+                son = zaman_epoch(h.get("acik_son")) or simdi() + L5_VARSAYILAN
+                son = dolu_yaz(self.n + ".dolu", max(son, simdi() + 60))
+                log("L-5 hesap=%s OLCUMSUZ %d calisma; kapandi acilis=%s" % (
+                    self.n, sayac, time.strftime("%Y-%m-%d %H:%M", time.localtime(son))))
+        except Exception as e:
+            log("L-5 HATASI hesap=%s %s" % (self.n, e))
 
 
 def yuk_1dk():
@@ -620,7 +804,8 @@ def main():
     sid = arg_degeri(args[:option_end], "--resume", "-r")
     yol = gemini_oturum_yolu(sid)
     gemini_session = sid if yol and os.path.isfile(yol) else None
-    n, model = sec(model_sirasi, sid, kullanim_kaydet=not gemini_session)
+    l5 = hesap_ayarlari()
+    n, model = sec(model_sirasi, sid, kullanim_kaydet=not gemini_session, l5=l5)
     if gemini_session and (not GEMINI or n is not None):
         from gemini_kopru import result
 
@@ -629,10 +814,10 @@ def main():
         return 1
 
     if n is None:
-        acilis = en_erken_acilis(model_sirasi)
+        acilis = en_erken_acilis(model_sirasi, l5)
         if GEMINI:
             return gemini_calistir(args, acilis, gemini_session)
-        log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar()),
+        log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar(l5)),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
         kota_satiri(acilis)
         sys.stderr.write("Claude havuzu: butun hesaplar ve modeller kullanim sinirinda\n")
@@ -664,6 +849,7 @@ def main():
 
     log("hesap=%s model=%s ajan=%s" % (n, model or "varsayilan", os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
     sk = sinir_kaydi_ac()
+    hs = HesapSiniri(n, l5)
 
     cocuk = None
     son_sonuc = None
@@ -672,6 +858,7 @@ def main():
     sonuc_yaziliyor = False
     bekleyen_sigterm = False
     son_satir = ""
+    bekleyen_kota = None  # quota result held back to be rewritten with the earliest reopening time
     json_cikti = False
     kod = None
 
@@ -686,6 +873,12 @@ def main():
         if cocuk and cocuk_kodu is None:
             try:
                 cocuk.send_signal(signum)
+            except OSError:
+                pass
+        if bekleyen_kota is not None:
+            try:
+                sys.stdout.write(bekleyen_kota)
+                sys.stdout.flush()
             except OSError:
                 pass
         if signum == signal.SIGTERM and basarili_sonuc_yazildi:
@@ -740,12 +933,20 @@ def main():
                     o = None
                 if isinstance(o, dict):
                     json_cikti = True
+                    hs.satir(o)
                     terminal = o.get("type") == "result"
                     basarili_sonuc_yazildi = False
                     basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
                     if terminal:
                         son_sonuc = o
-            if not (GEMINI and terminal):
+            if terminal and not GEMINI and bekleyen_kota is not None:
+                sys.stdout.write(bekleyen_kota)
+                sys.stdout.flush()
+                bekleyen_kota = None
+            if (terminal and not GEMINI and o.get("is_error")
+                    and LIMIT_RE.search(str(o.get("result") or ""))):
+                bekleyen_kota = satir
+            elif not (GEMINI and terminal):
                 if basarili_sonuc and terminal:
                     basarili_satir_yaz(satir)
                 else:
@@ -766,6 +967,8 @@ def main():
             except Exception as e:
                 log("SINIR KAYDI HATASI %s" % e)
 
+    hs.bitir()
+
     if kod == sigterm_kodu:
         # With Gemini enabled, the terminal result is still buffered here.
         tamamlandi = basarili_sonuc if GEMINI else basarili_sonuc_yazildi
@@ -780,16 +983,18 @@ def main():
     else:
         hata, metin = False, ""
 
-    normalize_quota = GEMINI and son_sonuc is not None and hata and LIMIT_RE.search(metin)
+    # Without Gemini only a held quota result is rewritten; anything already written stays as it is.
+    normalize_quota = (son_sonuc is not None and hata and LIMIT_RE.search(metin)
+                       and (GEMINI or bekleyen_kota is not None))
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
         mm = MODEL_LIMIT_RE.search(metin)
         if mm and model:
-            yaz("%s-%s.dolu" % (n, model), bitis)
+            bitis = dolu_yaz("%s-%s.dolu" % (n, model), bitis)
             log("hesap=%s model=%s DOLU acilis=%s" % (n, model, time.strftime("%Y-%m-%d %H:%M", time.localtime(bitis))))
         else:
-            yaz(n + ".dolu", bitis)
+            bitis = dolu_yaz(n + ".dolu", bitis)
             log("hesap=%s DOLU (hesap geneli) acilis=%s" % (n, time.strftime("%Y-%m-%d %H:%M", time.localtime(bitis))))
 
         if kod == 0:
@@ -798,7 +1003,10 @@ def main():
         yaz(n + ".giris", simdi() + GIRIS_SURE)
         log("hesap=%s GIRIS BOZUK; 24 saat atlanacak, elle giris gerekiyor" % n)
     if normalize_quota:
-        kota_satiri(en_erken_acilis(model_sirasi))
+        kota_satiri(en_erken_acilis(model_sirasi, l5))
+    elif bekleyen_kota is not None:
+        sys.stdout.write(bekleyen_kota)
+        sys.stdout.flush()
     elif GEMINI and son_sonuc is not None:
         if basarili_sonuc and kod == 0:
             basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
