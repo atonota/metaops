@@ -43,7 +43,7 @@ Kanca durdurduğu işte nedeni Türkçe yazar. Mesaj doğru klasörü gösterir:
 - Kanca girdiyi anlayamazsa aracı durdurmaz. Bozuk bir kanca bütün ajanları durdurmasın diye bu seçildi.
 - Yanlış `--ajan` değeri de aracı durdurmaz.
 - Kanca dosyası yoksa ayar komutu 0 koduyla çıkar. Bu durumda araç çalışır.
-- Kanca şu komutların yazdığı yolu görmez: `cp -t`, `git clone`, `curl -o`, `dd of=` ve `tar -C`.
+- Kanca şu komutların yazdığı yolu görmez: `cp -t`, `curl -o`, `dd of=` ve `tar -C`.
 - Kabuktan çağrılan `apply_patch` yamasındaki göreli yol, komutun başladığı klasöre bağlanır. Örneğin `cd x && apply_patch` komutunda `cd` hesaba katılmaz.
 - `unzip -d ~` komutu dosyaları doğrudan köke açar. Kanca bu dosyaların adını bilemez. Bu yüzden komutu durdurmaz.
 - Kanca bir programın kendi içinde açtığı dosyayı göremez. Örneğin `python3 betik.py` komutunun yazdığı dosya denetlenmez.
