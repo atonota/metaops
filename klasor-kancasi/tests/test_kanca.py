@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KANCA = os.path.join(os.path.dirname(HERE), "kanca.py")
-GERCEK_YOL = "/Users/w6x/Documents/metaops/klasor-kancasi/kanca.py"
+GERCEK_YOL = "/Users/w6x/.local/share/klasor-kancasi/kanca.py"
 
 
 class KancaCase(unittest.TestCase):
@@ -275,7 +275,10 @@ class ClaudeKancasi(KancaCase):
                       "mkdir -m 755 Developer/is/y",
                       "touch -t 202601010000 AGENTS.md",
                       "rsync -a Developer/is host:/srv/x",
-                      "ls 2>/dev/null"):
+                      "ls 2>/dev/null",
+                      "(( 3 > 2 )) && ls",
+                      "x=$((3>2)); ls",
+                      "echo $(( 1 > 2 ))"):
             with self.subTest(komut=komut):
                 self.gecer(self.ajan, "Bash", self.bash(komut), cwd=self.ev)
 
