@@ -85,6 +85,8 @@ def wait_for_load(load=None, sleep=None, tries=40, pause=15):
         if load() < limit:
             return True
         if attempt + 1 < tries:
+            if attempt == 0:
+                log("Yük yüksek. Yükün düşmesi bekleniyor.")
             sleep(pause)
     return False
 

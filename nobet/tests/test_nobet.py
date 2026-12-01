@@ -4,6 +4,7 @@ import fcntl
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -102,7 +103,7 @@ class DutyTests(DutyCase):
                 self.mod.release_step({})
         run.assert_called_once_with(command, capture_output=True)
         load_opener.assert_not_called()
-        self.assertIn("Bu adım atlandı.", out.getvalue())
+        self.assertIn("DİKKAT: Ajan açma adımı atlandı.", out.getvalue())
 
     def test_high_load_stops_mutations_and_reports_pool(self):
         self.check_step_timeouts(high_load=True)
@@ -119,6 +120,7 @@ class DutyTests(DutyCase):
             def __init__(process, command, **kwargs):
                 process.name = command[-1]
                 process.pid = len(started) + 1
+                process.returncode = None
                 started.append(process.name)
                 self.assertTrue(kwargs["start_new_session"])
 
@@ -157,15 +159,43 @@ class DutyTests(DutyCase):
 
         self.assertEqual(code, 0)
         self.assertLessEqual(now, 20)
-        self.assertIn("cards_step", started)
-        self.assertEqual(started[-1], "pool_step")
-        self.assertTrue(killed)
+        self.assertEqual(started, [
+            "cap_step", "cards_step", "release_step", "dead_run_step", "pool_step",
+        ])
+        self.assertIn(2, killed)
+        self.assertIn(3, killed)
+        self.assertNotIn(5, killed)
         post.assert_not_called()
         self.assertIn("DİKKAT: Kart adımı atlandı.", out)
         self.assertIn("Hesap 02 açık.", out)
         self.assertIn("Nöbet bitti.", out)
         if high_load:
             self.assertIn("Yük yüksek. Yükün düşmesi bekleniyor.", out)
+
+    def test_sigterm_stops_and_reaps_current_process(self):
+        class StepProcess:
+            pid = 42
+            returncode = None
+
+            def wait(self, timeout=None):
+                if timeout is None:
+                    self.returncode = -9
+                    return self.returncode
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        child = StepProcess()
+        previous = signal.getsignal(signal.SIGTERM)
+        with patch.object(self.mod.subprocess, "Popen", return_value=child) as spawn, \
+                patch("os.killpg") as kill_group:
+            code, out = self.run_main(["--zorla"])
+
+        self.assertEqual(code, 143)
+        kill_group.assert_called_once_with(42, signal.SIGKILL)
+        spawn.assert_called_once()
+        self.assertEqual(child.returncode, -9)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+        self.assertIn("Nöbet durduruldu.", out)
+        self.assertIn("Nöbet bitti.", out)
 
     def test_finishes_without_background_process(self):
         env = dict(os.environ)

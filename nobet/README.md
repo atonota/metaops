@@ -21,11 +21,29 @@ RTE nöbeti ön planda çalıştırır:
 python3 -I nobet/nobet.py
 ```
 
-Betik on dakikada en çok bir kez iş yapar. Daha erken çağrı hemen döner. `--zorla` bu beklemeyi atlar.
+Betik on dakikada en çok bir kez iş yapar. Daha erken çağrı yalnız havuz durumunu yazar. `--zorla` bu beklemeyi atlar.
 
 Betik zamanlanmış iş kurmaz. Betik arka planda süreç bırakmaz.
 
 "DİKKAT" ile başlayan satır bir iş bildirir. Bu satırı nöbet işine yazın.
+
+## Süre sınırları
+
+Nöbet varsayılan olarak en çok 450 saniye ayırır. Her adımın ayrı sınırı vardır.
+
+| Adım | Üst sınır |
+| --- | --- |
+| Hesap sınırı | 10 saniye |
+| Kart | 90 saniye |
+| Ajan açma | 210 saniye |
+| Ölü çalışma | 120 saniye |
+| Hesap havuzu | 5 saniye |
+
+Toplam süre azalırsa nöbet adımlara daha az süre verir.
+Süre dolarsa nöbet adımı kapatır ve bir uyarı yazar.
+Nöbet sonraki adımlara geçer ve havuz durumunu yazar.
+Havuz durumunu okuyamazsa durumun bilinmediğini yazar.
+Nöbet sonunda “Nöbet bitti.” yazar.
 
 ## Ortam değişkenleri
 
@@ -39,6 +57,7 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 | `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
 | `PAPERCLIP_COMPANY_ID` | Bu şirketin kimliği. Nöbet yalnız bu şirketin kayıtlarına bakar. | yok |
+| `NOBET_TOPLAM_SURE` | Toplam süre sınırı. 10 ile 450 arasında saniye girin. | `450` |
 | `NOBET_DURUM_DIR` | Durum, kilit ve günlük dosyalarının klasörü. | `~/.config/claude-denetim/nobet` |
 | `CLAUDE_HAVUZ_DIR` | Havuz klasörü. İşaret dosyaları bunun `durum/` klasöründedir. | `~/.config/claude-denetim/paperclip/claude-havuz` |
 | `NOBET_SINIR` | 01 hesabı için raporda gösterilen sınır. | `0.58` |
