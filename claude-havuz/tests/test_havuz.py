@@ -623,6 +623,37 @@ class GeminiFallback(PoolFixture):
         args = json.loads(self.agy_record.read_text())["args"]
         self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
 
+    def gemini_doluluk(self):
+        with open(Path(self.dir, "durum", "doluluk.json")) as fh:
+            return next(row for row in json.load(fh)["hesaplar"] if row["saglayici"] == "gemini")
+
+    def test_gemini_quota_records_its_own_reset(self):
+        for account in ("02", "03", "04"):
+            self.mark(account, 120)
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
+        self.assertEqual(run.returncode, 1)
+        row = self.gemini_doluluk()
+        self.assertEqual(row["durum"], "dolu")
+        self.assertAlmostEqual(row["acilis"], time.time() + 600, delta=10)
+        self.assertEqual(row["oran_metni"], "ölçüm yok")
+
+    def test_gemini_quota_without_reset_stays_unknown_until_success(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota_unknown"})
+        self.assertEqual(run.returncode, 1)
+        row = self.gemini_doluluk()
+        self.assertEqual(row["durum"], "bilinmiyor")
+        self.assertIsNone(row["acilis"])
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.assertEqual(self.gemini_doluluk()["durum"], "açık")
+
+    def test_gemini_quota_marker_write_failure_preserves_success(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota_unknown"})
+        self.assertEqual(run.returncode, 1)
+        Path(self.dir, "durum", "gemini.dolu.tmp").mkdir()
+        run = self.run_gemini()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse(json.loads(run.stdout.splitlines()[-1])["is_error"])
+
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_success_is_parsed_as_claude(self):
         instructions = Path(self.root, "instructions.md")
