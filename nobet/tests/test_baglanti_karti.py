@@ -10,6 +10,7 @@ SecOps (AJA-4268) asked for six checks before a card is declined:
 """
 import contextlib
 import io
+import os
 import unittest
 
 from yardim import COMPANY, DutyCase, high_load, load, low_load, no_sleep
@@ -31,15 +32,32 @@ class CardTests(DutyCase):
     def setUp(self):
         super().setUp()
         self.mod = load("baglanti_karti_reddet")
-        self.queries = []
+        self.issue_list = f"/api/companies/{COMPANY}/issues"
 
     def run_main(self, rows, load_fn=low_load):
-        def fake_sql(query, params=()):
-            self.queries.append((query, tuple(params)))
-            return rows
+        issues = []
+        for index, row in enumerate(rows):
+            issue_id = f"i{index}"
+            issues.append({"id": issue_id, "companyId": COMPANY, "identifier": row["identifier"]})
+            self.api.get_responses[f"/api/issues/{issue_id}/interactions"] = (200, [{
+                "id": row["id"], "companyId": row["company"], "issueId": row.get("issue_id", issue_id),
+                "kind": "connection_intent", "status": "pending", "createdAt": "2026-12-01T00:00:00Z",
+                "payload": {"serviceSlug": row["service"]}, "sourceRunId": row["source_run"],
+            }])
+            if row["run_id"]:
+                run = {"id": row["run_id"], "companyId": row.get("run_company", COMPANY),
+                       "error": row["run_error"], "contextSnapshot": {"issueId": row.get("run_issue", issue_id)}}
+                if "run_code" in row:
+                    run["errorCode"] = row["run_code"]
+                self.api.get_responses[f"/api/heartbeat-runs/{row['source_run']}"] = (200, run)
+        for offset in range(len(issues) + 1):
+            path = f"{self.issue_list}?limit=100&sortField=id&sortDir=asc"
+            if offset:
+                path += f"&afterId={issues[offset - 1]['id']}"
+            self.api.get_responses[path] = (200, issues[offset:offset + 1])
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = self.mod.main(sql=fake_sql, load=load_fn, sleep=no_sleep)
+            code = self.mod.main(load=load_fn, sleep=no_sleep)
         return code, out.getvalue()
 
     def declined(self):
@@ -50,7 +68,7 @@ class CardTests(DutyCase):
         code, out = self.run_main([card()])
         self.assertEqual(code, 0)
         self.assertEqual(self.declined(), ["/api/connection-intents/c1/decline"])
-        reason = self.api.requests[0]["body"]["reason"]
+        reason = next(r["body"] for r in self.api.requests if r["method"] == "POST")["reason"]
         self.assertIn("kullanım sınırına", reason)
         self.assertIn("reddedildi", out)
 
@@ -63,12 +81,12 @@ class CardTests(DutyCase):
     def test_high_load_sends_nothing(self):
         code, _ = self.run_main([card()], load_fn=high_load)
         self.assertEqual(code, 1)
-        self.assertEqual(self.api.requests, [])
+        self.assertEqual(self.declined(), [])
 
     def test_no_pending_card_exits_zero(self):
         code, out = self.run_main([])
         self.assertEqual(code, 0)
-        self.assertEqual(self.api.requests, [])
+        self.assertEqual(self.declined(), [])
         self.assertIn("yok", out)
 
     # SecOps check 1: the card's own source run is read, not the newest failed run.
@@ -78,11 +96,13 @@ class CardTests(DutyCase):
         self.assertEqual(self.declined(), [])
         self.assertIn("INCELE", out)
 
-    def test_check1_query_joins_the_source_run(self):
-        self.run_main([])
-        query = self.queries[0][0].lower()
-        self.assertIn("source_run_id", query)
-        self.assertNotIn("order by r.finished_at", query)
+    def test_reads_later_issues_and_the_cards_exact_source_run(self):
+        code, _ = self.run_main([card("first", service="github"), card("later", run="r2")])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.issue_list}?limit=100&sortField=id&sortDir=asc&afterId=i0", self.api.paths())
+        self.assertIn("/api/issues/i1/interactions", self.api.paths())
+        self.assertIn("/api/heartbeat-runs/r2", self.api.paths())
+        self.assertEqual(self.declined(), ["/api/connection-intents/later/decline"])
 
     # SecOps check 2: the source run failed with a usage limit (code and text).
     def test_check2_source_run_with_other_code_is_kept(self):
@@ -110,15 +130,30 @@ class CardTests(DutyCase):
         self.assertEqual(self.declined(), [])
         self.assertIn("INCELE", out)
 
-    def test_check4_query_filters_company_with_parameter(self):
-        self.run_main([])
-        query, params = self.queries[0]
-        self.assertIn("$1", query)
-        self.assertEqual(params, (COMPANY,))
-        self.assertNotIn(COMPANY, query)
+    def test_unverified_card_or_run_is_kept(self):
+        for changes, message in [
+            ({"issue_id": "other"}, "kart isi"),
+            ({"run_company": None}, "kaynak calisma sirketi"),
+            ({"run_id": "other"}, "kaynak calisma kimligi"),
+            ({"run_issue": "other"}, "kaynak calisma isi"),
+        ]:
+            with self.subTest(changes=changes):
+                code, out = self.run_main([dict(card(), **changes)])
+                self.assertEqual(code, 1)
+                self.assertIn(message, out)
+                self.assertEqual(self.declined(), [])
+
+    def test_hidden_code_is_distinct_from_null_code(self):
+        hidden = card()
+        del hidden["run_code"]
+        for row, message in [(hidden, "hata kodu gorunmuyor"), (card(run_code=None), "hata kodu yok")]:
+            with self.subTest(message=message):
+                code, out = self.run_main([row])
+                self.assertEqual(code, 1)
+                self.assertIn(message, out)
+                self.assertEqual(self.declined(), [])
 
     def test_check4_without_company_nothing_is_declined(self):
-        import os
         os.environ.pop("PAPERCLIP_COMPANY_ID")
         code, out = self.run_main([card()])
         self.assertEqual(code, 1)
@@ -127,7 +162,7 @@ class CardTests(DutyCase):
 
     # SecOps check 5: a failing card is kept, a good card next to it is still declined.
     def test_check5_only_the_good_card_is_declined(self):
-        rows = [card("bad", "AJA-2", service="github"), card("good", "AJA-3")]
+        rows = [card("bad", "AJA-2", service="github"), card("good", "AJA-3", run="r2")]
         code, out = self.run_main(rows)
         self.assertEqual(code, 1)
         self.assertEqual(self.declined(), ["/api/connection-intents/good/decline"])
@@ -139,12 +174,6 @@ class CardTests(DutyCase):
         log = self.log_text()
         self.assertIn("card-77", log)
         self.assertIn("AJA-9", log)
-
-    def test_queries_are_read_only(self):
-        self.run_main([])
-        for query, _ in self.queries:
-            self.assertTrue(query.lstrip().lower().startswith("select"))
-
 
 if __name__ == "__main__":
     unittest.main()

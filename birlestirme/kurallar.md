@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.6. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -343,7 +343,49 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 
 Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
 
+Betik, adı değişen dosyanın eski ve yeni yolunu denetler.
+Bu denetim K-09 ve K-21 için geçerlidir.
+
 Riskli yol listesini System Architect ve SecOps genişletir.
+
+#### Bütün depolarda riskli yollar
+
+- `.github/**`
+- `.propr/**`
+- `birlestirme/pr_karar.py`
+- `birlestirme/pr_kayit_uret.py`
+- `birlestirme/gecis-listesi.json`
+- `birlestirme/kurallar.json`
+
+#### Yalnız `atonota/corecore` deposunda riskli yollar
+
+Betik eski `metafrappe/backend` adını da aynı depo sayar.
+Betik depo adında büyük ve küçük harf ayrımı yapmaz.
+Bu yollar ortak listeye ek olarak geçerlidir.
+K-09 ve K-21 aynı yolları denetler.
+
+- `dev/ai_readiness/scheduler_allow_list.py`
+- `dev/ai_readiness/gate.py`
+- `dev/ai_readiness/hook_validation.py`
+- `dev/ai_readiness/source.py`
+- `apps/platform_core/platform_core/access/reports.py`
+- `apps/platform_core/platform_core/hooks.py`
+- `apps/platform_core/platform_core/ai/policy.py`
+- `apps/platform_core/platform_core/access/tests/test_auto_email_report.py`
+- `apps/platform_core/platform_core/access/tests/test_report_rules.py`
+- `apps/platform_core/platform_core/access/test_link_search.py`
+- `apps/platform_core/platform_core/identity/tests/mobile_stub.py`
+
+SecOps, izin listesi değişen dalın yerel kopyasını denetler.
+`CORECORE_KOPYA` değişkenine o kopyanın yolunu yazın.
+
+```sh
+CORECORE_KOPYA=/yerel/corecore python3 -I -B -m unittest discover -s birlestirme/tests -p test_k09_scheduler_paths.py
+```
+
+Yeni bir izinli dosya eksikse SecOps onay vermez.
+Yazar önce bu depodaki riskli yol listesini günceller.
+Yazar izin listesi değişikliğini ilk PR birleşince incelemeye sunar.
 
 ### K-10
 
@@ -643,6 +685,8 @@ Diğer her şey aynı kalır:
 
 ## Sürüm geçmişi
 
+- Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
+
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
 - 1.0.3: K-02 kuralı değişti. Çakışmayı yazar yerelde çözer. T-11 kuralı eklendi. ProPR kod değiştirmez. Öneri System Architect'indir (AJA-3013). Karar Team SAFe RTE'nindir (AJA-3144). SecOps görüşü uygundur (AJA-3155). Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
@@ -661,3 +705,5 @@ Diğer her şey aynı kalır:
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
+- 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
+- 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.

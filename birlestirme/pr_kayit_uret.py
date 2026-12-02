@@ -14,7 +14,7 @@ import urllib.request
 
 # Python's isolated mode does not add the script directory to sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pr_karar import SHA, data_file_path, gh, load_settings  # noqa: E402
+from pr_karar import SHA, agent_comment_has_provenance, data_file_path, gh, load_settings  # noqa: E402
 
 REPO = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
 ISSUE = re.compile(r"(?<![a-zA-Z0-9])AJA-[1-9][0-9]*(?![a-zA-Z0-9])")
@@ -32,16 +32,15 @@ def read_issue(read, identifier, company):
     return issue, comments
 
 
-def claims(comments, issue, company, key, head):
+def claims(comments, issue, company, key, head, read_run):
     for item in comments:
         if (item.get("companyId") != company or item.get("issueId") != issue
                 or item.get("authorType") != "agent" or not item.get("authorAgentId")
-                or item.get("authorUserId") or item.get("onBehalfOfUserId")
                 or item.get("deletedAt") or not item.get("createdAt")
                 or item["createdAt"] != item.get("updatedAt")):
             continue
         match = CLAIM.fullmatch(item.get("body", "").strip())
-        if match and match.groups() == (key, head):
+        if match and match.groups() == (key, head) and agent_comment_has_provenance(item, read_run):
             yield item["authorAgentId"]
 
 
@@ -69,6 +68,10 @@ def no_committer_work(read, linked, committers):
 def build_records(pulls, existing, company, committers, read, *, freeze=True):
     registry = {key: existing[key] for key in ("ci_inputs", "check_aliases") if key in existing}
     transition = {}
+
+    def read_run(run_id):
+        return read(f"heartbeat-runs/{run_id}")
+
     for repo, pr in pulls:
         head = pr["head"]["sha"]
         if not SHA.fullmatch(head):
@@ -83,7 +86,7 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         authors = {
             (agent, issue["id"])
             for issue, comments in linked
-            for agent in claims(comments, issue["id"], company, key, head)
+            for agent in claims(comments, issue["id"], company, key, head, read_run)
         }
         if len(authors) != 1:
             continue

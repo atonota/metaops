@@ -27,12 +27,18 @@ jobs:
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
       - name: Waiting rule tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+      - name: Workspace cleanup tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kapanis_temizligi.py
       - name: Instruction generator tests
         run: python3 -I -B -m unittest discover -s talimat/tests
       - name: Task template tests
         run: python3 -I -m unittest discover -s gorev-sablonu/tests
       - name: Duty script tests
         run: python3 -I -B -m unittest discover -s nobet/tests
+      - name: Folder hook tests
+        run: python3 -I -B -m unittest discover -s klasor-kancasi/tests
+      - name: Folder audit tests
+        run: python3 -I -B -m unittest discover -s klasor-denetimi/tests
 
   kimlik-denetimi:
     name: kimlik-denetimi

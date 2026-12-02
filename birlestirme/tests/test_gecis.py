@@ -202,6 +202,35 @@ class Registry(unittest.TestCase):
         )
         self.assertEqual(registry["check_aliases"], aliases)
 
+    def test_local_board_claim_requires_matching_run(self):
+        run_id = "11111111-1111-4111-8111-111111111111"
+        valid_run = {"id": run_id, "agentId": "author", "companyId": "company"}
+        original_read = self.read
+        for delegate, user, run, accepted in (
+            ("local-board", None, valid_run, True),
+            ("local-board", None, None, False),
+            ("local-board", None, dict(valid_run, id="other"), False),
+            ("local-board", None, dict(valid_run, agentId="other"), False),
+            ("local-board", None, dict(valid_run, companyId="other"), False),
+            ("local-board", "local-board", valid_run, False),
+            ("other", None, valid_run, False),
+        ):
+            with self.subTest(delegate=delegate, user=user, run=run):
+                self.comments["AJA-1"] = [self.claim(
+                    "author", onBehalfOfUserId=delegate, authorUserId=user,
+                    createdByRunId=run_id,
+                )]
+
+                def read(path):
+                    if path == f"heartbeat-runs/{run_id}":
+                        return run
+                    return original_read(path)
+
+                with patch.object(self, "read", side_effect=read):
+                    registry, transition = self.generate()
+                self.assertEqual(f"{REPO}#7" in registry, accepted)
+                self.assertEqual(f"{REPO}#7" in transition, accepted)
+
     def test_unassigned_author_is_rejected(self):
         self.issues["AJA-1"]["assigneeAgentId"] = "someone-else"
         self.assert_unverified()
