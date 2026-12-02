@@ -1163,7 +1163,7 @@ class Doluluk(PoolFixture):
 
     def test_doluluk_03_claude_ratio_from_measurement_or_none(self):
         self.olcum_yaz("02", 0.58, int(time.time()) + 86400)
-        self.run_pool("--print", "--", "x", extra={"CLAUDE_HAVUZ_HESAPLAR": "03 04"})
+        self.run_pool("--print", "--", "x", extra={"CLAUDE_HAVUZ_HESAPLAR": "02 03 04", "CLAUDE_HAVUZ_SIRA": "03"})
         _, s = self.doluluk()
         self.assertEqual(s["claude-02"]["oran"], 0.58)
         self.assertEqual(s["claude-02"]["oran_metni"], "yüzde 58 kullanıldı")
@@ -1172,7 +1172,7 @@ class Doluluk(PoolFixture):
 
     def test_doluluk_04_expired_measurement_is_not_reported(self):
         self.olcum_yaz("02", 0.9, int(time.time()) - 60)
-        self.run_pool("--print", "--", "x", extra={"CLAUDE_HAVUZ_HESAPLAR": "03"})
+        self.run_pool("--print", "--", "x")
         _, s = self.doluluk()
         self.assertIsNone(s["claude-02"]["oran"])
         self.assertEqual(s["claude-02"]["oran_metni"], "ölçüm yok")
