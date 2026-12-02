@@ -1110,3 +1110,129 @@ class EnErkenAcilis(PoolFixture):
         res = self.results(p.stdout)
         self.assertEqual(res, [{"type": "result", "subtype": "success", "is_error": True,
                                 "result": "Invalid API key · Please run /login"}])
+
+
+class DenemeKipi(PoolFixture):
+    """Trial mode for coordination agents (AJA-6404, AJA-6399, analysis AJA-6334)."""
+
+    PO = "232b482e-7230-42fd-b36a-f2c762c2eb70"
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, ".claude"))
+        self.hesap_metni = "# Hesap talimati\n\nKural bir.\n"
+        self.ev_metni = "# Ev talimati\n\nKural iki."  # no final newline on purpose
+        self.ajan_metni = "# Ajan talimati\n\nRol kurali.\n"
+        with open(os.path.join(self.root, ".claude", "CLAUDE.md"), "w") as fh:
+            fh.write(self.hesap_metni)
+        with open(os.path.join(self.root, "CLAUDE.md"), "w") as fh:
+            fh.write(self.ev_metni)
+        self.ajan_dosyasi = os.path.join(self.root, "AGENTS.md")
+        with open(self.ajan_dosyasi, "w") as fh:
+            fh.write(self.ajan_metni)
+        self.proje = os.path.join(self.root, "proje")
+        os.makedirs(self.proje)
+        self.bos = os.path.join(self.root, "Developer", "ajan-calisma", "koordinasyon")
+
+    def calistir(self, *ek, ajan=None, extra=None):
+        args = ["--print", "--output-format", "stream-json", "--model", "claude-fable-5-2",
+                "--append-system-prompt-file", self.ajan_dosyasi, *ek, "--", "istem"]
+        env = dict(self.env, FAKE_SCENARIO="ok", PAPERCLIP_AGENT_ID=ajan or self.PO)
+        env.update(extra or {})
+        p = subprocess.run([HAVUZ, *args], env=env, cwd=self.proje, capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return self.records()[-1]
+
+    def ek_dosyalar(self, args):
+        return [args[i + 1] for i, a in enumerate(args) if a == "--append-system-prompt-file"] + \
+               [a.split("=", 1)[1] for a in args if a.startswith("--append-system-prompt-file=")]
+
+    def beklenen(self):
+        return "\n\n".join([self.hesap_metni, self.ev_metni, self.ajan_metni])
+
+    def test_deneme_01_merged_file_is_exact_concatenation(self):
+        r = self.calistir()
+        dosyalar = self.ek_dosyalar(r["args"])
+        self.assertEqual(len(dosyalar), 1)
+        self.assertNotEqual(dosyalar[0], self.ajan_dosyasi)
+        with open(dosyalar[0]) as fh:
+            self.assertEqual(fh.read(), self.beklenen())
+        self.assertEqual(r["disable_claude_mds"], "1")
+
+    def test_deneme_02_runs_in_empty_folder(self):
+        r = self.calistir()
+        self.assertEqual(os.path.realpath(r["cwd"]), os.path.realpath(self.bos))
+        self.assertEqual(os.listdir(self.bos), [])
+
+    def test_deneme_03_same_content_gives_same_name(self):
+        ilk = self.ek_dosyalar(self.calistir()["args"])[0]
+        ikinci = self.ek_dosyalar(self.calistir()["args"])[0]
+        self.assertEqual(ilk, ikinci)
+        with open(self.ajan_dosyasi, "a") as fh:
+            fh.write("Yeni kural.\n")
+        ucuncu = self.ek_dosyalar(self.calistir()["args"])[0]
+        self.assertNotEqual(ilk, ucuncu)
+
+    def test_deneme_04_equals_form_and_repeated_flag_use_the_last_file(self):
+        eski = os.path.join(self.root, "eski.md")
+        with open(eski, "w") as fh:
+            fh.write("eski\n")
+        r = self.calistir("--append-system-prompt-file=" + eski)
+        dosyalar = self.ek_dosyalar(r["args"])
+        self.assertEqual(len(dosyalar), 1)
+        with open(dosyalar[0]) as fh:
+            metin = fh.read()
+        self.assertTrue(metin.endswith("\n\neski\n"))
+        self.assertNotIn("Rol kurali", metin)
+
+    def test_deneme_05_other_agents_are_unchanged(self):
+        r = self.calistir(ajan="baska-ajan")
+        self.assertEqual(self.ek_dosyalar(r["args"]), [self.ajan_dosyasi])
+        self.assertIsNone(r["disable_claude_mds"])
+        self.assertEqual(os.path.realpath(r["cwd"]), os.path.realpath(self.proje))
+        self.assertFalse(os.path.exists(self.bos))
+
+    def test_deneme_06_list_comes_from_env(self):
+        extra = {"CLAUDE_HAVUZ_DENEME_AJANLAR": "ajan-x ajan-y"}
+        r = self.calistir(ajan="ajan-y", extra=extra)
+        self.assertEqual(r["disable_claude_mds"], "1")
+        r = self.calistir(ajan=self.PO, extra=extra)
+        self.assertIsNone(r["disable_claude_mds"])
+
+    def test_deneme_07_resume_of_new_session_runs_in_empty_folder(self):
+        klasor = os.path.join(self.accounts, "03", "projects",
+                              "".join(c if c.isalnum() else "-" for c in os.path.realpath(self.bos)))
+        os.makedirs(klasor)
+        open(os.path.join(klasor, "oturum-1.jsonl"), "w").close()
+        r = self.calistir("--resume", "oturum-1")
+        self.assertEqual(os.path.basename(r["config_dir"]), "03")
+        self.assertIn("--resume", r["args"])
+        self.assertEqual(r["args"][r["args"].index("--resume") + 1], "oturum-1")
+        self.assertEqual(os.path.realpath(r["cwd"]), os.path.realpath(self.bos))
+        self.assertEqual(r["disable_claude_mds"], "1")
+
+    def test_deneme_08_resume_of_old_session_keeps_its_folder(self):
+        # A session started before the trial lives under the project folder.
+        # Claude finds a session only from its own folder, so the run stays there.
+        open(os.path.join(self.accounts, "04", "projects", "p", "eski-oturum.jsonl"), "w").close()
+        r = self.calistir("--resume", "eski-oturum")
+        self.assertEqual(os.path.basename(r["config_dir"]), "04")
+        self.assertEqual(r["args"][r["args"].index("--resume") + 1], "eski-oturum")
+        self.assertEqual(os.path.realpath(r["cwd"]), os.path.realpath(self.proje))
+        self.assertEqual(r["disable_claude_mds"], "1")
+        self.assertEqual(len(self.ek_dosyalar(r["args"])), 1)
+
+    def test_deneme_09_missing_source_turns_trial_off(self):
+        os.remove(os.path.join(self.root, "CLAUDE.md"))
+        r = self.calistir()
+        self.assertEqual(self.ek_dosyalar(r["args"]), [self.ajan_dosyasi])
+        self.assertIsNone(r["disable_claude_mds"])
+        self.assertEqual(os.path.realpath(r["cwd"]), os.path.realpath(self.proje))
+        self.assertIn("DENEME KAPALI", self.log_text())
+
+    def log_text(self):
+        try:
+            with open(os.path.join(self.dir, "havuz.log")) as fh:
+                return fh.read()
+        except OSError:
+            return ""
