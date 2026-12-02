@@ -265,6 +265,49 @@ RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
 Betik bağlantı hatasında mevcut dosyayı korur.
 RTE bu hatayı giderip kaydı yeniden üretir.
 
+### Kayıt satırını araç yazar
+
+Bu bölüm AJA-6317 işiyle eklendi.
+Ajan kayıt satırı için yeni iş açmaz.
+Araç satırı PR'dan üretir ve yazar.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-YAZAR
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-KABUL
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir K-18
+```
+
+1. Yazar ajan `PR-YAZAR` satırını kendi çalışmasında yazdırır.
+2. Araç PR'ın son commit kodunu GitHub'dan okur.
+3. Araç iş numarasını PR açıklamasından veya dal adından okur.
+4. Araç, çalışan ajanı Paperclip'in `agents/me` yanıtından bulur.
+5. Ajan bağlı tek bir işe atanmış olmalıdır. Ajan o işte çalışmış da olmalıdır.
+6. Araç satırı o işe tek başına duran bir yorum olarak yazar.
+
+Commit yazarı her zaman `karacaismail` olur.
+Bu yüzden araç yazarı Git kimliğinden bulmaz.
+Araç yazarı işin atama ve çalışma kaydından bulur.
+
+Diğer takımın Committer'ı `PR-KABUL` satırını yazdırır.
+Araç önce doğrulanmış yazar satırını arar.
+Yazar satırı yoksa araç kabul satırını yazmaz.
+Araç şu durumlarda da kabul satırını yazmaz:
+
+- Çalışan ajan yazarın kendisidir.
+- Çalışan ajan Committer değildir.
+- Yazar Committer'dır ve çalışan ajan aynı takımdadır.
+
+Kabul satırı yazan ajan aynı PR için yazar satırı yazdıramaz.
+
+`K-18` seçeneği yazar kaydını kayıt dosyasına ekler.
+Araç yalnız bu PR'ın anahtarını yazar. Diğer anahtarlar korunur.
+Araç yazar kaydını `PR-YAZAR` yorumundan doğrular.
+
+Araç aynı satırı ikinci kez yazmaz.
+Aynı ajanın aynı satırı varsa araç "zaten yazılmış" der.
+Kayıt dosyasında aynı kayıt varsa araç dosyaya dokunmaz.
+Araç satırı yazamazsa nedenini yazar ve 1 koduyla çıkar.
+
 ### Geçiş listesini bir kez üretin
 
 RTE ayrı bir komutla geçiş listesini üretir.
