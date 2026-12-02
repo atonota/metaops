@@ -260,14 +260,26 @@ def write_registry_line(path, repo, pr, company, committers, read):
 
 
 def post_once(read, post, issue_id, caller, company, body):
-    """Post the line as a comment on its own. Return False when the caller already wrote it."""
+    """Post the line as a comment on its own. Return False when the caller already wrote it.
+
+    An existing line counts only when the decision script would trust it: unedited,
+    on this issue and with agent provenance. Otherwise a fresh line is posted (AJA-6481).
+    """
     comments = read(f"issues/{issue_id}/comments")
     if not isinstance(comments, list):
         raise LineError("İşin yorumları okunamadı.")
+
+    def read_run(run_id):
+        return read(f"heartbeat-runs/{run_id}")
+
     for item in comments:
         if (isinstance(item, dict) and item.get("companyId") == company
+                and item.get("issueId") == issue_id
                 and item.get("authorType") == "agent" and item.get("authorAgentId") == caller
-                and not item.get("deletedAt") and (item.get("body") or "").strip() == body):
+                and not item.get("deletedAt") and item.get("createdAt")
+                and item["createdAt"] == item.get("updatedAt")
+                and (item.get("body") or "").strip() == body
+                and agent_comment_has_provenance(item, read_run)):
             return False
     post(issue_id, body)
     return True
