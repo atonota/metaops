@@ -1,0 +1,103 @@
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+SPEC = importlib.util.spec_from_file_location(
+    "codex_gecisi", Path(__file__).resolve().parents[1] / "codex_gecisi.py"
+)
+router = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(router)
+
+
+class CodexGecisiTest(unittest.TestCase):
+    def test_dolu_codex_02_sonrasi_opus_calismayi_bitirir(self):
+        probe = Mock(return_value={"state": "subscription_wait"})
+        codex = Mock()
+        opus = Mock(return_value=0)
+
+        self.assertEqual(router.run(probe, codex, opus), 0)
+        probe.assert_called_once_with("02")
+        codex.assert_not_called()
+        opus.assert_called_once_with()
+
+    def test_gecis_payinda_codex_01_secilmez(self):
+        probe = Mock(return_value={"state": "handoff_margin"})
+        codex = Mock()
+        opus = Mock(return_value=17)
+
+        self.assertEqual(router.run(probe, codex, opus), 17)
+        probe.assert_called_once_with("02")
+        codex.assert_not_called()
+        opus.assert_called_once_with()
+
+    def test_yeni_calisma_kota_acilinca_codex_02ye_doner(self):
+        probe = Mock(side_effect=[{"state": "subscription_wait"}, {"state": "available"}])
+        codex = Mock(return_value=0)
+        opus = Mock(return_value=0)
+
+        self.assertEqual(router.run(probe, codex, opus), 0)
+        self.assertEqual(router.run(probe, codex, opus), 0)
+        self.assertEqual([call.args for call in probe.call_args_list], [("02",), ("02",)])
+        codex.assert_called_once_with()
+        opus.assert_called_once_with()
+
+    def test_bilinmeyen_kota_dolu_kota_gibi_islenmez(self):
+        codex = Mock()
+        opus = Mock()
+
+        self.assertEqual(router.run(lambda account: {"state": "unknown"}, codex, opus), 3)
+        codex.assert_not_called()
+        opus.assert_not_called()
+
+    def test_codex_hatasi_opus_ile_yeniden_calistirilmaz(self):
+        opus = Mock()
+
+        self.assertEqual(router.run(lambda account: {"state": "available"}, lambda: 17, opus), 17)
+        opus.assert_not_called()
+
+
+class CodexBaslaticiTest(unittest.TestCase):
+    def test_yeni_calisma_ayri_durum_klasorunde_codex_02ye_doner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe = root / "probe.py"
+            probe.write_text(
+                "import json, os, sys\n"
+                "from pathlib import Path\n"
+                "assert sys.argv[1:] == ['--account', '02']\n"
+                "state = (Path(os.environ['CLAUDE_HAVUZ_DIR']) / 'state').read_text()\n"
+                "print(json.dumps({'account': '02', 'state': state}))\n",
+                encoding="utf-8",
+            )
+            codex = root / "codex"
+            opus = root / "opus"
+            for path, script in (
+                (codex, 'test "$CODEX_HOME" = "$CLAUDE_HAVUZ_DIR/02" || exit 1\nprintf "Codex 02: "; cat\n'),
+                (opus, 'printf "Claude Opus: "; cat\n'),
+            ):
+                path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+                path.chmod(0o700)
+            command = [
+                sys.executable, "-B", SPEC.origin,
+                "--probe", str(probe), "--codex", str(codex),
+                "--account-02-dir", str(root / "02"), "--opus-runner", str(opus),
+                "--", "exec", "--json", "-",
+            ]
+            env = {**os.environ, "CLAUDE_HAVUZ_DIR": str(root)}
+            for state, expected in (
+                ("subscription_wait", "Claude Opus: örnek iş"),
+                ("available", "Codex 02: örnek iş"),
+            ):
+                with self.subTest(state=state):
+                    (root / "state").write_text(state, encoding="utf-8")
+                    result = subprocess.run(
+                        command, input="örnek iş", capture_output=True, text=True,
+                        env=env, timeout=5, check=True,
+                    )
+                    self.assertEqual(result.stdout, expected)
+                    self.assertNotIn("provider_limit_wait", result.stderr)
