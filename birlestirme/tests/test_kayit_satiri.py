@@ -184,7 +184,11 @@ class RegistryLine(unittest.TestCase):
         self.assertEqual(updated["ci_inputs"], existing["ci_inputs"])
         self.assertEqual(updated[f"{REPO}#7"],
                          {"issue_id": "AJA-1", "author_agent_id": "author", "head": HEAD})
-        with patch.object(pr_karar, "trusted_registry", return_value=updated):
+        # Paperclip ortamı sabitlenir; test ajan ortamına bağlı kalmaz.
+        paperclip_env = {"PAPERCLIP_API_URL": "https://example.invalid",
+                         "PAPERCLIP_API_KEY": "test", "PAPERCLIP_COMPANY_ID": "company"}
+        with patch.dict("os.environ", paperclip_env), \
+                patch.object(pr_karar, "trusted_registry", return_value=updated):
             with patch.object(pr_karar, "committer_acceptance", return_value="missing"):
                 pr = pull(head=HEAD)
                 pr["committer_acceptance"] = pr_karar.paperclip_evidence(pr, settings())
