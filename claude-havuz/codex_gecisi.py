@@ -2,9 +2,8 @@
 """Route a new run using the Codex 02 subscription check."""
 
 import argparse
-import json
+import runpy
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -22,35 +21,27 @@ def run(probe, codex, opus):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", required=True, type=Path)
-    parser.add_argument("--codex", required=True, type=Path)
-    parser.add_argument("--account-02-dir", required=True, type=Path)
     parser.add_argument("--opus-runner", required=True, type=Path)
     parser.add_argument("args", nargs=argparse.REMAINDER)
     options = parser.parse_args()
     args = options.args[1:] if options.args[:1] == ["--"] else options.args
 
+    probe_config = runpy.run_path(str(options.probe))
+    codex_bin = str(probe_config["CODEX"])
+    account_root = str(probe_config["ACCOUNT_ROOTS"]["02"])
+
     def probe(account):
-        try:
-            checked = subprocess.run(
-                [sys.executable, "-B", str(options.probe), "--account", account],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                check=True,
-                timeout=35,
-            )
-            result = json.loads(checked.stdout)
-            if isinstance(result, dict) and result.get("account") == account:
-                return result
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+        result = probe_config["probe"](account)
+        if isinstance(result, dict) and result.get("account") == account:
+            return result
         return {"state": "unknown"}
 
     def codex():
         env = os.environ.copy()
         for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"):
             env.pop(name, None)
-        env["CODEX_HOME"] = str(options.account_02_dir)
-        os.execve(options.codex, [str(options.codex), *args], env)
+        env["CODEX_HOME"] = account_root
+        os.execve(codex_bin, [codex_bin, *args], env)
 
     def opus():
         os.execv(options.opus_runner, [str(options.opus_runner), *args])

@@ -67,11 +67,14 @@ class CodexBaslaticiTest(unittest.TestCase):
             root = Path(directory)
             probe = root / "probe.py"
             probe.write_text(
-                "import json, os, sys\n"
+                "import os\n"
                 "from pathlib import Path\n"
-                "assert sys.argv[1:] == ['--account', '02']\n"
-                "state = (Path(os.environ['CLAUDE_HAVUZ_DIR']) / 'state').read_text()\n"
-                "print(json.dumps({'account': '02', 'state': state}))\n",
+                "root = Path(os.environ['CLAUDE_HAVUZ_DIR'])\n"
+                "CODEX = root / 'codex'\n"
+                "ACCOUNT_ROOTS = {'02': root / '02'}\n"
+                "def probe(account):\n"
+                "    assert account == '02'\n"
+                "    return {'account': account, 'state': (root / 'state').read_text()}\n",
                 encoding="utf-8",
             )
             codex = root / "codex"
@@ -84,8 +87,7 @@ class CodexBaslaticiTest(unittest.TestCase):
                 path.chmod(0o700)
             command = [
                 sys.executable, "-B", SPEC.origin,
-                "--probe", str(probe), "--codex", str(codex),
-                "--account-02-dir", str(root / "02"), "--opus-runner", str(opus),
+                "--probe", str(probe), "--opus-runner", str(opus),
                 "--", "exec", "--json", "-",
             ]
             env = {**os.environ, "CLAUDE_HAVUZ_DIR": str(root)}
