@@ -152,9 +152,14 @@ Bizim ajanlarımız `legacy` kipinde çalışır. Kesilen `legacy` çalışma hi
 
 ### Nasıl çalıştırılır?
 
+Betik bağlantı bilgisini `PAPERCLIP_DB_URL` değişkeninden alır. Kodda kullanıcı adı ve parola yoktur. Değişkeni `paperclip/paperclip.local.env` dosyasına yazın. Bu dosya depoya girmez.
+
+Değişken yoksa betik açık bir hatayla durur. Bu durumda betik veriye bağlanmaz. Betik bağlantı metnini hiçbir çıktıya yazmaz.
+
 Betik varsayılan olarak yalnız okur. Veriye yazmaz. Ne yapacağını ekrana yazar.
 
 ```bash
+set -a; . paperclip/paperclip.local.env; set +a
 node paperclip/legacy_maliyet_duzelt.cjs
 ```
 

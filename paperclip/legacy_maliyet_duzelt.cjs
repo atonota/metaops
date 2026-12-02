@@ -19,7 +19,9 @@
 // --uygula        write the marks and close orphan holds, in one transaction.
 // --bekleme-dk N  only touch runs that ended at least N minutes ago (N >= 10).
 //
-// Environment: PAPERCLIP_PG_MODULE, PAPERCLIP_DB_PORT (as olu_calisma_kapat.cjs).
+// Environment (as orkestrator/olu_calisma_kapat.cjs):
+//   PAPERCLIP_DB_URL     required, Postgres connection string (never printed).
+//   PAPERCLIP_PG_MODULE  path of the pg module (default: searched in ~/.npm/_npx).
 // Run on live data with --uygula only after approval; DevOps does that step.
 const fs = require("fs");
 const os = require("os");
@@ -145,29 +147,38 @@ function findPgModule() {
   throw new Error("pg modülü bulunamadı. PAPERCLIP_PG_MODULE değişkenini verin.");
 }
 
+// Removes the connection string from a message, so no output ever shows it.
+function hideSecret(message, secret) {
+  return secret ? String(message).split(secret).join("<PAPERCLIP_DB_URL>") : String(message);
+}
+
 async function main() {
   let options;
+  const connectionString = process.env.PAPERCLIP_DB_URL;
   try {
     options = parseArgs(process.argv.slice(2));
+    if (!connectionString) throw new Error("PAPERCLIP_DB_URL değişkeni gerekli. Betik veriye bağlanmadı.");
   } catch (error) {
     console.error("legacy_maliyet_duzelt: " + error.message);
     process.exit(2);
   }
-  const { Client } = require(findPgModule());
-  const client = new Client({
-    host: "127.0.0.1", port: Number(process.env.PAPERCLIP_DB_PORT || 54329),
-    user: "paperclip", password: "paperclip", database: "paperclip",
-  });
-  await client.connect();
   try {
-    await run({ client, ...options });
-  } finally {
-    await client.end();
+    const { Client } = require(findPgModule());
+    const client = new Client({ connectionString, statement_timeout: 15000 });
+    await client.connect();
+    try {
+      await run({ client, ...options });
+    } finally {
+      await client.end();
+    }
+  } catch (error) {
+    console.error("legacy_maliyet_duzelt: " + hideSecret(error.message, connectionString));
+    process.exit(1);
   }
 }
 
 module.exports = { run, parseArgs, planSql, orphanPlanSql, markLegacyRunsSql, closeOrphanHoldsSql, PAPERCLIP_BOUND_MINUTES };
 
 if (require.main === module) {
-  main().catch((error) => { console.error("legacy_maliyet_duzelt: " + error.message); process.exit(1); });
+  main();
 }
