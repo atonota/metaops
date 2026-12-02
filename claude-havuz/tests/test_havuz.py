@@ -5,6 +5,7 @@ HAVUZ_BIN selects the implementation under test (default: ../claude).
 """
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -27,6 +28,8 @@ HAVUZ = os.environ.get("HAVUZ_BIN", os.path.join(HERE, "..", "claude"))
 FAKE = os.path.join(HERE, "sahte_claude.py")
 TZ = "Europe/Istanbul"
 PAPERCLIP_PARSE = os.environ.get("PAPERCLIP_CLAUDE_PARSE_JS", "")
+HEPSI_DOLU_KODU = 75  # AJA-6248: every Claude account is full
+HEPSI_DOLU_SOZCUK = "CLAUDE_HAVUZ_HEPSI_DOLU"
 
 
 class PoolFixture(unittest.TestCase):
@@ -761,9 +764,19 @@ class GeminiFallback(PoolFixture):
                     self.assertTrue(parsed["quota"])
                     self.assertIsNotNone(parsed["retry"])
 
+    def test_enabled_fallback_keeps_gemini_code_and_writes_state_file(self):
+        # "Bütün hesaplar dolu çıkışı", item 5: Gemini still runs; its code is the exit code.
+        ok = self.run_gemini()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(self.agy_record.exists())
+        self.assertGreater(self.marker("hepsi-dolu") or 0, time.time())
+        self.assertIn("CLAUDE_HAVUZ_HEPSI_DOLU en_erken=%d" % self.marker("hepsi-dolu"), ok.stderr)
+        bozuk = self.run_gemini("--allowedTools", "Read")
+        self.assertEqual(bozuk.returncode, 1, "a failed Gemini start keeps its own code, not 75")
+
     def test_disabled_fallback_keeps_claude_quota(self):
         run = self.run_gemini(extra={"CLAUDE_HAVUZ_GEMINI": "0"})
-        self.assertEqual(run.returncode, 1)
+        self.assertEqual(run.returncode, HEPSI_DOLU_KODU)
         self.assertFalse(self.agy_record.exists())
         self.assertIn("hit your limit", json.loads(run.stdout.splitlines()[-1])["result"])
 
@@ -1115,16 +1128,16 @@ class EnErkenAcilis(PoolFixture):
             json.dump(cfg, fh)
         return {"CLAUDE_HAVUZ_SINIRLAR": yol, "CLAUDE_HAVUZ_01": "1"}
 
-    def test_09_gemini_off_one_full_other_free_retries_in_one_minute(self):
-        p = self.run_off("limit:" + self.LIMIT_5H, {"CLAUDE_HAVUZ_HESAPLAR": "02 03", "CLAUDE_HAVUZ_SIRA": "02 03"})
-        self.assertEqual(self.used_accounts(), ["02"])
-        self.assertEqual(p.returncode, 1)
+    def test_09_gemini_off_one_full_other_free_switches_in_the_same_run(self):
+        # AJA-6248 replaced the one-minute retry: the pool moves to the free account itself.
+        p = self.run_off("limit:" + self.LIMIT_5H, {"CLAUDE_HAVUZ_HESAPLAR": "02 03", "CLAUDE_HAVUZ_SIRA": "02 03",
+                                                    "FAKE_DOLU_HESAPLAR": "02"})
+        self.assertEqual(self.used_accounts(), ["02", "03"])
+        self.assertEqual(p.returncode, 0)
         self.assertIsNotNone(self.marker("02.dolu"), "the full account is still marked")
         res = self.results(p.stdout)
         self.assertEqual(len(res), 1, p.stdout)
-        self.assertTrue(res[0]["is_error"])
-        self.assertRegex(res[0]["result"], r"You've hit your limit")
-        self.assert_clock(res[0]["result"], time.time() + 60)
+        self.assertFalse(res[0]["is_error"])
 
     def test_10_gemini_off_all_full_uses_earliest_reopening(self):
         self.mark("03", 2 * 3600)
@@ -1132,7 +1145,7 @@ class EnErkenAcilis(PoolFixture):
         p = self.run_off("limit:" + self.weekly_limit_far(),
                          {"CLAUDE_HAVUZ_HESAPLAR": "02 03", "CLAUDE_HAVUZ_SIRA": "02 03"})
         self.assertEqual(self.used_accounts(), ["02"])
-        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
         self.assertGreater(self.marker("02.dolu"), acilis_03)
         res = self.results(p.stdout)
         self.assertEqual(len(res), 1, p.stdout)
@@ -1181,6 +1194,166 @@ class EnErkenAcilis(PoolFixture):
         res = self.results(p.stdout)
         self.assertEqual(res, [{"type": "result", "subtype": "success", "is_error": True,
                                 "result": "Invalid API key · Please run /login"}])
+
+
+class AyniCalismadaGecis(PoolFixture):
+    """AJA-6248: on a limit the pool moves to the next free Claude account in the same run."""
+
+    LIMIT_5H = "You've hit your 5-hour limit · resets 3am (Europe/Istanbul)"
+    ISTEM = "Gorevi yap: AJA-6248"
+
+    def calistir(self, scenario, hesaplar="02 03", dolu="02", extra=None):
+        env = dict(self.env, FAKE_SCENARIO=scenario, CLAUDE_HAVUZ_GEMINI="0", CLAUDE_HAVUZ_HESAPLAR=hesaplar,
+                   CLAUDE_HAVUZ_SIRA=hesaplar, FAKE_DOLU_HESAPLAR=dolu, FAKE_READ_STDIN="1")
+        env.update(extra or {})
+        return subprocess.run([HAVUZ, "--print", "-", "--output-format", "stream-json", "--verbose",
+                               "--model", "claude-fable-5-2"], env=env, input=self.ISTEM,
+                              capture_output=True, text=True, timeout=30)
+
+    def olaylar(self, stdout):
+        return [json.loads(line) for line in stdout.splitlines() if line.strip()]
+
+    def assert_gecti(self, p):
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.used_accounts(), ["02", "03"])
+        olaylar = self.olaylar(p.stdout)
+        self.assertNotRegex(p.stdout, r"hit your", "no quota text reaches Paperclip")
+        self.assertEqual([o for o in olaylar if o["type"] == "result"],
+                         [{"type": "result", "subtype": "success", "is_error": False, "result": "tamam"}])
+        inits = [o for o in olaylar if o["type"] == "system"]
+        self.assertEqual(inits[-1]["session_id"], "s-03", "Paperclip reads the last init: the new account's session")
+        self.assertEqual([r["stdin"] for r in self.records()], [self.ISTEM, self.ISTEM],
+                         "the prompt reaches the second account too")
+
+    def test_01_full_account_switches_to_next_in_the_same_run(self):
+        p = self.calistir("limit:" + self.LIMIT_5H)
+        self.assert_gecti(p)
+        self.assertIsNotNone(self.marker("02.dolu"))
+        self.assertIn("hesap=02 DOLU", Path(self.dir, "havuz.log").read_text())
+
+    def test_02_synthetic_assistant_limit_message_also_switches(self):
+        self.assert_gecti(self.calistir("limit_synthetic:" + self.LIMIT_5H))
+
+    def test_03_model_limit_switches_too(self):
+        p = self.calistir("limit:You've hit your fable limit · resets 3am (Europe/Istanbul)")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotRegex(p.stdout, r"hit your")
+        self.assertIsNotNone(self.marker("02-claude-fable-5-2.dolu"))
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_04_paperclip_sees_no_quota_result(self):
+        p = self.calistir("limit:" + self.LIMIT_5H)
+        js = (
+            "import {isClaudeProviderQuotaError,parseClaudeStreamJson} from %s;"
+            "const s=process.argv[1];const p=parseClaudeStreamJson(s);"
+            "console.log(JSON.stringify({q:isClaudeProviderQuotaError({parsed:p.resultJson,stdout:s,stderr:'',"
+            "errorMessage:null})}));"
+        ) % json.dumps(PAPERCLIP_PARSE)
+        out = subprocess.run(["node", "--input-type=module", "-e", js, p.stdout], capture_output=True, text=True)
+        self.assertFalse(json.loads(out.stdout)["q"], out.stderr)
+
+    def test_05_returns_to_own_account_when_it_reopens(self):
+        self.assert_gecti(self.calistir("limit:" + self.LIMIT_5H))
+        self.mark("02", -1)  # the full account reopened
+        p = self.calistir("ok", dolu="")
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.used_accounts()[-1], "02")
+
+    def test_06_all_full_exits_with_distinct_code_and_quota_result(self):
+        p = self.calistir("limit:" + self.LIMIT_5H, dolu="02 03")
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU, p.stdout + p.stderr)
+        self.assertEqual(self.used_accounts(), ["02", "03"])
+        self.assertIsNotNone(self.marker("02.dolu"))
+        self.assertIsNotNone(self.marker("03.dolu"))
+        sonuclar = [o for o in self.olaylar(p.stdout) if o["type"] == "result"]
+        self.assertEqual(len(sonuclar), 1, p.stdout)
+        self.assertRegex(sonuclar[0]["result"], r"You've hit your limit · resets")
+
+    def test_07_all_full_before_start_uses_the_same_code(self):
+        for n in ("02", "03"):
+            self.mark(n)
+        p = self.calistir("ok", dolu="")
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
+        self.assertEqual(self.records(), [])
+
+    def test_08_exit_code_is_documented_in_the_header(self):
+        with open(HAVUZ) as fh:
+            bas = fh.read().split('"""')[1]
+        self.assertRegex(bas, r"\b%d\b" % HEPSI_DOLU_KODU)
+        self.assertIn(HEPSI_DOLU_SOZCUK, bas)
+        self.assertIn("durum/hepsi-dolu", bas)
+
+    def test_09_limit_after_real_output_is_not_replayed(self):
+        # Work already reached Paperclip, so the pool does not start it again elsewhere.
+        p = self.calistir("limit_after_work:" + self.LIMIT_5H)
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("Dosyayi okuyorum.", p.stdout)
+        self.assertIsNotNone(self.marker("02.dolu"))
+
+    def test_10_other_errors_do_not_switch(self):
+        p = self.calistir("auth", dolu="")
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(p.returncode, 1)
+
+    # "Bütün hesaplar dolu çıkışı", items 2, 3 and 6.
+    def hepsi_dolu_satiri(self, stderr):
+        satirlar = [l for l in stderr.splitlines() if l.startswith(HEPSI_DOLU_SOZCUK)]
+        self.assertEqual(len(satirlar), 1, stderr)
+        m = re.fullmatch(HEPSI_DOLU_SOZCUK + r" en_erken=(\d+)", satirlar[0])
+        self.assertIsNotNone(m, satirlar[0])
+        return int(m.group(1))
+
+    def test_11_all_full_before_start_writes_one_stderr_line(self):
+        self.mark("02", 3600)
+        self.mark("03", 7200)
+        p = self.calistir("ok", dolu="")
+        en_erken = self.hepsi_dolu_satiri(p.stderr)
+        self.assertEqual(en_erken, self.marker("02.dolu"))
+        self.assertGreater(en_erken, time.time())
+
+    def test_12_all_full_before_start_writes_the_state_file(self):
+        self.mark("02", 3600)
+        self.mark("03", 7200)
+        p = self.calistir("ok", dolu="")
+        self.assertEqual(self.marker("hepsi-dolu"), self.hepsi_dolu_satiri(p.stderr))
+        self.assertEqual(os.listdir(os.path.join(self.dir, "durum")).count("hepsi-dolu.tmp"), 0)
+
+    def test_13_state_file_is_never_shortened_or_removed(self):
+        uzak = int(time.time()) + 9 * 86400
+        with open(os.path.join(self.dir, "durum", "hepsi-dolu"), "w") as fh:
+            fh.write(str(uzak))
+        self.mark("02")
+        self.mark("03")
+        self.calistir("ok", dolu="")
+        self.assertEqual(self.marker("hepsi-dolu"), uzak)
+        for n in ("02", "03"):
+            os.remove(os.path.join(self.dir, "durum", n + ".dolu"))
+        p = self.calistir("ok", dolu="")
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.marker("hepsi-dolu"), uzak, "a free run leaves the file as it is")
+
+    def test_14_free_run_writes_no_state_file_and_no_stderr_line(self):
+        p = self.calistir("limit:" + self.LIMIT_5H)
+        self.assert_gecti(p)
+        self.assertNotIn(HEPSI_DOLU_SOZCUK, p.stderr)
+        self.assertIsNone(self.marker("hepsi-dolu"))
+
+    def test_15_last_account_full_during_the_run_gives_the_same_exit(self):
+        p = self.calistir("limit:" + self.LIMIT_5H, dolu="02 03")
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
+        en_erken = self.hepsi_dolu_satiri(p.stderr)
+        self.assertEqual(self.marker("hepsi-dolu"), en_erken)
+        self.assertGreater(en_erken, time.time())
+
+    def test_16_single_account_pool_full_during_the_run(self):
+        p = self.calistir("limit:" + self.LIMIT_5H, hesaplar="02", dolu="02")
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(self.marker("hepsi-dolu"), self.hepsi_dolu_satiri(p.stderr))
+        sonuclar = [o for o in self.olaylar(p.stdout) if o["type"] == "result"]
+        self.assertEqual(len(sonuclar), 1, p.stdout)
+        self.assertRegex(sonuclar[0]["result"], r"You've hit your limit · resets")
 
 
 class Doluluk(PoolFixture):
