@@ -15,6 +15,7 @@ import collections
 import fnmatch
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -22,6 +23,11 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+
+DEFAULT_DATA_FILES = {
+    "BIRLESTIRME_PR_KAYITLARI": ".config/metaops/birlestirme/pr-kayitlari.json",
+    "BIRLESTIRME_GECIS_LISTESI": ".config/metaops/birlestirme/gecis-listesi.json",
+}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.environ.get("BIRLESTIRME_KURALLARI", os.path.join(HERE, "kurallar.json"))
@@ -204,6 +210,7 @@ def decide(pr, settings, main_ci_red=False):
     labels = set(pr.get("labels") or [])
     checks = pr.get("checks") or []
     paths = pr.get("paths") or []
+    legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []
 
     # A merged or closed pull request has no work. GitHub reports UNKNOWN mergeability for it,
@@ -271,7 +278,7 @@ def decide(pr, settings, main_ci_red=False):
     if risky and pr.get("secops_at_head") is not True:
         return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
                         "SecOps", paths=risky[:5])
-    acceptance = pr.get("committer_acceptance")
+    acceptance = None if legacy else pr.get("committer_acceptance")
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
     if acceptance == "stale":
@@ -302,11 +309,12 @@ def decide(pr, settings, main_ci_red=False):
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
-    if main_ci_red and not restores and forward.get("verified") is not True:
+    allow_forward_fix = not legacy and forward.get("verified") is True
+    if main_ci_red and not restores and not allow_forward_fix:
         return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
-    if not in_propr or protected or (main_ci_red and forward.get("verified")):
+    if not in_propr or protected or (main_ci_red and allow_forward_fix):
         return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
     if settings.get("propr_merge_access") != "ready":
         return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
@@ -633,7 +641,7 @@ TEST_PATHS = ("tests/**", "**/tests/**", "**/test/**", "test/**", "test_*.py",
               "**/test_*.py", "*.test.*", "*.spec.*", "**/*.test.*", "**/*.spec.*")
 
 
-def agent_comment_has_provenance(api, token, item):
+def agent_comment_has_provenance(item, read_run):
     if item.get("authorUserId"):
         return False
     delegate = item.get("onBehalfOfUserId")
@@ -643,24 +651,33 @@ def agent_comment_has_provenance(api, token, item):
     if delegate != "local-board" or not isinstance(run_id, str) or not re.fullmatch(
             r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", run_id):
         return False
+    run = read_run(run_id)
+    if not isinstance(run, dict):
+        return False
+    # A run can post a marker on an issue other than the one that started it.
+    return (run.get("id") == run_id and run.get("companyId") == item["companyId"]
+            and run.get("agentId") == item["authorAgentId"])
+
+
+def read_heartbeat_run(api, token, run_id):
     request = urllib.request.Request(
         f"{api.rstrip('/')}/api/heartbeat-runs/{run_id}",
         headers={"Authorization": f"Bearer {token}"},
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            run = json.load(response)
+            return json.load(response)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return False
+            return None
         raise
     except ValueError:
-        return False
-    if not isinstance(run, dict):
-        return False
-    # A run can post a marker on an issue other than the one that started it.
-    return (run.get("id") == run_id and run.get("companyId") == item["companyId"]
-            and run.get("agentId") == item["authorAgentId"])
+        return None
+
+
+def marker_repository_names(repo):
+    current = REPOSITORY_RENAMES.get(repo, repo)
+    return [current, *(old for old, new in REPOSITORY_RENAMES.items() if new == current)]
 
 
 def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
@@ -674,11 +691,12 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    current_repo = REPOSITORY_RENAMES.get(repo, repo)
-    marker_repos = [current_repo]
-    marker_repos.extend(old for old, new in REPOSITORY_RENAMES.items() if new == current_repo)
-    repo_pattern = "|".join(re.escape(name) for name in marker_repos)
+    repo_pattern = "|".join(re.escape(name) for name in marker_repository_names(repo))
     marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
+
+    def read_run(run_id):
+        return read_heartbeat_run(api, token, run_id)
+
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             comments = json.load(response)
@@ -688,7 +706,11 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
                     or item.get("deletedAt") or item["authorType"] != "agent"):
                 continue
             match = marker.fullmatch(item["body"].strip())
-            if match and agent_comment_has_provenance(api, token, item):
+            if match and agent_comment_has_provenance(item, read_run):
+                if author is not None and match[1] == "PR-YAZAR" and (
+                    not item.get("createdAt") or item["createdAt"] != item.get("updatedAt")
+                ):
+                    continue
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
@@ -709,8 +731,18 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
 
 
+def data_file_path(variable):
+    path = os.environ.get(variable)
+    if path is None:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+        path = os.path.join(home, DEFAULT_DATA_FILES[variable])
+    if not os.path.isabs(path):
+        raise ValueError(f"{variable} requires an absolute path")
+    return path
+
+
 def trusted_registry():
-    with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+    with open(data_file_path("BIRLESTIRME_PR_KAYITLARI"), encoding="utf-8") as source:
         return json.load(source)
 
 
@@ -743,7 +775,7 @@ def paperclip_evidence(pr, settings):
     try:
         record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
-        if not isinstance(author, str) or not author:
+        if not isinstance(author, str) or not author or record["head"] != pr["head"]:
             return "unknown"
         return committer_acceptance(
             os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
@@ -752,6 +784,42 @@ def paperclip_evidence(pr, settings):
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "unknown"
+
+
+def unique_entries(pairs):
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        raise ValueError("Duplicate transition entry")
+    return entries
+
+
+def load_transition_list():
+    try:
+        with open(data_file_path("BIRLESTIRME_GECIS_LISTESI"), encoding="utf-8") as source:
+            entries = json.load(source, object_pairs_hook=unique_entries)
+        if isinstance(entries, dict) and all(
+            re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*", key)
+            and isinstance(sha, str) and SHA.fullmatch(sha)
+            for key, sha in entries.items()
+        ):
+            return entries
+    except (OSError, KeyError, ValueError):
+        pass
+    return {}
+
+
+def apply_paperclip_evidence(pr, settings, transition=None):
+    if transition is None:
+        transition = load_transition_list()
+    head = pr["head"]
+    pr["legacy_rules"] = bool(
+        isinstance(head, str) and SHA.fullmatch(head)
+        and transition.get(f"{pr['repo']}#{pr['number']}") == head
+    )
+    if not pr["legacy_rules"]:
+        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
+        if pr["committer_acceptance"] == "accepted":
+            pr["qa_at_head"] = qa_at_head(pr)
 
 
 def weakens_checks(files, ci_inputs):
@@ -985,6 +1053,7 @@ def main(argv=None):
         raws = [fresh.get(r["number"], r) for r in raws]
     red_cache, green_by_base = {}, {}
     results = []
+    transition = load_transition_list()
     for raw in sorted(raws, key=lambda r: r["number"]):
         if (raw.get("state") or "OPEN") != "OPEN":
             # Merged or closed: no GitHub or Paperclip evidence is needed for "no work".
@@ -1008,9 +1077,7 @@ def main(argv=None):
             pr["behind"] = behind_base(args.repo, base, pr["head"])
         # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
         pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
-        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
-        if pr["committer_acceptance"] == "accepted":
-            pr["qa_at_head"] = qa_at_head(pr)
+        apply_paperclip_evidence(pr, settings, transition)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
@@ -1023,8 +1090,9 @@ def main(argv=None):
             else:
                 if isinstance(restore, dict):
                     pr["revert_decision"] = restore
-                pr["forward_fix"] = forward_fix_evidence(
-                    pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
+                if not pr["legacy_rules"]:
+                    pr["forward_fix"] = forward_fix_evidence(
+                        pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         if "strict" in pr.get("forward_fix", {}):
             result["strict"] = pr["forward_fix"]["strict"]

@@ -411,6 +411,8 @@
           ".github/**",
           ".propr/**",
           "birlestirme/pr_karar.py",
+          "birlestirme/pr_kayit_uret.py",
+          "birlestirme/gecis-listesi.json",
           "birlestirme/kurallar.json"
         ],
         "risky_paths_by_repository": {
@@ -936,6 +938,8 @@
       ".github/**",
       ".propr/**",
       "birlestirme/pr_karar.py",
+      "birlestirme/pr_kayit_uret.py",
+      "birlestirme/gecis-listesi.json",
       "birlestirme/kurallar.json"
     ],
     "risky_paths_by_repository": {

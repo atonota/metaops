@@ -353,6 +353,8 @@ Riskli yol listesini System Architect ve SecOps genişletir.
 - `.github/**`
 - `.propr/**`
 - `birlestirme/pr_karar.py`
+- `birlestirme/pr_kayit_uret.py`
+- `birlestirme/gecis-listesi.json`
 - `birlestirme/kurallar.json`
 
 #### Yalnız `atonota/corecore` deposunda riskli yollar
