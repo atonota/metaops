@@ -255,7 +255,11 @@ python3 -I birlestirme/pr_kayit_uret.py sahip/depo
 ```
 
 Betik iş numarasını PR açıklamasından veya dal adından okur.
-Betik geçerli yazar yorumunu işin atanmış ajanıyla karşılaştırır.
+Betik geçerli yazar yorumunu işin şu anki atanmış ajanından kabul eder.
+Yazar işi devrettiyse betik iş geçmişindeki atamalara bakar.
+Betik, yazarın yorum anında veya daha önce işe atandığını doğrular.
+Betik yalnız aynı şirkete ait iş açma ve güncelleme olaylarını sayar.
+Betik gerekli iş geçmişini okuyamazsa PR için yazar kaydı üretmez.
 Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
 RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
 Betik bağlantı hatasında mevcut dosyayı korur.

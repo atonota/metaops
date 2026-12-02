@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Generate PR author records or freeze an eligible transition list."""
 import argparse
+from collections import defaultdict
+from datetime import datetime
 import functools
 import json
 import os
@@ -45,7 +47,46 @@ def claims(comments, issue, company, marker_keys, head, read_run):
         match = CLAIM.fullmatch(item.get("body", "").strip())
         if (match and match[1] in marker_keys and match[2] == head
                 and agent_comment_has_provenance(item, read_run)):
-            yield item["authorAgentId"]
+            yield item
+
+
+def paperclip_time(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else None
+
+
+def has_assignment_at_or_before(read, issue, author, comment_times):
+    try:
+        activity = read(f"issues/{issue['id']}/activity")
+    except (OSError, ValueError):
+        return False
+    if not isinstance(activity, list):
+        return False
+    latest_comment = max(filter(None, map(paperclip_time, comment_times)), default=None)
+    if latest_comment is None:
+        return False
+    for event in activity:
+        if not isinstance(event, dict) or event.get("companyId") != issue["companyId"]:
+            continue
+        assigned_at = paperclip_time(event.get("createdAt"))
+        if assigned_at is None or assigned_at > latest_comment:
+            continue
+        details = event.get("details")
+        if not isinstance(details, dict):
+            continue
+        if event.get("action") == "issue.created" and details.get("assigneeAgentId") == author:
+            return True
+        if event.get("action") == "issue.updated":
+            changes = details.get("changes")
+            assignment = changes.get("assigneeAgentId") if isinstance(changes, dict) else None
+            if isinstance(assignment, dict) and assignment.get("to") == author:
+                return True
+    return False
 
 
 def no_committer_work(read, linked, committers):
@@ -88,16 +129,17 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         if not linked or any(issue is None for issue, _ in linked):
             continue
 
-        authors = {
-            (agent, issue["id"])
-            for issue, comments in linked
-            for agent in claims(comments, issue["id"], company, marker_keys, head, read_run)
-        }
+        authors = defaultdict(list)
+        for issue, comments in linked:
+            for claim in claims(comments, issue["id"], company, marker_keys, head, read_run):
+                authors[(claim["authorAgentId"], issue["id"])].append(claim["createdAt"])
         if len(authors) != 1:
             continue
-        author, issue_id = authors.pop()
-        if not any(issue["id"] == issue_id and issue["assigneeAgentId"] == author
-                   for issue, _ in linked):
+        (author, issue_id), comment_times = next(iter(authors.items()))
+        issue = next(issue for issue, _ in linked if issue["id"] == issue_id)
+        if issue["assigneeAgentId"] != author and not has_assignment_at_or_before(
+            read, issue, author, comment_times,
+        ):
             continue
         registry[key] = {"issue_id": issue_id, "author_agent_id": author, "head": head}
         if freeze and author not in committers and no_committer_work(read, linked, committers):

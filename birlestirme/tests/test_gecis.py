@@ -154,6 +154,7 @@ class Registry(unittest.TestCase):
                        "AJA-2": self.issue("AJA-2", "other")}
         self.comments = {"AJA-1": [self.claim("author")], "AJA-2": []}
         self.runs = {"AJA-1": [{"agentId": "author"}], "AJA-2": []}
+        self.activity = {"AJA-1": [], "AJA-2": []}
         self.ci_inputs = {REPO: ["checks/runner.py"]}
 
     @staticmethod
@@ -168,7 +169,7 @@ class Registry(unittest.TestCase):
 
     def read(self, path):
         _, issue, *rest = path.split("/")
-        return {"comments": self.comments, "runs": self.runs, "activity": {key: [] for key in self.issues},
+        return {"comments": self.comments, "runs": self.runs, "activity": self.activity,
                 "": self.issues}[rest[0] if rest else ""][issue]
 
     def generate(self):
@@ -252,6 +253,56 @@ class Registry(unittest.TestCase):
     def test_unassigned_author_is_rejected(self):
         self.issues["AJA-1"]["assigneeAgentId"] = "someone-else"
         self.assert_unverified()
+
+    def historical_assignment(self, action="issue.updated", **overrides):
+        self.issues["AJA-1"]["assigneeAgentId"] = "someone-else"
+        self.comments["AJA-1"] = [self.claim(
+            "author", createdAt="2026-12-02T10:00:00Z",
+            updatedAt="2026-12-02T10:00:00Z",
+        )]
+        details = ({"assigneeAgentId": "author"} if action == "issue.created"
+                   else {"changes": {"assigneeAgentId": {"to": "author"}}})
+        self.activity["AJA-1"] = [dict(
+            action=action, details=details, companyId="company",
+            actorType="user", actorId="user", createdAt="2026-12-02T10:00:00Z",
+        ) | overrides]
+
+    def test_handed_off_author_keeps_record(self):
+        for action in ("issue.created", "issue.updated"):
+            with self.subTest(action=action):
+                assigned_at = ("2026-12-02T09:59:59.123Z" if action == "issue.created"
+                               else "2026-12-02T10:00:00Z")
+                self.historical_assignment(action, createdAt=assigned_at)
+                registry, transition = self.generate()
+                self.assertEqual(registry[f"{REPO}#7"]["author_agent_id"], "author")
+                self.assertEqual(transition, {f"{REPO}#7": HEAD})
+
+    def test_later_assignment_is_rejected(self):
+        self.historical_assignment(createdAt="2026-12-02T10:00:00.001Z")
+        self.assert_unverified()
+
+    def test_activity_from_another_company_is_rejected(self):
+        self.historical_assignment(companyId="another")
+        self.assert_unverified()
+
+    def test_unreadable_assignment_history_is_rejected(self):
+        self.historical_assignment()
+        for activity in (None, {"error": "unavailable"}):
+            with self.subTest(activity=activity):
+                self.activity["AJA-1"] = activity
+                self.assert_unverified()
+
+    def test_activity_read_error_is_rejected(self):
+        self.historical_assignment()
+        read = self.read
+
+        def failing_read(path):
+            if path == "issues/AJA-1/activity":
+                raise OSError("unavailable")
+            return read(path)
+
+        with patch.object(self, "read", side_effect=failing_read):
+            self.assert_unverified()
 
     def test_unlinked_claim_is_rejected(self):
         self.pr["head"]["ref"] = "pc/AJA-10"
