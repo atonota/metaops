@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.5",
+    "version": "1.2.7",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -43,7 +43,9 @@
       "1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.",
       "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
-      "1.2.5 (AJA-3900): Eşlemenin sağındaki ad hedef dalda ayrı bir denetim olabilir. Betik, hedef dalın son commit'inde bu denetimi bulursa K-16 kararı verir. Betik bu durumda işi Team SAFe RTE'ye gönderir."
+      "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
+      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
+      "1.2.7 (AJA-3900): Eşlemenin sağındaki ad hedef dalda ayrı bir denetim olabilir. Betik, hedef dalın son commit'inde bu denetimi bulursa K-16 kararı verir. Betik bu durumda işi Team SAFe RTE'ye gönderir."
     ]
   },
   "root_cause": {
@@ -408,8 +410,25 @@
         "owner": "secops",
         "risky_paths": [
           ".github/**",
-          ".propr/**"
+          ".propr/**",
+          "birlestirme/pr_karar.py",
+          "birlestirme/kurallar.json"
         ],
+        "risky_paths_by_repository": {
+          "atonota/corecore": [
+            "dev/ai_readiness/scheduler_allow_list.py",
+            "dev/ai_readiness/gate.py",
+            "dev/ai_readiness/hook_validation.py",
+            "dev/ai_readiness/source.py",
+            "apps/platform_core/platform_core/access/reports.py",
+            "apps/platform_core/platform_core/hooks.py",
+            "apps/platform_core/platform_core/ai/policy.py",
+            "apps/platform_core/platform_core/access/tests/test_auto_email_report.py",
+            "apps/platform_core/platform_core/access/tests/test_report_rules.py",
+            "apps/platform_core/platform_core/access/test_link_search.py",
+            "apps/platform_core/platform_core/identity/tests/mobile_stub.py"
+          ]
+        },
         "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir."
       },
       {
@@ -920,6 +939,24 @@
       "birlestirme/pr_karar.py",
       "birlestirme/kurallar.json"
     ],
+    "risky_paths_by_repository": {
+      "atonota/corecore": [
+        "dev/ai_readiness/scheduler_allow_list.py",
+        "dev/ai_readiness/gate.py",
+        "dev/ai_readiness/hook_validation.py",
+        "dev/ai_readiness/source.py",
+        "apps/platform_core/platform_core/access/reports.py",
+        "apps/platform_core/platform_core/hooks.py",
+        "apps/platform_core/platform_core/ai/policy.py",
+        "apps/platform_core/platform_core/access/tests/test_auto_email_report.py",
+        "apps/platform_core/platform_core/access/tests/test_report_rules.py",
+        "apps/platform_core/platform_core/access/test_link_search.py",
+        "apps/platform_core/platform_core/identity/tests/mobile_stub.py"
+      ]
+    },
+    "repository_aliases": {
+      "metafrappe/backend": "atonota/corecore"
+    },
     "propr_protected_paths": [
       ".github/**",
       ".propr/**"
@@ -927,7 +964,10 @@
     "propr_protected_paths_note": "Bu liste metafrappe depolarındaki .propr/workflow.yml dosyasının auto_merge.protected_paths listesiyle aynı kalır.",
     "propr_repositories": [
       "metafrappe/backend",
-      "metafrappe/frontend"
+      "metafrappe/frontend",
+      "atonota/corecore",
+      "atonota/corecore-web",
+      "atonota/safeboard"
     ],
     "propr_merge_access": "pending",
     "propr_merge_access_note": "ProPR birleştirme izni betiğe bağlanınca bu değer \"ready\" olur. O zamana kadar K-15 kuralı çalışır.",

@@ -9,6 +9,7 @@ Run: python3 -I -m unittest discover -s birlestirme/tests
 """
 import copy
 import json
+import re
 import os
 import sys
 import unittest
@@ -22,8 +23,6 @@ import pr_karar  # noqa: E402
 ME = "35493655+karacaismail@users.noreply.github.com"
 GREEN = [{"name": "build-and-test", "conclusion": "SUCCESS", "status": "COMPLETED"}]
 RED = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
-VERSION = "1.2.5"
-ULTRAFIX_VERSION = "1.2.0"
 IDENTITY_AUDIT_VERSION = "1.2.1"
 
 
@@ -43,7 +42,7 @@ def settings():
 
 def pull(**override):
     pr = {
-        "repo": "metafrappe/backend", "number": 7, "head": "abc123", "base": "main", "is_draft": False,
+        "repo": "atonota/corecore", "number": 7, "head": "abc123", "base": "main", "is_draft": False,
         "mergeable": "MERGEABLE", "merge_state": "CLEAN", "labels": ["ultrafix"], "checks": GREEN,
         "paths": ["apps/x/y.py"],
         "commits": [{"oid": "1111111122", "message": "Bir iş", "author_emails": [ME],
@@ -143,15 +142,15 @@ class UltrafixWaits(unittest.TestCase):
         pages = [[{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T08:00:00Z"}],
                  [{"event": "labeled", "label": {"name": "ultrafix"}, "created_at": "2026-11-30T10:00:00Z"}]]
         with patch.object(pr_karar, "gh", return_value=pages):
-            self.assertEqual(pr_karar.label_time("metafrappe/backend", 7, "ultrafix"), "2026-11-30T10:00:00Z")
+            self.assertEqual(pr_karar.label_time("atonota/corecore", 7, "ultrafix"), "2026-11-30T10:00:00Z")
 
     def test_normalize_reads_the_label_time_only_when_the_limit_is_set(self):
         raw = {"number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
                "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "ultrafix"}]}
         config = settings()
-        repo = "metafrappe/backend"
+        repo = "atonota/corecore"
         timestamp = "2026-11-30T10:00:00Z"
-        with patch.object(pr_karar, "gh", return_value=[]):
+        with patch.object(pr_karar, "gh", side_effect=lambda command, *args: raw if command == "pr" else []):
             with patch.object(pr_karar, "label_time", return_value=timestamp) as read_label:
                 config["ultrafix_max_age_hours"] = None
                 pr_karar.normalize(repo, raw, config, None)
@@ -247,22 +246,25 @@ class UltrafixRuleFiles(unittest.TestCase):
 
     def test_version_and_history(self):
         rules, text = rule_file(), rule_text()
-        self.assertEqual(rules["meta"]["version"], VERSION)
-        self.assertIn("Belgenin sürümü %s." % VERSION, text)
+        version = rules["meta"]["version"]
+        self.assertIn("Belgenin sürümü %s." % version, text)
         changes = rules["meta"]["changes"]
-        self.assertTrue(changes[-5].startswith(IDENTITY_AUDIT_VERSION + ":"))
-        self.assertIn("AJA-3259", changes[-5])
-        self.assertTrue(changes[-4].startswith("1.2.2 (AJA-4045):"))
-        self.assertTrue(changes[-3].startswith("1.2.3 (AJA-4128):"))
-        self.assertTrue(changes[-2].startswith("1.2.4:"))
-        self.assertIn("AJA-3794", changes[-2])
-        self.assertTrue(changes[-1].startswith(VERSION + " (AJA-3900):"))
-        notes = [line for line in changes if "AJA-4018" in line]
+        self.assertRegex(changes[-1], r"^" + re.escape(version) + r"[: ]")
+        for release, issue in (
+            (IDENTITY_AUDIT_VERSION, "AJA-3259"),
+            ("1.2.2", "AJA-4045"),
+            ("1.2.3", "AJA-4128"),
+            ("1.2.4", "AJA-3794"),
+        ):
+            self.assertTrue(any(note.startswith(release) and issue in note for note in changes))
+        notes = [note for note in changes if "AJA-4018" in note]
         self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith(ULTRAFIX_VERSION))
+        self.assertTrue(notes[0].startswith("1.2.0 (AJA-4018):"))
         history = text.split("## Sürüm geçmişi", 1)[1]
         self.assertIn("- " + notes[0], history)
-        self.assertEqual(history.strip().splitlines()[-5:], ["- " + line for line in changes[-5:]])
+        start = next(i for i, note in enumerate(changes) if note.startswith(IDENTITY_AUDIT_VERSION + ":"))
+        recent_changes = ["- " + note for note in changes[start:]]
+        self.assertEqual(history.strip().splitlines()[-len(recent_changes):], recent_changes)
 
 
 if __name__ == "__main__":

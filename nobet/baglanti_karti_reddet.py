@@ -7,14 +7,14 @@ With the account pool the login is not broken, so the card is noise.
 
 SecOps (AJA-4268) requires all of these before a card is declined:
 
-  1. the card names the run that opened it (source_run_id) and that run exists,
+  1. the card names the run that opened it (sourceRunId) and that run exists,
   2. that run failed with error code claude_auth_required and a usage-limit text,
   3. the card's payload.serviceSlug is "anthropic",
   4. the card and its run belong to this company (PAPERCLIP_COMPANY_ID).
 
 Any other card is left alone and printed with "INCELE". Every declined card id
-is written to the duty log. Nothing is sent while the 1-minute load is at or
-above NOBET_YUK_SINIR. The database is only read; the decline is an API call.
+is written to the duty log. No decline is sent while the 1-minute load is at or
+above NOBET_YUK_SINIR. Reads and declines use the Paperclip API.
 Exit code: 0 when nothing is left, 1 when a card needs a look.
 """
 import os
@@ -29,33 +29,78 @@ LIMIT_RE = re.compile(r"hit your .*limit|usage limit|out of usage", re.I)
 AUTH_CODE = "claude_auth_required"
 SERVICE = "anthropic"
 
-CARDS_QUERY = (
-    "select t.id::text id, i.identifier, t.company_id::text company, "
-    "t.payload->>'serviceSlug' service, t.source_run_id::text source_run, "
-    "r.id::text run_id, r.company_id::text run_company, r.error_code run_code, r.error run_error "
-    "from issue_thread_interactions t join issues i on i.id = t.issue_id "
-    "left join heartbeat_runs r on r.id = t.source_run_id "
-    "where t.kind = 'connection_intent' and t.status = 'pending' and t.company_id = $1::uuid "
-    "order by t.created_at")
+PAGE_SIZE = 100
+ID_RE = re.compile(r"[a-zA-Z0-9_-]+")
 
 
-def problem(card, company):
-    """Return why the card must not be declined, or None when it may be."""
-    if card.get("company") != company:
-        return "baska sirket"
-    if card.get("service") != SERVICE:
-        return "servis %s" % (card.get("service") or "yok")
-    if not card.get("source_run"):
-        return "kaynak calisma yok"
-    if not card.get("run_id"):
-        return "kaynak calisma bulunamadi"
-    if card.get("run_company") not in (None, company):
-        return "kaynak calisma baska sirkette"
-    if card.get("run_code") != AUTH_CODE:
-        return "hata kodu %s" % (card.get("run_code") or "yok")
-    if not LIMIT_RE.search(card.get("run_error") or ""):
-        return "sinir hatasi degil"
-    return None
+def valid_id(value):
+    return isinstance(value, str) and ID_RE.fullmatch(value) is not None
+
+
+def read_cards(company):
+    """Read all issue pages before declining cards, in creation order."""
+    cards = []
+    after_id = ""
+    page_path = f"/companies/{company}/issues?limit={PAGE_SIZE}&sortField=id&sortDir=asc"
+    while True:
+        path = f"{page_path}&afterId={after_id}" if after_id else page_path
+        status, issues = pc.get(path)
+        if status != 200 or not isinstance(issues, list):
+            raise RuntimeError(f"Paperclip iş listesi okunamadı (HTTP {status}).")
+        if not issues:
+            break
+        for issue in issues:
+            issue_id = issue.get("id") if isinstance(issue, dict) else None
+            if not valid_id(issue_id) or issue_id <= after_id or issue.get("companyId") != company:
+                raise RuntimeError("Paperclip iş listesi doğrulanamadı.")
+            after_id = issue_id
+            status, interactions = pc.get(f"/issues/{issue_id}/interactions")
+            if status != 200 or not isinstance(interactions, list):
+                raise RuntimeError(f"Paperclip kart listesi okunamadı (HTTP {status}).")
+            for card in interactions:
+                if not isinstance(card, dict):
+                    raise RuntimeError("Paperclip kart kaydı doğrulanamadı.")
+                if card.get("kind") == "connection_intent" and card.get("status") == "pending":
+                    cards.append((issue, card))
+    return sorted(cards, key=lambda item: item[1].get("createdAt") or "")
+
+
+def check_card(card, issue, company):
+    """Return a review reason or the verified source run's usage-limit text."""
+    if card.get("companyId") != company:
+        return "baska sirket", None
+    if card.get("issueId") != issue["id"] or not issue.get("identifier"):
+        return "kart isi dogrulanamadi", None
+    if not valid_id(card.get("id")):
+        return "kart kimligi dogrulanamadi", None
+    payload = card.get("payload")
+    service = payload.get("serviceSlug") if isinstance(payload, dict) else None
+    if service != SERVICE:
+        return "servis %s" % (service or "yok"), None
+    source_run = card.get("sourceRunId")
+    if not valid_id(source_run):
+        return "kaynak calisma yok", None
+    status, run = pc.get(f"/heartbeat-runs/{source_run}")
+    if status != 200 or not isinstance(run, dict):
+        return f"kaynak calisma okunamadi (HTTP {status})", None
+    if run.get("id") != source_run:
+        return "kaynak calisma kimligi dogrulanamadi", None
+    if run.get("companyId") != company:
+        return "kaynak calisma sirketi dogrulanamadi", None
+    context = run.get("contextSnapshot")
+    context = context if isinstance(context, dict) else {}
+    issue_ids = [value for value in (run.get("nativeIssueId"), context.get("issueId"), context.get("taskId"))
+                 if value is not None]
+    if not issue_ids or any(value != issue["id"] for value in issue_ids):
+        return "kaynak calisma isi dogrulanamadi", None
+    if "errorCode" not in run:
+        return "hata kodu gorunmuyor", None
+    if run["errorCode"] != AUTH_CODE:
+        return "hata kodu %s" % (run["errorCode"] or "yok"), None
+    error = run.get("error")
+    if not isinstance(error, str) or not LIMIT_RE.search(error):
+        return "sinir hatasi degil", None
+    return None, error
 
 
 def reason_text(error):
@@ -69,34 +114,37 @@ def reason_text(error):
     return text
 
 
-def main(sql=None, post=None, load=None, sleep=None):
-    sql = sql or pc.sql
+def main(post=None, load=None, sleep=None):
     post = post or pc.post
     sleep = sleep or time.sleep
     company = os.environ.get("PAPERCLIP_COMPANY_ID") or ""
-    if not company:
+    if not valid_id(company):
         print("INCELE PAPERCLIP_COMPANY_ID yok; sirket denetlenemedigi icin hicbir kart reddedilmedi")
         return 1
-    cards = sql(CARDS_QUERY, (company,))
+    if not pc.wait_for_load(load=load, sleep=sleep):
+        print("Yük yüksek. Kart adımı çalışmadı.")
+        return 1
+    cards = read_cards(company)
     if not cards:
         print("bekleyen baglanti karti yok")
         return 0
     left = 0
-    for card in cards:
-        why = problem(card, company)
+    for issue, card in cards:
+        identifier = issue.get("identifier")
+        why, error = check_card(card, issue, company)
         if why:
-            print("INCELE", card.get("identifier"), card.get("id"), why, (card.get("run_error") or "")[:120])
+            print("INCELE", identifier, card.get("id"), why)
             left += 1
             continue
         if not pc.wait_for_load(load=load, sleep=sleep):
-            print("yuk yuksek,", card["identifier"], "reddedilmedi")
+            print("yuk yuksek,", identifier, "reddedilmedi")
             left += 1
             continue
-        status, body = post("/connection-intents/%s/decline" % card["id"], {"reason": reason_text(card.get("run_error"))})
+        status, body = post("/connection-intents/%s/decline" % card["id"], {"reason": reason_text(error)})
         if 200 <= status < 300:
-            pc.log("Bağlantı kartı reddedildi: kart %s, iş %s, çalışma %s." % (card["id"], card["identifier"], card["source_run"]))
+            pc.log("Bağlantı kartı reddedildi: kart %s, iş %s, çalışma %s." % (card["id"], identifier, card["sourceRunId"]))
         else:
-            print("HATA", card["identifier"], card["id"], status, str(body.get("error"))[:160])
+            print("HATA", identifier, card["id"], status, str(body.get("error"))[:160])
             left += 1
         sleep(4)
     return 1 if left else 0

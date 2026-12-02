@@ -1,5 +1,8 @@
 """Tests for the dead-run step (design AJA-4267 sections 5 and 6, work AJA-4278).
 
+The duty step reads the Paperclip API, warns about dead
+records and changes nothing (AJA-5024).
+
 orkestrator/olu_calisma_kapat.cjs is tested with a fake "pg" module and the
 fake Paperclip API. No test reaches a real database, Paperclip or account.
 """
@@ -8,10 +11,11 @@ import io
 import json
 import os
 import subprocess
-import tempfile
 import unittest
+import unittest.mock
+from datetime import datetime, timedelta, timezone
 
-from yardim import NOBET, DutyCase, load
+from yardim import COMPANY, NOBET, DutyCase, load
 
 ORKESTRATOR = os.path.join(os.path.dirname(NOBET), "orkestrator")
 SCRIPT = os.path.join(ORKESTRATOR, "olu_calisma_kapat.cjs")
@@ -130,81 +134,189 @@ class DeadRunScriptTests(DeadRunBase):
         self.assertIn("KAPANMADI", result.stderr)
 
 
-class DeadRunStepTests(DeadRunBase):
-    """nobet.py runs the script as a step and logs each closed record."""
+class DeadRunApiStepTests(DutyCase):
+    """Without a database address the step reads the API and only warns (AJA-5024)."""
+
+    LIVE = f"/api/companies/{COMPANY}/live-runs"
 
     def setUp(self):
         super().setUp()
         self.mod = load("nobet")
-        os.environ.update({"PAPERCLIP_PG_MODULE": self.fake_pg, "PAPERCLIP_DB_URL": "postgres://fake.invalid/db",
-                           "FAKE_PG_RECORD": self.record})
+        self.live = []
+        self.api.get_responses[self.LIVE] = (200, self.live)
 
-    def tearDown(self):
-        for key in ("FAKE_RUNS", "FAKE_PG_RECORD", "OLU_CALISMA_MIN_SANIYE"):
-            os.environ.pop(key, None)
-        super().tearDown()
+    def add(self, run_id, name, pid, age=600, status="running", detail=None):
+        started = (datetime.now(timezone.utc) - timedelta(seconds=age)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        agent = "agent-" + run_id
+        self.live.append({"id": run_id, "companyId": COMPANY, "agentId": agent, "agentName": name,
+                          "status": status, "startedAt": started})
+        record = {"id": run_id, "companyId": COMPANY, "agentId": agent, "status": status,
+                  "startedAt": started, "processStartedAt": started, "processPid": pid}
+        record.update(detail or {})
+        self.api.get_responses["/api/heartbeat-runs/" + run_id] = (200, record)
 
-    def step(self, runs, **env):
-        os.environ["FAKE_RUNS"] = json.dumps(runs)
-        os.environ.update(env)
+    def step(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.mod.dead_run_step({})
         return out.getvalue()
 
-    def test_6_step_selects_the_dead_record_and_spares_the_live_one(self):
-        rows = [run("r-live", "Team SAFe RTE", os.getpid()), run("r-dead", "Team B QA", dead_pid())]
-        self.step(rows)
-        self.assertEqual(self.cancels(), ["/api/heartbeat-runs/r-dead/cancel"])
+    def assert_read_only(self):
+        self.assertEqual(self.api.writes(), [])
+        self.assertTrue(self.api.requests)
+        self.assertEqual({r["method"] for r in self.api.requests}, {"GET"})
 
-    def test_closed_record_appears_in_the_duty_log(self):
-        out = self.step([run("r-dead", "Team B QA", dead_pid())])
-        self.assertIn("r-dead", out)
+    def test_no_database_address_reads_the_api_without_error(self):
+        self.assertNotIn("PAPERCLIP_DB_URL", os.environ)
+        out = self.step()
+        self.assertEqual(self.api.paths(), [self.LIVE])
+        self.assertNotIn("DİKKAT", out)
+        self.assertIn("Ölü çalışma kaydı yok.", out)
+
+    def test_live_processes_give_no_warning(self):
+        self.add("r-live", "Team SAFe RTE", os.getpid())
+        self.add("r-queued", "Team A QA", None, status="queued")
+        out = self.step()
+        self.assertNotIn("DİKKAT", out)
+        self.assertIn("/api/heartbeat-runs/r-live", self.api.paths())
+        self.assertNotIn("/api/heartbeat-runs/r-queued", self.api.paths())
+        self.assert_read_only()
+
+    def test_dead_record_warns_with_agent_name_and_run_id(self):
+        self.add("r-live", "Team SAFe RTE", os.getpid())
+        self.add("r-dead", "Team B QA", dead_pid())
+        out = self.step()
+        lines = [line for line in out.splitlines() if line.startswith("DİKKAT")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("Team B QA", lines[0])
+        self.assertIn("r-dead", lines[0])
         self.assertIn("r-dead", self.log_text())
-        self.assertIn("Team B QA", self.log_text())
+        self.assertNotIn("r-live", out)
 
-    def test_step_uses_the_minimum_age_variable(self):
-        self.step([run("r-dead", "Team B QA", dead_pid(), age=300)], OLU_CALISMA_MIN_SANIYE="900")
-        self.assertEqual(self.cancels(), [])
+    def test_dead_record_is_never_cancelled_or_changed(self):
+        self.add("r-dead", "Team B QA", dead_pid())
+        self.step()
+        self.assert_read_only()
+        self.assertEqual([p for p in self.api.paths() if "cancel" in p], [])
 
-    def test_step_failure_is_reported_and_does_not_raise(self):
-        del os.environ["PAPERCLIP_PG_MODULE"]
-        out = self.step([])
-        self.assertIn("DİKKAT", out)
-        self.assertIn("PAPERCLIP_PG_MODULE", self.log_text())
+    def test_young_dead_record_is_left_alone(self):
+        self.add("r-new", "Team B QA", dead_pid(), age=30)
+        self.assertNotIn("DİKKAT", self.step())
 
-    def test_step_has_a_time_limit(self):
-        seen = {}
-        real = subprocess.run
-
-        def spy(cmd, **kwargs):
-            seen["timeout"] = kwargs.get("timeout")
-            seen["cmd"] = cmd
-            return real(cmd, **kwargs)
-
-        self.mod.subprocess.run = spy
+    def test_minimum_age_variable_is_used(self):
+        self.add("r-dead", "Team B QA", dead_pid(), age=300)
+        os.environ["OLU_CALISMA_MIN_SANIYE"] = "900"
         try:
-            self.step([])
+            self.assertNotIn("DİKKAT", self.step())
         finally:
-            self.mod.subprocess.run = real
-        self.assertTrue(seen["timeout"] and seen["timeout"] > 0)
-        self.assertIn("--apply", seen["cmd"])
-        self.assertTrue(seen["cmd"][1].endswith(os.path.join("orkestrator", "olu_calisma_kapat.cjs")))
+            del os.environ["OLU_CALISMA_MIN_SANIYE"]
 
-    def test_step_is_registered_and_a_failing_step_does_not_stop_the_others(self):
-        self.assertIn(self.mod.dead_run_step, self.mod.STEPS)
-        called = []
+    def test_record_that_finished_meanwhile_is_not_reported(self):
+        self.add("r-done", "Team B QA", dead_pid(), detail={"status": "succeeded"})
+        self.assertNotIn("DİKKAT", self.step())
 
-        def after(state):
-            called.append("after")
+    def test_running_record_without_process_number_warns(self):
+        self.add("r-nopid", "Team B QA", None)
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertIn("Team B QA", out)
+        self.assertIn("r-nopid", out)
+        self.assert_read_only()
 
-        def broken(state):
-            raise RuntimeError("boom")
+    def add_full_list(self):
+        for number in range(50):
+            self.add("r-%02d" % number, "Team A QA", None, status="queued")
 
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.mod.main(["--zorla"], steps=[broken, after])
-        self.assertEqual(called, ["after"])
+    def add_agent_history(self, pid):
+        self.add("r-extra", "Team B QA", pid)
+        extra = self.live.pop()
+        base = f"/api/companies/{COMPANY}"
+        self.api.get_responses[base + "/agents"] = (200, [
+            {"id": row["agentId"], "name": row["agentName"], "companyId": COMPANY}
+            for row in [*self.live, extra]
+        ])
+        for row in [*self.live, extra]:
+            path = base + f"/heartbeat-runs?agentId={row['agentId']}&limit=1000"
+            self.api.get_responses[path] = (200, [row])
+
+    def test_finds_dead_run_beyond_first_50_records(self):
+        self.add_full_list()
+        self.add_agent_history(dead_pid())
+        out = self.step()
+        warnings = [line for line in out.splitlines() if line.startswith("DİKKAT")]
+        self.assertEqual(len(warnings), 1, out)
+        self.assertIn("r-extra", warnings[0])
+        self.assert_read_only()
+
+    def test_complete_fallback_does_not_warn(self):
+        self.add_full_list()
+        self.add_agent_history(os.getpid())
+        self.assertNotIn("DİKKAT", self.step())
+
+    def test_full_agent_history_warns_and_checks_other_agents(self):
+        self.add_full_list()
+        self.add_agent_history(dead_pid())
+        path = f"/api/companies/{COMPANY}/heartbeat-runs?agentId=agent-r-00&limit=1000"
+        row = self.live[0]
+        self.api.get_responses[path] = (200, [
+            {**row, "id": f"history-{number}"} for number in range(1000)
+        ])
+        out = self.step()
+        self.assertIn("liste eksik olabilir", out)
+        self.assertIn("r-extra", out)
+        self.assert_read_only()
+
+    def test_fallback_respects_the_existing_deadline(self):
+        self.add_full_list()
+        with unittest.mock.patch.object(self.mod.time, "monotonic", side_effect=[0, 0, 121]):
+            out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertIn("Süre sınırı doldu.", out)
+        self.assertEqual(self.api.paths(), [self.LIVE])
+
+    def test_database_address_does_not_enable_cancellation(self):
+        self.add("r-dead", "Team B QA", dead_pid())
+        with unittest.mock.patch.dict(os.environ, {"PAPERCLIP_DB_URL": "postgres://fake.invalid/db"}):
+            with unittest.mock.patch.object(self.mod.subprocess, "run") as run_script:
+                self.assertIn("r-dead", self.step())
+        run_script.assert_not_called()
+        self.assert_read_only()
+
+    def test_full_live_list_warns_if_fallback_fails(self):
+        for number in range(50):
+            self.add("r-%02d" % number, "Team A QA", None, status="queued")
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assert_read_only()
+
+    def test_list_below_the_limit_does_not_warn(self):
+        for number in range(49):
+            self.add("r-%02d" % number, "Team A QA", None, status="queued")
+        self.assertNotIn("DİKKAT", self.step())
+
+    def test_unreadable_list_warns_and_does_not_raise(self):
+        self.api.get_responses[self.LIVE] = (500, {})
+        self.assertIn("DİKKAT", self.step())
+        self.assert_read_only()
+
+    def test_record_of_another_company_stops_the_step_with_a_warning(self):
+        self.add("r-other", "Team B QA", dead_pid())
+        self.live[0]["companyId"] = "22222222-2222-2222-2222-222222222222"
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertNotIn("r-other", out)
+
+    def test_remote_paperclip_is_not_checked(self):
+        # A process number only means something on the machine Paperclip runs on.
+        os.environ["PAPERCLIP_API"] = "http://paperclip.invalid/api"
+        out = self.step()
+        self.assertIn("DİKKAT", out)
+        self.assertEqual(self.api.requests, [])
+
+    def test_api_path_does_not_start_the_cancel_script(self):
+        with unittest.mock.patch.object(self.mod.subprocess, "run") as run_script:
+            self.step()
+        run_script.assert_not_called()
 
 
 class SingleCopyTests(unittest.TestCase):

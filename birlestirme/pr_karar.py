@@ -45,6 +45,20 @@ def path_matches(path, globs):
     return False
 
 
+def is_propr_repository(repo, settings):
+    return (repo or "").lower() in {name.lower() for name in settings["propr_repositories"]}
+
+
+def risky_changed_paths(paths, repo, settings):
+    repo = (repo or "").lower()
+    repo = settings.get("repository_aliases", {}).get(repo, repo)
+    exact_paths = set(settings.get("risky_paths_by_repository", {}).get(repo, ()))
+    return {
+        path for path in paths
+        if path in exact_paths or path_matches(path, settings["risky_paths"])
+    }
+
+
 def forbidden_line(message, patterns):
     for line in message.splitlines():
         for pattern in patterns:
@@ -207,8 +221,8 @@ def decide(pr, settings, main_ci_red=False):
     # ProPR keeps this label on the pull request while its Ultrafix loop runs. Only ProPR commits
     # to the branch then (U-4), so no later rule may send anyone to the branch (AJA-4018).
     ultrafix_label = settings.get("ultrafix_label")
-    if ultrafix_label and ultrafix_label in labels and pr.get("repo") in settings["propr_repositories"]:
-        risky = sorted({path for path in paths if path_matches(path, settings["risky_paths"])})
+    if ultrafix_label and ultrafix_label in labels and is_propr_repository(pr.get("repo"), settings):
+        risky = sorted(risky_changed_paths(paths, pr.get("repo"), settings))
         remove_label = "Committer `%s` etiketini kaldırır." % ultrafix_label
         if risky:
             return decision("K-21", "PR, U-3 kuralındaki riskli bir yolu değiştiriyor. " + remove_label,
@@ -247,7 +261,7 @@ def decide(pr, settings, main_ci_red=False):
     if violations:
         return violations[0]
     risky = sorted(
-        {p for p in paths if path_matches(p, settings["risky_paths"])}
+        risky_changed_paths(paths, pr.get("repo"), settings)
         | set(forward.get("deleted_sensitive") or [])
     )
     if risky and settings["security_label"] not in labels:
@@ -283,7 +297,7 @@ def decide(pr, settings, main_ci_red=False):
                         commit=(later[-1].get("oid") or "")[:8])
 
     merge_command = "gh pr merge %s -R %s --merge --match-head-commit %s" % (pr["number"], pr["repo"], pr.get("head") or "")
-    in_propr = pr["repo"] in settings["propr_repositories"]
+    in_propr = is_propr_repository(pr["repo"], settings)
     protected = any(path_matches(p, settings["propr_protected_paths"]) for p in paths)
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
@@ -601,6 +615,11 @@ def restores_green_main(pr, green, base="main", *, settings=None):
 
 
 SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY_RENAMES = {
+    "metafrappe/backend": "atonota/corecore",
+    "metafrappe/frontend": "atonota/corecore-web",
+    "metafrappe/safeboard": "atonota/safeboard",
+}
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
             "**/pyproject.toml", "pytest.ini", "**/pytest.ini", "tox.ini", "**/tox.ini",
@@ -655,7 +674,11 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    marker = re.compile(r"(PR-YAZAR|PR-KABUL) " + re.escape(f"{repo}#{number}") + r" ([0-9a-f]{40})")
+    current_repo = REPOSITORY_RENAMES.get(repo, repo)
+    marker_repos = [current_repo]
+    marker_repos.extend(old for old, new in REPOSITORY_RENAMES.items() if new == current_repo)
+    repo_pattern = "|".join(re.escape(name) for name in marker_repos)
+    marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             comments = json.load(response)
@@ -869,6 +892,26 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
         return {**evidence, "unreadable": True}
 
 
+def pull_file_paths(repo, number, head):
+    # The REST list includes previous_filename for renames.
+    pages = gh("api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp")
+    files = [file for page in pages for file in page]
+    if len(files) >= 3000:
+        raise SystemExit("PR dosya listesi GitHub sınırına ulaştı. Betik karar vermez.")
+    paths = []
+    for file in files:
+        paths.append(file["filename"])
+        if file["status"] == "renamed":
+            old_path = file.get("previous_filename")
+            if not old_path:
+                raise SystemExit("GitHub dosyanın eski yolunu vermedi. Betik karar vermez.")
+            paths.append(old_path)
+    current = gh("pr", "view", str(number), "-R", repo, "--json", "headRefOid")
+    if current["headRefOid"] != head:
+        raise SystemExit("Dosyalar okunurken PR'ın son commit'i değişti. Betik karar vermez.")
+    return paths
+
+
 def normalize(repo, raw, settings, token):
     labels = [l["name"] for l in raw["labels"]]
     # The REST list carries the committer. `gh pr view --json commits` does not.
@@ -879,12 +922,12 @@ def normalize(repo, raw, settings, token):
         "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
-        "paths": [f["path"] for f in raw.get("files") or []],
+        "paths": pull_file_paths(repo, raw["number"], raw["headRefOid"]),
         "commits": [commit_from_api(c) for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
     ultrafix_label = settings.get("ultrafix_label")
-    if (ultrafix_label in labels and repo in settings["propr_repositories"]
+    if (ultrafix_label in labels and is_propr_repository(repo, settings)
             and not pr["is_draft"] and settings.get("ultrafix_max_age_hours")):
         try:
             pr["ultrafix_labelled_at"] = label_time(repo, raw["number"], ultrafix_label)
@@ -892,7 +935,7 @@ def normalize(repo, raw, settings, token):
             pr["ultrafix_labelled_at"] = None
     if settings["approval_label"] in labels:
         pr["approval_labelled_at"] = label_time(repo, raw["number"], settings["approval_label"])
-        if repo in settings["propr_repositories"]:
+        if is_propr_repository(repo, settings):
             pr["propr_verdict"] = propr_verdict(repo, raw["number"], token)
     return pr
 
@@ -908,7 +951,7 @@ def qa_at_head(pr):
         return False
 
 
-PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
+PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
 
 
 def main(argv=None):
