@@ -1,0 +1,39 @@
+{
+  "ad": "Team A Prompt Engineer",
+  "anahtar": "team-a-prompt-engineer",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "İstem mühendisi",
+    "yonetici": "Team A PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

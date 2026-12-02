@@ -1,0 +1,43 @@
+{
+  "ad": "Team SAFe RM",
+  "anahtar": "team-safe-rm",
+  "takim": "Team SAFe",
+  "giris": {
+    "bicim": "safe",
+    "unvan": "Sürüm yöneticisi",
+    "yonetici": "Team SAFe Business Owner"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "rol": "propr-surum"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr",
+      "ek": "rm"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}
