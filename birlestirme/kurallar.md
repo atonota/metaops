@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.8. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -607,7 +607,7 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
 - **T-10.** Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez. Bu kural K-07 kuralına bağlıdır.
   Kod değişmediği için QA denemesini yinelemek gerekmez.
 - **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR çakışma çözmez ve dal güncellemez. Bu kural K-02 kuralına bağlıdır.
-  ProPR kendi attığı commit'e "Model:" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144).
+  ProPR kendi attığı commit'e "Model:" satırı yazar. Bu satır I-3 ilkesine aykırıdır. ProPR'da bu satırı kapatan bir ayar yoktur. Business Owner 3 Aralık 2026 Perşembe günü karar verdi (AJA-6498). ProPR takip işi kalıcı olarak kapalı kalır. Kod değişikliğini Paperclip geliştiricileri kendi dalında yapar. `/review` yorumu serbesttir. Bu yorum commit atmaz. Bir PR'da ProPR'ın "Model:" satırı yine çıkarsa yazar satırı K-07 kararına göre siler.
 
 ## Ultrafix kuralları
 
@@ -733,3 +733,4 @@ Diğer her şey aynı kalır:
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-6188): T-11 kuralının gerekçesi değişti. ProPR "Model:" satırını kendi kodunda yazar. Business Owner kararıyla ProPR takip işi kalıcı olarak kapalı kalır (AJA-6498). `/review` serbesttir. U-7 istisnası değişmedi. Betiğin davranışı değişmedi.
