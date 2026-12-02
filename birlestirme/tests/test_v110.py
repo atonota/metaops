@@ -10,24 +10,30 @@ from test_pr_karar import pr_karar, pull, settings
 
 
 HEAD, MAIN = "a" * 40, "b" * 40
-REPO = "metafrappe/backend"
+REPO = "atonota/corecore"
 
 
-def comment(agent, action, sha=HEAD):
+def comment(agent, action, sha=HEAD, repo=REPO):
     return {
         "authorType": "agent", "authorAgentId": agent,
         "issueId": "issue", "companyId": "company",
-        "body": f"{action} {REPO}#7 {sha}",
+        "body": f"{action} {repo}#7 {sha}",
     }
 
 
 class CommitterAcceptance(unittest.TestCase):
-    def evidence(self, votes, status=200):
+    def evidence(self, votes, status=200, runs=None, repo=REPO):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(status)
+                if self.path == "/api/issues/issue/comments":
+                    payload = votes
+                    response_status = status
+                else:
+                    payload = (runs or {}).get(self.path)
+                    response_status = 200 if payload is not None else 404
+                self.send_response(response_status)
                 self.end_headers()
-                self.wfile.write(json.dumps(votes).encode())
+                self.wfile.write(json.dumps(payload).encode())
 
             def log_message(self, *_):
                 pass
@@ -38,7 +44,7 @@ class CommitterAcceptance(unittest.TestCase):
             try:
                 return pr_karar.committer_acceptance(
                     f"http://127.0.0.1:{server.server_port}", "fixture", "company", "issue",
-                    REPO, 7, HEAD, {"team-a": ["a1", "a2"], "team-b": ["b1"]},
+                    repo, 7, HEAD, {"team-a": ["a1", "a2"], "team-b": ["b1"]},
                 )
             finally:
                 server.shutdown()
@@ -57,6 +63,74 @@ class CommitterAcceptance(unittest.TestCase):
             self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")],
                         qa_at_head=False)["owner"], "QA",
         )
+
+    def test_renamed_repositories_accept_old_new_and_mixed_markers(self):
+        for old, new in (
+            ("metafrappe/backend", "atonota/corecore"),
+            ("metafrappe/frontend", "atonota/corecore-web"),
+            ("metafrappe/safeboard", "atonota/safeboard"),
+        ):
+            for author_repo, vote_repo in ((old, old), (new, new), (old, new), (new, old)):
+                with self.subTest(repo=new, author_repo=author_repo, vote_repo=vote_repo):
+                    votes = [comment("a1", "PR-YAZAR", repo=author_repo),
+                             comment("b1", "PR-KABUL", repo=vote_repo)]
+                    self.assertEqual(self.evidence(votes, repo=new), "accepted")
+
+    def test_renamed_repository_rejects_unrelated_markers(self):
+        repo = "atonota/corecore"
+        author = comment("a1", "PR-YAZAR", repo=repo)
+        for unrelated in ("metafrappe/frontend", "example/corecore"):
+            with self.subTest(repo=unrelated):
+                vote = comment("b1", "PR-KABUL", repo=unrelated)
+                self.assertEqual(self.evidence([author, vote], repo=repo), "unknown")
+
+    def test_renamed_repository_preserves_stale_acceptance(self):
+        votes = [comment("a1", "PR-YAZAR", repo="atonota/corecore"),
+                 comment("b1", "PR-KABUL", MAIN, repo="metafrappe/backend")]
+        self.assertEqual(self.evidence(votes, repo="atonota/corecore"), "stale")
+
+    def test_local_board_agent_comments_count(self):
+        votes = []
+        runs = {}
+        for agent, action, run_id in (
+            ("a1", "PR-YAZAR", "11111111-1111-4111-8111-111111111111"),
+            ("b1", "PR-KABUL", "22222222-2222-4222-8222-222222222222"),
+        ):
+            votes.append(dict(comment(agent, action), onBehalfOfUserId="local-board",
+                              authorUserId=None, createdByRunId=run_id))
+            runs[f"/api/heartbeat-runs/{run_id}"] = dict(
+                id=run_id, agentId=agent, companyId="company", issueId="another-issue",
+            )
+        self.assertEqual(self.evidence(votes, runs=runs), "accepted")
+
+    def test_human_delegation_does_not_count(self):
+        author = comment("a1", "PR-YAZAR")
+        run_id = "22222222-2222-4222-8222-222222222222"
+        approval = dict(comment("b1", "PR-KABUL"), onBehalfOfUserId="local-board",
+                        authorUserId="local-board", createdByRunId=run_id)
+        runs = {f"/api/heartbeat-runs/{run_id}": dict(
+            id=run_id, agentId="b1", companyId="company",
+        )}
+        self.assertEqual(self.evidence([author, approval], runs=runs), "unknown")
+
+    def test_missing_old_run_does_not_hide_valid_markers(self):
+        old_vote = dict(comment("b1", "PR-KABUL", MAIN), onBehalfOfUserId="local-board",
+                        createdByRunId="22222222-2222-4222-8222-222222222222")
+        votes = [old_vote, comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL")]
+        self.assertEqual(self.evidence(votes), "accepted")
+
+    def test_local_board_run_must_belong_to_comment_agent_and_company(self):
+        run_id = "22222222-2222-4222-8222-222222222222"
+        author = comment("a1", "PR-YAZAR")
+        approval = dict(comment("b1", "PR-KABUL"), onBehalfOfUserId="local-board",
+                        authorUserId=None, createdByRunId=run_id)
+        for agent, company in (("a2", "company"), ("b1", "other-company")):
+            with self.subTest(agent=agent, company=company):
+                runs = {f"/api/heartbeat-runs/{run_id}": dict(
+                    id=run_id, agentId=agent, companyId=company,
+                )}
+                self.assertEqual(self.evidence([author, approval], runs=runs), "unknown")
+        self.assertEqual(self.evidence([author, approval]), "unknown")
 
     def test_ac02_stale_acceptance(self):
         result = self.decide([comment("a1", "PR-YAZAR"), comment("b1", "PR-KABUL", MAIN)])
@@ -134,7 +208,7 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(labels=[])["rule"], "K-10")
 
     def test_ac07_head_does_not_contain_current_main(self):
-        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-16")
+        self.assertEqual(self.decide(distance=1, merge_state="BEHIND")["rule"], "K-05")
 
     def test_ac08_missing_check(self):
         self.assertEqual(self.decide(observed=None)["rule"], "K-16")
@@ -146,7 +220,10 @@ class ForwardFix(unittest.TestCase):
         self.assertEqual(self.decide(observed_sha=MAIN)["rule"], "K-16")
 
     def test_ac09_no_required_check(self):
-        self.assertEqual(self.decide(required=())["rule"], "K-16")
+        # 1.1.5 (AJA-3833): without a required check every head check must be green.
+        self.assertEqual(self.decide(required=())["rule"], "K-14")
+        self.assertEqual(self.decide(required=(), observed="skipped")["rule"], "K-16")
+        self.assertEqual(self.decide(required=(), observed=None, checks=[])["rule"], "K-16")
 
     def test_ac10_ci_file_deletion_requires_secops(self):
         self.assertEqual(self.decide(deleted=".github/workflows/ci.yml")["rule"], "K-09")

@@ -7,6 +7,7 @@ that matched, the work to do and the role that does it. It never returns
 
 Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
+  pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -14,11 +15,19 @@ import collections
 import fnmatch
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
+from datetime import datetime
+
+DEFAULT_DATA_FILES = {
+    "BIRLESTIRME_PR_KAYITLARI": ".config/metaops/birlestirme/pr-kayitlari.json",
+    "BIRLESTIRME_GECIS_LISTESI": ".config/metaops/birlestirme/gecis-listesi.json",
+}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.environ.get("BIRLESTIRME_KURALLARI", os.path.join(HERE, "kurallar.json"))
@@ -27,7 +36,6 @@ PROPR_API = os.environ.get("PROPR_API", "http://localhost:4000/api")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
 MERGED_PULL_REQUEST = re.compile(r"^Merge pull request #\d+")
-BASE_UPDATE = re.compile(r"^(Merge (remote-tracking )?branch '(origin/)?main'|Birleştir: origin/main)")
 
 
 def load_settings(path=RULES_FILE):
@@ -41,6 +49,20 @@ def path_matches(path, globs):
         if path == root or path.startswith(root + "/") or fnmatch.fnmatch(path, glob):
             return True
     return False
+
+
+def is_propr_repository(repo, settings):
+    return (repo or "").lower() in {name.lower() for name in settings["propr_repositories"]}
+
+
+def risky_changed_paths(paths, repo, settings):
+    repo = (repo or "").lower()
+    repo = settings.get("repository_aliases", {}).get(repo, repo)
+    exact_paths = set(settings.get("risky_paths_by_repository", {}).get(repo, ()))
+    return {
+        path for path in paths
+        if path in exact_paths or path_matches(path, settings["risky_paths"])
+    }
 
 
 def forbidden_line(message, patterns):
@@ -57,64 +79,206 @@ def decision(rule, action, owner, **extra):
     return result
 
 
-def blocked_main():
-    return decision("K-16", "Beklenir. main dalının CI'ı kırmızı. Committer geri alma PR'ı açar.", "Committer")
+AUDIT_MODES = ("rapor", "durdur")
 
 
-def decide(pr, settings, main_ci_red=False):
-    """Return the single decision for one pull request. The first matching rule wins.
-
-    `pr` is a plain dict: repo, number, head, is_draft, mergeable, merge_state,
-    labels, checks, paths, commits, approval_labelled_at, propr_verdict.
-    """
-    labels = set(pr.get("labels") or [])
-    checks = pr.get("checks") or []
-    paths = pr.get("paths") or []
-    commits = pr.get("commits") or []
-
-    if pr.get("is_draft"):
-        return decision("K-01", "Beklenir. Yazar taslağı bitirir.", "Geliştirici")
-    if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
-        return decision("K-02", "Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir. ProPR çakışma çözmez.", "Geliştirici")
-    red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
-    if red:
-        return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
-    if any((c.get("status") or "") in PENDING for c in checks):
-        return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
-    if main_ci_red and pr.get("merge_state") == "BEHIND":
-        return blocked_main()
-    if pr.get("merge_state") in ("BEHIND", "BLOCKED") or not checks:
-        return decision("K-05", "Dal yerelde güncel main ile birleştirilir ve GitHub'a gönderilir.", "Geliştirici ya da Committer",
-                        limit="Bir depoda aynı anda en çok %d dal güncellenir." % settings["max_branch_updates_per_repository"])
-    if pr.get("merge_state") == "UNKNOWN" or pr.get("mergeable") == "UNKNOWN":
-        return decision("K-06", "Betik 10 dakika sonra yeniden çalıştırılır. Üçüncü denemede PR RTE'ye gider.", "Kimse, sonra RTE")
+def commit_violations(commits, settings):
+    """Every K-07 and K-08 violation, K-07 first. decide() and the audit both use this code."""
+    found = []
     for commit in commits:
         line = forbidden_line(commit.get("message") or "", settings["forbidden_commit_line_patterns"])
         if line:
-            return decision("K-07", "Yazar commit mesajındaki yasak satırı siler ve dalı --force-with-lease ile gönderir.", "Geliştirici",
-                            commit=(commit.get("oid") or "")[:8], line=line)
+            found.append(decision("K-07", "Yazar commit mesajındaki yasak satırı siler ve dalı --force-with-lease ile gönderir.", "Geliştirici",
+                                  commit=(commit.get("oid") or "")[:8], line=line))
     for commit in commits:
+        oid = (commit.get("oid") or "")[:8]
         emails = set(commit.get("author_emails") or [])
         if emails and emails != {settings["allowed_author_email"]}:
-            return decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
-                            commit=(commit.get("oid") or "")[:8])
+            found.append(decision("K-08", "Yazar commit kimliğini düzeltir. Commit başka bir kişinin korunan işiyse PR RTE'ye gider.", "Geliştirici",
+                                  commit=oid))
+            continue
         committer = commit.get("committer_email")
         if committer and committer != settings["allowed_author_email"]:
             # GitHub writes itself as committer. That is accepted only on the merge commit of a pull request.
             if commit.get("committer_name") == "GitHub" and MERGED_PULL_REQUEST.match(commit.get("message") or ""):
                 continue
             if commit.get("committer_name") == "GitHub":
-                return decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
-                                "Geliştirici", commit=(commit.get("oid") or "")[:8])
-            return decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=(commit.get("oid") or "")[:8])
+                found.append(decision("K-08", "Bu commit GitHub'ın dal güncelleme düğmesiyle oluştu. Yazar commit'i yerelde yeniden oluşturur. Kod aynı kalırsa kabul düşmez.",
+                                      "Geliştirici", commit=oid))
+            else:
+                found.append(decision("K-08", "Yazar commit'in committer kimliğini düzeltir.", "Geliştirici", commit=oid))
+    return found
+
+
+def commit_from_api(c):
+    """One commit from the GitHub REST list, in the shape the rules read."""
+    commit = c.get("commit") or {}
+    author = commit.get("author") or {}
+    committer = commit.get("committer") or {}
+    return {"oid": c.get("sha") or "", "message": commit.get("message") or "",
+            "author_emails": [author.get("email")], "committer_email": committer.get("email"),
+            "committer_name": committer.get("name"), "committed_at": committer.get("date")}
+
+
+def read_commit_pages(path):
+    """`gh api --paginate` writes one JSON array per page. Join the pages into one list."""
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    decoder, pos, commits = json.JSONDecoder(), 0, []
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            return commits
+        page, pos = decoder.raw_decode(text, pos)
+        commits.extend(page if isinstance(page, list) else [page])
+
+
+def audit(commits_path, mode):
+    """Print K-07 and K-08 violations. Return 1 only in "durdur" mode with a violation."""
+    settings = load_settings()
+    mode = mode or settings.get("commit_audit_mode")
+    if mode not in AUDIT_MODES:
+        raise SystemExit("Bilinmeyen kip: %r. Kip \"rapor\" ya da \"durdur\" olur." % mode)
+    commits = [commit_from_api(c) for c in read_commit_pages(commits_path)]
+    found = commit_violations(commits, settings)
+    level = "error" if mode == "durdur" else "warning"
+    print("Kimlik ve mesaj denetimi. Kip: %s. %d commit denetlendi." % (mode, len(commits)))
+    for v in found:
+        detail = " Satır: %s" % v["line"] if v.get("line") else ""
+        print("::%s title=%s::Commit %s. %s%s" % (level, v["rule"], v["commit"], v["action"], detail))
+    if not found:
+        print("İhlal yok.")
+        return 0
+    print("%d ihlal bulundu." % len(found))
+    if mode == "durdur":
+        return 1
+    print("Kip \"rapor\" olduğu için PR durdurulmadı.")
+    return 0
+
+
+# The target name goes into decision texts and GitHub API paths. Anything outside this set is treated as unknown.
+# Every part also follows git check-ref-format: no part starts with "." or ends with ".lock", no "..", no trailing ".".
+# A branch name also never starts with "-" and is never "HEAD" (git check-ref-format --branch).
+_REF_PART = r"(?!\.)(?![A-Za-z0-9._-]*\.lock(?:/|$))[A-Za-z0-9._-]+"
+SAFE_REF = re.compile(r"(?!-)(?!HEAD$)(?!.*\.\.)(?!.*\.$)%s(/%s)*" % (_REF_PART, _REF_PART))
+
+
+def safe_ref(base):
+    return isinstance(base, str) and SAFE_REF.fullmatch(base) is not None
+
+
+def branch_label(base):
+    """Agents run decision texts as written. An unsafe name never reaches them."""
+    return base if safe_ref(base) else "Hedef"
+
+
+def blocked_main(base="main"):
+    return decision("K-16", "Beklenir. %s dalının CI'ı kırmızı. Committer geri alma PR'ı açar." % branch_label(base), "Committer")
+
+
+def unverified_base_text(base):
+    return "%s denetimleri doğrulanamadı. RTE kaydı inceler." % branch_label(base)
+
+
+def is_stale(pr):
+    """GitHub says BLOCKED for many reasons. Only a real distance to the target branch makes it stale."""
+    state = pr.get("merge_state")
+    return state == "BEHIND" or (state == "BLOCKED" and pr.get("behind") is True)
+
+
+def ultrafix_label_expired(labelled_at, max_age_hours):
+    if not labelled_at or type(max_age_hours) is not int or max_age_hours <= 0:
+        return False
+    try:
+        added = datetime.fromisoformat(labelled_at.replace("Z", "+00:00"))
+        return added.tzinfo is not None and time.time() - added.timestamp() >= max_age_hours * 3600
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
+def decide(pr, settings, main_ci_red=False):
+    """Return the single decision for one pull request. The first matching rule wins.
+
+    `pr` is a plain dict: repo, number, head, base, is_draft, mergeable, merge_state,
+    behind, labels, checks, paths, commits, approval_labelled_at, propr_verdict, secops_at_head.
+    `main_ci_red` is the CI result of the target branch `base`. The default target is main.
+    """
+    base = pr.get("base", "main")
+    if not safe_ref(base):
+        return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
+    labels = set(pr.get("labels") or [])
+    checks = pr.get("checks") or []
+    paths = pr.get("paths") or []
+    legacy = pr.get("legacy_rules", False)
+    commits = pr.get("commits") or []
+
+    # A merged or closed pull request has no work. GitHub reports UNKNOWN mergeability for it,
+    # so this rule must come before K-06 and every other rule (AJA-3269).
+    state = (pr.get("state") or "OPEN").upper()
+    if state == "MERGED":
+        merge_commit = pr.get("merge_commit") or ""
+        return decision("K-19", "PR birleşmiş, iş yok. Birleşme commit'i: %s." % (merge_commit or "bilinmiyor"), "Kimse",
+                        merge_commit=merge_commit)
+    if state == "CLOSED":
+        return decision("K-19", "PR kapalı, iş yok.", "Kimse")
+
+    if pr.get("is_draft"):
+        return decision("K-01", "Beklenir. Yazar taslağı bitirir.", "Geliştirici")
+    # ProPR keeps this label on the pull request while its Ultrafix loop runs. Only ProPR commits
+    # to the branch then (U-4), so no later rule may send anyone to the branch (AJA-4018).
+    ultrafix_label = settings.get("ultrafix_label")
+    if ultrafix_label and ultrafix_label in labels and is_propr_repository(pr.get("repo"), settings):
+        risky = sorted(risky_changed_paths(paths, pr.get("repo"), settings))
+        remove_label = "Committer `%s` etiketini kaldırır." % ultrafix_label
+        if risky:
+            return decision("K-21", "PR, U-3 kuralındaki riskli bir yolu değiştiriyor. " + remove_label,
+                            "Committer", paths=risky[:5])
+        if ultrafix_label_expired(pr.get("ultrafix_labelled_at"), settings.get("ultrafix_max_age_hours")):
+            return decision("K-21", "Etiket süre sınırına ulaştı. " + remove_label, "Committer")
+        return decision("K-21", "Ultrafix sürüyor, beklenir. Dala yalnız ProPR commit atar. "
+                        "Committer döngüyü durdurmak için `%s` etiketini kaldırır." % ultrafix_label, "Kimse")
+    if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
+        return decision("K-02", "Yazar çakışmayı yerelde `git merge origin/%s` ile çözer ve gönderir. ProPR çakışma çözmez." % base, "Geliştirici")
+    red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
+    if red:
+        return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
+    if any((c.get("status") or "") in PENDING for c in checks):
+        return decision("K-04", "Beklenir. Denetim sürüyor.", "Kimse")
     forward = pr.get("forward_fix") or {}
+    strict = {"strict": forward["strict"]} if "strict" in forward else {}
+    if main_ci_red and not pr.get("restores_green_main") and forward.get("behind"):
+        return decision("K-05", "Geliştirici dalı yerelde günceller ve GitHub'a gönderir.",
+                        "Geliştirici", command="git merge origin/%s" % base, **strict)
+    if main_ci_red and not pr.get("restores_green_main"):
+        if forward.get("unreadable"):
+            return decision("K-16", "Betik dalı veya CI sonucunu doğrulayamadı. RTE kaydı inceler.",
+                            "Team SAFe RTE", **strict)
+        if is_stale(pr) or not checks:
+            return {**blocked_main(base), **strict}
+    # BLOCKED without checks updates the branch only when it is really behind. Otherwise K-06 retries.
+    if is_stale(pr) or (not checks and pr.get("merge_state") != "BLOCKED"):
+        return decision("K-05", "Dal yerelde `git merge origin/%s` ile güncel %s dalıyla birleştirilir ve GitHub'a gönderilir." % (base, base),
+                        "Geliştirici ya da Committer",
+                        limit="Bir depoda aynı anda en çok %d dal güncellenir." % settings["max_branch_updates_per_repository"])
+    if (pr.get("merge_state") == "UNKNOWN" or pr.get("mergeable") == "UNKNOWN"
+            or (pr.get("merge_state") == "BLOCKED" and (pr.get("behind") is None or not checks))):
+        return decision("K-06", "Betik 10 dakika sonra yeniden çalıştırılır. Üçüncü denemede PR RTE'ye gider.", "Kimse, sonra RTE")
+    violations = commit_violations(commits, settings)
+    if violations:
+        return violations[0]
     risky = sorted(
-        {p for p in paths if path_matches(p, settings["risky_paths"])}
+        risky_changed_paths(paths, pr.get("repo"), settings)
         | set(forward.get("deleted_sensitive") or [])
     )
     if risky and settings["security_label"] not in labels:
         return decision("K-09", "SecOps PR'ı inceler. Uygunsa `%s` etiketini koyar." % settings["security_label"], "SecOps", paths=risky[:5])
-    acceptance = pr.get("committer_acceptance")
+    # The label stays on the pull request when a new commit arrives. Only the status of the
+    # newest commit proves that SecOps saw it. An unread status counts as no approval (AJA-3989).
+    if risky and pr.get("secops_at_head") is not True:
+        return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
+                        "SecOps", paths=risky[:5])
+    acceptance = None if legacy else pr.get("committer_acceptance")
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
     if acceptance == "stale":
@@ -126,29 +290,115 @@ def decide(pr, settings, main_ci_red=False):
     if settings["approval_label"] not in labels:
         return decision("K-10", "QA PR'ı dener. QA geçerse Committer inceler ve `%s` etiketini koyar." % settings["approval_label"], "QA, sonra Committer")
     labelled_at = pr.get("approval_labelled_at") or ""
-    later = [c for c in commits if (c.get("committed_at") or "") > labelled_at and not BASE_UPDATE.match(c.get("message") or "")]
+    target = re.escape(base)
+    base_update = re.compile(
+        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
+    )
+    later = [
+        commit for commit in commits
+        if (commit.get("committed_at") or "") > labelled_at
+        and not base_update.match(commit.get("message") or "")
+    ]
     if acceptance != "accepted" and labelled_at and later:
         return decision("K-11", "Kabul düştü. QA ve Committer yeni commit'i yeniden kabul eder.", "QA, sonra Committer",
                         commit=(later[-1].get("oid") or "")[:8])
 
     merge_command = "gh pr merge %s -R %s --merge --match-head-commit %s" % (pr["number"], pr["repo"], pr.get("head") or "")
-    in_propr = pr["repo"] in settings["propr_repositories"]
+    in_propr = is_propr_repository(pr["repo"], settings)
     protected = any(path_matches(p, settings["propr_protected_paths"]) for p in paths)
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
-    if main_ci_red and not restores and forward.get("verified") is not True:
-        return blocked_main()
-    # K-16 must not stop the one pull request that returns main to its last green content.
-    note = "main dalı kırmızı. Bu PR main dalını son yeşil içeriğe döndürür. " if main_ci_red and restores else ""
-    if not in_propr or protected or (main_ci_red and forward.get("verified")):
-        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command)
+    allow_forward_fix = not legacy and forward.get("verified") is True
+    if main_ci_red and not restores and not allow_forward_fix:
+        return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
+    # A verified revert can restore the target branch with scoped corrections.
+    note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
+    if not in_propr or protected or (main_ci_red and allow_forward_fix):
+        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
     if settings.get("propr_merge_access") != "ready":
         return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
 
 
+def stale_copy_decision(status):
+    """K-20: only a verified current copy can make a decision."""
+    state = (status or {}).get("state")
+    if state == "current":
+        return None
+    if state == "behind":
+        return decision("K-20", "Betiğin kopyası eski. Kopya origin/main dalının gerisinde. Betik karar vermez. RTE kopyayı günceller ve betiği yeniden çalıştırır.",
+                        "Team SAFe RTE")
+    if state == "modified":
+        return decision("K-20", "Betiğin klasöründe yerel değişiklik var. Betik karar vermez. RTE kopyayı inceler.",
+                        "Team SAFe RTE")
+    return decision("K-20", "Betik kopyanın yerini veya origin/main ile uyumunu doğrulayamadı. Betik karar vermez. RTE kopyayı inceler.",
+                    "Team SAFe RTE")
+
+
 # ---- Reading the real state. Everything below talks to gh or ProPR. ----
+
+# Git reads these before -C. An inherited value would point the check at another repository.
+GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
+GIT_CONFIG_VARIABLES = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+GIT_CONFIG_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+
+
+def copy_status(directory=HERE):
+    """Verify the rule directory against the live main branch on its origin remote.
+
+    Returns a state (current, behind, modified or unreadable) and verified commit IDs when available.
+    """
+    env = {
+        key: value for key, value in os.environ.items()
+        if key not in GIT_LOCATION_VARIABLES + GIT_CONFIG_VARIABLES
+        and not key.startswith(GIT_CONFIG_PREFIXES)
+    }
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    directory = os.path.abspath(directory)
+    expected_root, rule_directory = os.path.split(directory)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, env=env, timeout=60)
+
+    try:
+        root = git("rev-parse", "--show-toplevel")
+        if root.returncode or os.path.realpath(root.stdout.rstrip("\n")) != os.path.realpath(expected_root):
+            return {"state": "unreadable"}
+        dirty = git("status", "--porcelain=v1", "--untracked-files=all", "--", ".")
+        if dirty.returncode:
+            return {"state": "unreadable"}
+        if dirty.stdout:
+            return {"state": "modified"}
+
+        head = git("rev-parse", "--verify", "HEAD^{commit}")
+        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/main")
+        head_sha = head.stdout.strip()
+        fields = remote.stdout.split()
+        remote_sha = fields[0] if remote.returncode == 0 and len(fields) == 2 else ""
+        if head.returncode or not SHA.fullmatch(head_sha) or not SHA.fullmatch(remote_sha):
+            return {"state": "unreadable"}
+        status = {"head": head_sha, "origin_main": remote_sha}
+        if remote_sha == head_sha:
+            return {"state": "current", **status}
+        # The newest main commit is not in this copy at all: the copy is behind.
+        if git("cat-file", "-e", remote_sha + "^{commit}").returncode != 0:
+            return {"state": "behind", **status}
+        ancestor = git("merge-base", "--is-ancestor", remote_sha, head_sha).returncode
+        if ancestor == 1:
+            return {"state": "behind", **status}
+        if ancestor == 0:
+            diff = git("diff", "--quiet", "--no-ext-diff", "--no-textconv",
+                       remote_sha, head_sha, "--", f":(top,literal){rule_directory}").returncode
+            if diff in (0, 1):
+                return {"state": "modified" if diff else "current", **status}
+    except (OSError, subprocess.SubprocessError):
+        return {"state": "unreadable"}
+    return {"state": "unreadable", **status}
+
 
 def gh(*args):
     last = None
@@ -173,16 +423,25 @@ def propr_verdict(repo, number, token):
 
 
 def label_time(repo, number, label):
-    events = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate")
+    pages = gh("api", "repos/%s/issues/%s/events" % (repo, number), "--paginate", "--slurp")
+    events = (event for page in pages for event in page)
     times = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
     return max(times) if times else None
 
 
-def main_is_red(repo):
-    branch = gh("api", f"repos/{repo}/branches/main")
+def check_ref(base):
+    if not safe_ref(base):
+        raise ValueError("Hedef dalın adı geçersiz.")
+    return base
+
+
+def base_is_red(repo, base="main"):
+    """CI result of the newest commit on the target branch: True, False or None when not verified."""
+    check_ref(base)
+    branch = gh("api", f"repos/{repo}/branches/{base}")
     head = branch["commit"]["sha"]
     if not SHA.fullmatch(head):
-        raise ValueError("main commit kodu geçersiz.")
+        raise ValueError("Hedef dalın commit kodu geçersiz.")
     checks = commit_checks(repo, head)
     outcomes = {(run["conclusion"] or "").upper() for run in checks}
     if outcomes & FAILED:
@@ -192,6 +451,35 @@ def main_is_red(repo):
     if not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
         return None
     return False
+
+
+def main_is_red(repo):
+    return base_is_red(repo, "main")
+
+
+READ_ERRORS = (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError)
+
+
+def red_for_base(repo, base, cache):
+    """Read each target branch once. Unreadable CI stays unknown."""
+    if base not in cache:
+        try:
+            cache[base] = base_is_red(repo, base)
+        except READ_ERRORS:
+            cache[base] = None
+    return cache[base]
+
+
+def behind_base(repo, base, head):
+    """True when the head misses commits of the target branch. None when GitHub does not answer."""
+    try:
+        distance = gh("api", f"repos/{repo}/compare/{check_ref(base)}...{head}")["behind_by"]
+        # bool is an int in Python and a negative distance is impossible. Both stay unknown.
+        if type(distance) is not int or distance < 0:
+            return None
+        return distance > 0
+    except READ_ERRORS:
+        return None
 
 
 BAD_RUN = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
@@ -212,23 +500,134 @@ def tree_of(repo, sha):
     return (gh("api", "repos/%s/git/commits/%s" % (repo, sha)).get("tree") or {}).get("sha")
 
 
-def last_green_main_tree(repo):
-    runs = gh("api", "repos/%s/actions/runs?branch=main&status=completed&per_page=40" % repo).get("workflow_runs") or []
+def last_green_main(repo, base="main"):
+    check_ref(base)
+    runs = gh("api", "repos/%s/actions/runs?branch=%s&status=completed&per_page=40" % (repo, base)).get("workflow_runs") or []
     sha = last_green_main_sha(runs)
-    return tree_of(repo, sha) if sha else None
+    return (sha, tree_of(repo, sha)) if sha else (None, None)
 
 
-def restores_green_main(repo, head, green_tree):
-    """True when merging this head leaves main with exactly the last green content."""
+def comparison_paths(comparison, *, allow_added):
+    files = comparison["files"]
+    # GitHub returns at most 300 files. At the limit, completeness is unknown.
+    if comparison["behind_by"] != 0 or not isinstance(files, list) or len(files) >= 300:
+        raise ValueError("Dosya karşılaştırması eksik.")
+    paths = set()
+    for file in files:
+        if file["status"] in {"added", "copied"} and not allow_added:
+            raise ValueError("Düzeltme yeni dosya ekliyor.")
+        paths.add(file["filename"])
+        if file["status"] == "renamed":
+            paths.add(file["previous_filename"])
+    return paths
+
+
+SECOPS_CONTEXT = "secops/approval"
+
+
+def secops_description(number, base):
+    """The text secops_onay.py writes on the status. It ties the approval to one pull request and target."""
+    return "SecOps onayı: PR #%d, hedef %s" % (number, base)
+
+
+def secops_at_head(pr, label):
+    """True only when SecOps approved the newest commit of this pull request.
+
+    A commit status belongs to one commit, so a commit pushed after the approval never carries it.
+    Commit dates and label times are not read. Any unreadable answer means no approval.
+    """
+    if label not in pr["labels"]:
+        return False
     try:
-        if not green_tree or tree_of(repo, head) != green_tree:
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
+        statuses = status["statuses"]
+        # The combined status lists the newest status of each name. A cut list proves nothing.
+        if status["sha"] != pr["head"] or type(statuses) is not list:
             return False
-        return gh("api", "repos/%s/compare/main...%s" % (repo, head)).get("behind_by") == 0
-    except (SystemExit, OSError, ValueError, TypeError, AttributeError):
+        if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
+            return False
+        approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
+        return (len(approvals) == 1 and approvals[0]["state"] == "success"
+                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+    except READ_ERRORS:
+        return False
+
+
+def restores_green_main(pr, green, base="main", *, settings=None):
+    """Return True for a verified revert, a K-16 decision for a blocked correction, or False."""
+    repo, head = pr["repo"], pr["head"]
+    try:
+        if not safe_ref(base):
+            return False
+        green_sha, green_tree = green
+        if not green_tree:
+            return False
+        root = f"repos/{repo}"
+        main = gh("api", f"{root}/branches/{base}")["commit"]["sha"]
+        comparison = gh("api", f"{root}/compare/{main}...{head}")
+        if comparison["behind_by"] != 0:
+            return False
+        if tree_of(repo, head) == green_tree:
+            return True
+        commits = comparison["commits"]
+        pr_commits = {commit["oid"] for commit in pr["commits"]}
+        if len(commits) != comparison["total_commits"] or not any(
+            commit["sha"] in pr_commits and commit["commit"]["tree"]["sha"] == green_tree
+            for commit in commits
+        ):
+            return False
+        checks = commit_checks(repo, head)
+        if not checks or any(
+            (check["status"], check["conclusion"]) != ("completed", "success") for check in checks
+        ):
+            return False
+        main_paths = comparison_paths(gh("api", f"{root}/compare/{green_sha}...{main}"), allow_added=True)
+        correction = gh("api", f"{root}/compare/{green_sha}...{head}")
+        if not comparison_paths(correction, allow_added=False) <= main_paths:
+            return False
+        ci_inputs = protected_ci_inputs(repo)
+        if not ci_inputs:
+            return False
+        files_with_paths = [
+            (file, (file["filename"], file.get("previous_filename", file["filename"])))
+            for file in correction["files"]
+        ]
+        if any(path_matches(path, CI_PATHS) for _, paths in files_with_paths for path in paths):
+            return False
+        sensitive_files = []
+        protected_inputs = set()
+        for file, paths in files_with_paths:
+            inputs = {path for path in paths if path_matches(path, ci_inputs)}
+            if inputs or any(path_matches(path, TEST_PATHS) for path in paths):
+                if file["status"] in {"removed", "renamed"}:
+                    return False
+                sensitive_files.append(file)
+                protected_inputs.update(inputs)
+        if weakens_checks(sensitive_files, ()):
+            return False
+        if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
+            return False
+        if protected_inputs:
+            if settings is None:
+                return False
+            label = settings["security_label"]
+            if not secops_at_head(pr, label):
+                return decision(
+                    "K-16", "Beklenir. Düzeltmeli geri alma korunan CI girdisine dokunuyor. "
+                    "SecOps farkı inceler. Uygunsa `%s` etiketini koyar." % label,
+                    "SecOps", paths=sorted(protected_inputs),
+                )
+        return True
+    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
         return False
 
 
 SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY_RENAMES = {
+    "metafrappe/backend": "atonota/corecore",
+    "metafrappe/frontend": "atonota/corecore-web",
+    "metafrappe/safeboard": "atonota/safeboard",
+}
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
             "**/pyproject.toml", "pytest.ini", "**/pytest.ini", "tox.ini", "**/tox.ini",
@@ -242,6 +641,45 @@ TEST_PATHS = ("tests/**", "**/tests/**", "**/test/**", "test/**", "test_*.py",
               "**/test_*.py", "*.test.*", "*.spec.*", "**/*.test.*", "**/*.spec.*")
 
 
+def agent_comment_has_provenance(item, read_run):
+    if item.get("authorUserId"):
+        return False
+    delegate = item.get("onBehalfOfUserId")
+    if not delegate:
+        return True
+    run_id = item.get("createdByRunId")
+    if delegate != "local-board" or not isinstance(run_id, str) or not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", run_id):
+        return False
+    run = read_run(run_id)
+    if not isinstance(run, dict):
+        return False
+    # A run can post a marker on an issue other than the one that started it.
+    return (run.get("id") == run_id and run.get("companyId") == item["companyId"]
+            and run.get("agentId") == item["authorAgentId"])
+
+
+def read_heartbeat_run(api, token, run_id):
+    request = urllib.request.Request(
+        f"{api.rstrip('/')}/api/heartbeat-runs/{run_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    except ValueError:
+        return None
+
+
+def marker_repository_names(repo):
+    current = REPOSITORY_RENAMES.get(repo, repo)
+    return [current, *(old for old, new in REPOSITORY_RENAMES.items() if new == current)]
+
+
 def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
     """Accept only an exact comment by an authenticated agent from the other team."""
     if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
@@ -253,18 +691,26 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    marker = re.compile(r"(PR-YAZAR|PR-KABUL) " + re.escape(f"{repo}#{number}") + r" ([0-9a-f]{40})")
+    repo_pattern = "|".join(re.escape(name) for name in marker_repository_names(repo))
+    marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
+
+    def read_run(run_id):
+        return read_heartbeat_run(api, token, run_id)
+
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             comments = json.load(response)
         records = []
         for item in comments:
             if (item["companyId"] != company or item["issueId"] != issue
-                    or item.get("deletedAt") or item["authorType"] != "agent"
-                    or item.get("onBehalfOfUserId")):
+                    or item.get("deletedAt") or item["authorType"] != "agent"):
                 continue
             match = marker.fullmatch(item["body"].strip())
-            if match:
+            if match and agent_comment_has_provenance(item, read_run):
+                if author is not None and match[1] == "PR-YAZAR" and (
+                    not item.get("createdAt") or item["createdAt"] != item.get("updatedAt")
+                ):
+                    continue
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
@@ -285,8 +731,18 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
 
 
+def data_file_path(variable):
+    path = os.environ.get(variable)
+    if path is None:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+        path = os.path.join(home, DEFAULT_DATA_FILES[variable])
+    if not os.path.isabs(path):
+        raise ValueError(f"{variable} requires an absolute path")
+    return path
+
+
 def trusted_registry():
-    with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+    with open(data_file_path("BIRLESTIRME_PR_KAYITLARI"), encoding="utf-8") as source:
         return json.load(source)
 
 
@@ -301,12 +757,25 @@ def protected_ci_inputs(repo):
     return ()
 
 
+def check_aliases(repo):
+    """Trusted map from a check name on the target branch to its name on a pull request."""
+    try:
+        names = trusted_registry()["check_aliases"][repo]
+        # Two branch names for one pull request name would let one green check stand for both.
+        if (isinstance(names, dict) and len(set(names.values())) == len(names) and all(
+                isinstance(name, str) and name.strip() for pair in names.items() for name in pair)):
+            return dict(names)
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return {}
+
+
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
         record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
-        if not isinstance(author, str) or not author:
+        if not isinstance(author, str) or not author or record["head"] != pr["head"]:
             return "unknown"
         return committer_acceptance(
             os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
@@ -315,6 +784,42 @@ def paperclip_evidence(pr, settings):
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "unknown"
+
+
+def unique_entries(pairs):
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        raise ValueError("Duplicate transition entry")
+    return entries
+
+
+def load_transition_list():
+    try:
+        with open(data_file_path("BIRLESTIRME_GECIS_LISTESI"), encoding="utf-8") as source:
+            entries = json.load(source, object_pairs_hook=unique_entries)
+        if isinstance(entries, dict) and all(
+            re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*", key)
+            and isinstance(sha, str) and SHA.fullmatch(sha)
+            for key, sha in entries.items()
+        ):
+            return entries
+    except (OSError, KeyError, ValueError):
+        pass
+    return {}
+
+
+def apply_paperclip_evidence(pr, settings, transition=None):
+    if transition is None:
+        transition = load_transition_list()
+    head = pr["head"]
+    pr["legacy_rules"] = bool(
+        isinstance(head, str) and SHA.fullmatch(head)
+        and transition.get(f"{pr['repo']}#{pr['number']}") == head
+    )
+    if not pr["legacy_rules"]:
+        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
+        if pr["committer_acceptance"] == "accepted":
+            pr["qa_at_head"] = qa_at_head(pr)
 
 
 def weakens_checks(files, ci_inputs):
@@ -356,60 +861,115 @@ def commit_checks(repo, sha):
     ]
 
 
-def forward_fix_evidence(pr, ci_inputs=()):
-    """Read GitHub evidence for a forward fix. Unknown evidence keeps K-16."""
+GREEN_OR_NOT_RUN = {"success", "skipped", "neutral"}
+
+
+def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
+    """Read GitHub evidence for a forward fix. Unreadable evidence routes K-16 to RTE."""
     repo, head, number = pr["repo"], pr["head"], pr["number"]
+    base = pr.get("base", "main")
+    evidence = {}
     try:
-        if not ci_inputs or not SHA.fullmatch(head):
+        if not SAFE_REF.fullmatch(base or ""):
             return {}
+        if not SHA.fullmatch(head):
+            return {"unreadable": True}
         root = f"repos/{repo}"
-        branch = gh("api", f"{root}/branches/main")
+        branch = gh("api", f"{root}/branches/{base}")
         main = branch["commit"]["sha"]
-        if not SHA.fullmatch(main) or gh("api", f"{root}/compare/{main}...{head}")["behind_by"] != 0:
-            return {}
-        rules = gh("api", f"{root}/rules/branches/main")
+        if not SHA.fullmatch(main):
+            return {"unreadable": True}
+        behind = gh("api", f"{root}/compare/{main}...{head}")["behind_by"]
+        if type(behind) is not int or behind < 0:
+            return {"unreadable": True}
+        rules = gh("api", f"{root}/rules/branches/{base}")
         protections = [rule["parameters"] for rule in rules if rule["type"] == "required_status_checks"]
         required = [(check["context"], check.get("integration_id"))
                     for policy in protections for check in policy["required_status_checks"]]
-        classic = branch["protection"].get("required_status_checks") or {"enforcement_level": "off"}
-        if classic.get("enforcement_level") != "off":
-            classic = gh("api", f"{root}/branches/main/protection/required_status_checks")
+        classic_summary = branch["protection"].get("required_status_checks") or {}
+        strict = False
+        if classic_summary and classic_summary.get("enforcement_level") != "off":
+            classic = gh("api", f"{root}/branches/{base}/protection/required_status_checks")
+            strict = classic["strict"]
             required.extend((check["context"], (check.get("app_id") if check.get("app_id") != -1 else None)) for check in classic.get("checks", []))
             names = {name for name, _ in required}
             required.extend((name, None) for name in classic["contexts"] if name not in names)
-        if not (classic.get("strict") is True or any(
-                policy["strict_required_status_checks_policy"] is True
-                and policy["required_status_checks"] for policy in protections)):
-            return {}
+        ruleset_strict = [policy["strict_required_status_checks_policy"] for policy in protections]
+        if not all(isinstance(value, bool) for value in [strict, *ruleset_strict]):
+            return {"unreadable": True}
+        evidence["strict"] = strict or any(ruleset_strict)
+        if behind:
+            return {**evidence, "behind": True}
+        if not ci_inputs:
+            return evidence
         failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
                   if run["conclusion"] and run["conclusion"].upper() in FAILED]
-        if not required or not failed or any(app is None for _, app in failed):
-            return {}
+        if not failed:
+            return {**evidence, "unreadable": True}
         actual = commit_checks(repo, head)
-        for name, app in required + failed:
+        if not required:
+            # The target branch has no required check. Then every check at the head must be green.
+            results = [(run["conclusion"] or "").lower() for run in actual]
+            if (any(run["status"] != "completed" for run in actual)
+                    or not set(results) <= GREEN_OR_NOT_RUN or "success" not in results):
+                return evidence
+        # An alias must not hide the old name. A run with the old name on the head must not be red.
+        renamed = {name for name, _ in failed if (aliases or {}).get(name, name) != name}
+        # One run on the head must not stand for two failed checks of the branch.
+        if len({((aliases or {}).get(name, name), app) for name, app in failed}) != len(set(failed)):
+            return {**evidence, "unreadable": True}
+        if any(run["status"] != "completed" or (run["conclusion"] or "").lower() not in GREEN_OR_NOT_RUN
+               for run in actual if run["name"] in renamed):
+            return evidence
+        for name, app, any_app in (
+            [(name, app, app is None) for name, app in required]
+            + [((aliases or {}).get(name, name), app, False) for name, app in failed]
+        ):
             matches = [run for run in actual if run["name"] == name
-                       and (app is None or run["app"]["id"] == app)]
-            if len(matches) != 1 or (matches[0]["status"], matches[0]["conclusion"]) != ("completed", "success"):
-                return {}
+                       and (any_app or run["app"]["id"] == app)]
+            if len(matches) != 1:
+                return {**evidence, "unreadable": True}
+            if (matches[0]["status"], matches[0]["conclusion"]) != ("completed", "success"):
+                return evidence
         raw = gh("api", f"{root}/pulls/{number}")
         files = gh("api", f"{root}/pulls/{number}/files?per_page=100")
-        if (raw["head"]["sha"] != head or raw["base"]["ref"] != "main"
+        if (raw["head"]["sha"] != head or raw["base"]["ref"] != base
                 or raw["base"]["sha"] != main or not files or raw["changed_files"] != len(files)):
-            return {}
-        if pr.get("merge_state") == "BEHIND":
-            return {}
+            return evidence
+        if is_stale(pr):
+            return evidence
         deleted = [file.get("previous_filename", file["filename"]) for file in files
                    if file["status"] in {"removed", "renamed"}
                    and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + ci_inputs + TEST_PATHS)]
         if deleted and "secops-onay" not in pr["labels"]:
-            return {"deleted_sensitive": deleted}
+            return {**evidence, "deleted_sensitive": deleted}
         if deleted or weakens_checks(files, ci_inputs):
-            return {}
-        if gh("api", f"{root}/branches/main")["commit"]["sha"] != main:
-            return {}
-        return {"verified": True}
+            return evidence
+        if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
+            return {**evidence, "unreadable": True}
+        return {**evidence, "verified": True}
     except (SystemExit, OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, AttributeError):
-        return {}
+        return {**evidence, "unreadable": True}
+
+
+def pull_file_paths(repo, number, head):
+    # The REST list includes previous_filename for renames.
+    pages = gh("api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp")
+    files = [file for page in pages for file in page]
+    if len(files) >= 3000:
+        raise SystemExit("PR dosya listesi GitHub sınırına ulaştı. Betik karar vermez.")
+    paths = []
+    for file in files:
+        paths.append(file["filename"])
+        if file["status"] == "renamed":
+            old_path = file.get("previous_filename")
+            if not old_path:
+                raise SystemExit("GitHub dosyanın eski yolunu vermedi. Betik karar vermez.")
+            paths.append(old_path)
+    current = gh("pr", "view", str(number), "-R", repo, "--json", "headRefOid")
+    if current["headRefOid"] != head:
+        raise SystemExit("Dosyalar okunurken PR'ın son commit'i değişti. Betik karar vermez.")
+    return paths
 
 
 def normalize(repo, raw, settings, token):
@@ -418,19 +978,24 @@ def normalize(repo, raw, settings, token):
     commits = gh("api", "repos/%s/pulls/%s/commits" % (repo, raw["number"]), "--paginate")
     pr = {
         "repo": repo, "number": raw["number"], "title": raw["title"], "head": raw["headRefOid"],
+        "state": raw.get("state") or "OPEN", "merge_commit": (raw.get("mergeCommit") or {}).get("oid"),
+        "base": raw.get("baseRefName", "main"),
         "is_draft": raw["isDraft"], "mergeable": raw["mergeable"], "merge_state": raw["mergeStateStatus"],
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
-        "paths": [f["path"] for f in raw.get("files") or []],
-        "commits": [{"oid": c["sha"], "message": c["commit"].get("message") or "",
-                     "author_emails": [(c["commit"].get("author") or {}).get("email")],
-                     "committer_email": (c["commit"].get("committer") or {}).get("email"),
-                     "committer_name": (c["commit"].get("committer") or {}).get("name"),
-                     "committed_at": (c["commit"].get("committer") or {}).get("date")} for c in commits],
+        "paths": pull_file_paths(repo, raw["number"], raw["headRefOid"]),
+        "commits": [commit_from_api(c) for c in commits],
         "approval_labelled_at": None, "propr_verdict": None,
     }
+    ultrafix_label = settings.get("ultrafix_label")
+    if (ultrafix_label in labels and is_propr_repository(repo, settings)
+            and not pr["is_draft"] and settings.get("ultrafix_max_age_hours")):
+        try:
+            pr["ultrafix_labelled_at"] = label_time(repo, raw["number"], ultrafix_label)
+        except READ_ERRORS:
+            pr["ultrafix_labelled_at"] = None
     if settings["approval_label"] in labels:
         pr["approval_labelled_at"] = label_time(repo, raw["number"], settings["approval_label"])
-        if repo in settings["propr_repositories"]:
+        if is_propr_repository(repo, settings):
             pr["propr_verdict"] = propr_verdict(repo, raw["number"], token)
     return pr
 
@@ -446,64 +1011,112 @@ def qa_at_head(pr):
         return False
 
 
-def main():
+PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["denetim"]:
+        audit_parser = argparse.ArgumentParser(prog="pr_karar.py denetim", description="K-07 ve K-08 kurallarını commit listesinde denetler.")
+        audit_parser.add_argument("--commits", required=True, help="GitHub REST commit listesi (JSON dosyası)")
+        audit_parser.add_argument("--mode", help="rapor ya da durdur. Verilmezse kurallar.json değeri kullanılır.")
+        audit_args = audit_parser.parse_args(argv[1:])
+        return audit(audit_args.commits, audit_args.mode)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
     parser.add_argument("--json", action="store_true", help="çıktıyı JSON yaz")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     settings = load_settings()
     token = gh_token()
-    fields = "number,title,headRefOid,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup,files"
+    fields = PR_FIELDS
     if args.pr:
         raws = [gh("pr", "view", str(args.pr), "-R", args.repo, "--json", fields)]
     else:
         raws = gh("pr", "list", "-R", args.repo, "--state", "open", "-L", "300", "--json", fields)
+    copy = copy_status()
+    stale = stale_copy_decision(copy)
+    if stale:
+        # K-20 comes before every other rule. The script reads nothing else and decides nothing.
+        results = [{**stale, "copy": copy, "repo": args.repo, "number": r["number"], "title": (r.get("title") or "")[:70]}
+                   for r in sorted(raws, key=lambda r: r["number"])]
+        # With no open pull request the refusal is still written, so RTE sees the stale copy.
+        results = results or [{**stale, "copy": copy, "repo": args.repo, "number": None, "title": ""}]
+        return report(results, args.json)
     # GitHub computes mergeability lazily. Ask again before treating the state as unknown.
     for attempt in range(2):
-        unknown = [r for r in raws if r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
+        unknown = [r for r in raws if (r.get("state") or "OPEN") == "OPEN" and r["mergeStateStatus"] == "UNKNOWN" or r["mergeable"] == "UNKNOWN"]
         if not unknown:
             break
         time.sleep(4)
         fresh = {r["number"]: gh("pr", "view", str(r["number"]), "-R", args.repo, "--json", fields) for r in unknown}
         raws = [fresh.get(r["number"], r) for r in raws]
-    try:
-        red = main_is_red(args.repo)
-    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
-        red = None
-    try:
-        green_tree = last_green_main_tree(args.repo) if red else None
-    except (SystemExit, OSError, KeyError, ValueError, TypeError, AttributeError):
-        green_tree = None
+    red_cache, green_by_base = {}, {}
     results = []
+    transition = load_transition_list()
     for raw in sorted(raws, key=lambda r: r["number"]):
+        if (raw.get("state") or "OPEN") != "OPEN":
+            # Merged or closed: no GitHub or Paperclip evidence is needed for "no work".
+            pr = {"number": raw["number"], "title": raw["title"], "state": raw["state"],
+                  "merge_commit": (raw.get("mergeCommit") or {}).get("oid")}
+            result = decide(pr, settings)
+            result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
+            results.append(result)
+            continue
         pr = normalize(args.repo, raw, settings, token)
-        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
-        if pr["committer_acceptance"] == "accepted":
-            pr["qa_at_head"] = qa_at_head(pr)
+        base = pr.get("base", "main")
+        # K-16 looks at the CI of the branch this pull request targets.
+        red = red_for_base(args.repo, base, red_cache)
+        if red and base not in green_by_base:
+            try:
+                green_by_base[base] = last_green_main(args.repo, base)
+            except READ_ERRORS:
+                green_by_base[base] = (None, None)
+        green = green_by_base.get(base, (None, None))
+        if pr["merge_state"] == "BLOCKED":
+            pr["behind"] = behind_base(args.repo, base, pr["head"])
+        # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
+        pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
+        apply_paperclip_evidence(pr, settings, transition)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
-            result = decision("K-16", "main denetimleri doğrulanamadı. RTE kaydı inceler.", "Team SAFe RTE")
-        if red is True and result["rule"] == "K-16" and pr["merge_state"] != "BEHIND" and restores_green_main(args.repo, pr["head"], green_tree):
-            pr["restores_green_main"] = True
+            result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
+        if red is True and result["rule"] == "K-16":
+            restore = False
+            if pr.get("checks") and not is_stale(pr):
+                restore = restores_green_main(pr, green, base, settings=settings)
+            if restore is True:
+                pr["restores_green_main"] = True
+            else:
+                if isinstance(restore, dict):
+                    pr["revert_decision"] = restore
+                if not pr["legacy_rules"]:
+                    pr["forward_fix"] = forward_fix_evidence(
+                        pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
-        elif red is True and result["rule"] == "K-16":
-            pr["forward_fix"] = forward_fix_evidence(pr, protected_ci_inputs(pr["repo"]))
-            result = decide(pr, settings, main_ci_red=red)
+        if "strict" in pr.get("forward_fix", {}):
+            result["strict"] = pr["forward_fix"]["strict"]
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
-    if args.json:
+    report(results, args.json)
+
+
+def report(results, as_json):
+    if as_json:
         json.dump(results, sys.stdout, ensure_ascii=False, indent=1)
         print()
-        return
+        return 0
     counts = collections.Counter(r["rule"] for r in results)
     for r in results:
-        print("#%s %s | %s | İşi yapan: %s" % (r["number"], r["rule"], r["action"], r["owner"]))
-        for key in ("command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
+        print("#%s %s | %s | İşi yapan: %s" % ("-" if r["number"] is None else r["number"], r["rule"], r["action"], r["owner"]))
+        if "strict" in r:
+            print("    strict: %s" % json.dumps(r["strict"]))
+        for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -6,3 +6,11 @@
 !*.env.example
 agents.json
 __pycache__/
+gecis.log
+gemini-oturumlar/
+talimat/cikti/
+# Nöbetin durum, kilit ve günlük dosyaları depoya girmez.
+nobet-durum.json
+nobet-durum.json.tmp
+nobet.log
+.kilit

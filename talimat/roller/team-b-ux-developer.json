@@ -1,0 +1,46 @@
+{
+  "ad": "Team B UX Developer",
+  "anahtar": "team-b-ux-developer",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Arayüz geliştirici",
+    "yonetici": "Team B PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "yerel-test"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "uygulayici-b"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

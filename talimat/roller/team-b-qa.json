@@ -1,0 +1,50 @@
+{
+  "ad": "Team B QA",
+  "anahtar": "team-b-qa",
+  "takim": "Team B",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Kalite kontrol mühendisi",
+    "yonetici": "Team B PO"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "propr-cozum-denetleme"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "yerel-test",
+      "ek": "qa"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "is-devri",
+      "bicim": "uygulayici-b"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

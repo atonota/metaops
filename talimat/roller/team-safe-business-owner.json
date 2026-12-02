@@ -1,0 +1,37 @@
+{
+  "ad": "Team SAFe Business Owner",
+  "anahtar": "team-safe-business-owner",
+  "takim": "Team SAFe",
+  "giris": {
+    "dosya": "giris.md"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

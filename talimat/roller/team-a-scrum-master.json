@@ -1,0 +1,39 @@
+{
+  "ad": "Team A Scrum Master",
+  "anahtar": "team-a-scrum-master",
+  "takim": "Team A",
+  "giris": {
+    "bicim": "scrum",
+    "unvan": "Scrum Master",
+    "yonetici": "Team SAFe RTE"
+  },
+  "bolumler": [
+    {
+      "rol": "goreviniz"
+    },
+    {
+      "ortak": "ekip-duzeni"
+    },
+    {
+      "ortak": "is-akisi"
+    },
+    {
+      "ortak": "herkes-icin-kurallar"
+    },
+    {
+      "ortak": "bekleme-kurali"
+    },
+    {
+      "ortak": "co-authored-by"
+    },
+    {
+      "ortak": "commit-pr"
+    },
+    {
+      "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
+    }
+  ]
+}

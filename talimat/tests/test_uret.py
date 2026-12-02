@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Talimat üreticisinin testleri. Test yalnız depodaki dosyaları kullanır.
+
+Çalıştırma: python3 -I -B -m unittest discover -s talimat/tests
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import uret  # noqa: E402
+
+BASLIK = "## Kesin kural: commit, PR ve birleştirme"
+BEKLEME_BASLIK = "## Bekleme kuralı: turu arka planda bekleyen işle bitirmeyin"
+IS_DEVRI_BASLIK = "## İş devri kuralı"
+KURAL_3 = '3. Arka planda bekleyen işler için "Bekleme kuralı" bölümüne uyun.'
+ESKI_KURAL_3 = "arka planda başlattığınız işleri durdurun"
+ORNEK = os.path.join(ROOT, "ornek-yerel.json")
+CANLI_KURULUM_BASLIK = "### RM için ek kural: canlı kurulum"
+CANLI_KURULUM_YOL = "/kurulum/canli-kurulum-kurali.md"
+HAVUZ_AYARI_BASLIK = "### RTE için ek kural: havuz ayarı"
+HAVUZ_AYARI_YOL = "/claude-havuz/havuz-ayari-kurali.md"
+BEKLENEN_SAYI = 47
+URUN_ADLARI_BASLIK = "## Ürün adları ve alan adları"
+URUN_ADLARI_METIN = """## Ürün adları ve alan adları
+
+Proje sahibi bu adları 30 Kasım 2026 Pazartesi günü belirledi.
+
+- Geliştirdiğimiz uygulamanın adı "corecore" adıdır. Harflerin hepsi küçüktür.
+- Uygulamanın alan adı `corecore.dev` adresidir. Bu adres ürünün ve teknik web sitesinin adresidir.
+- `corecore.app` müşteriye dönük tanıtım sitesinin adresidir. Bu site MVP işi değildir. Düzeyi kurumsal düzeydir.
+- Bağımsız kimlik ürününün adı "idp pass" adıdır. Kimlik ürününün alan adı `idpass.dev` adresidir.
+- Giriş ekranının adresi `login.idpass.dev` adresidir. Program geçidinin adresi `api.idpass.dev` adresidir.
+- Eski adlar "Atonota", "AtonotA Login" ve `atonota.net` adlarıdır. Yeni metinde eski adı kullanmayın.
+- Tarihsel kayıt belgelerindeki eski ada dokunmayın.
+- Kod, klasör, komut ve ortam değişkeni adları için karar yok. Bu adları kendiliğinden değiştirmeyin.
+- Ajanlar alan adı satın almaz. Ajanlar DNS kaydı değiştirmez."""
+KURAL_16 = (
+    "16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. "
+    "Tek istisna kural dosyasındaki U-7 kuralıdır. "
+    "Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. "
+    "`/fix` yorumu yazmayın. Çakışan PR'a `/merge` yorumu yazmayın. "
+    "ProPR çakışma çözmez ve dal güncellemez."
+)
+YEREL_DESEN = [
+    re.compile(r"/Users/"),
+    re.compile(r"/home/"),
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    re.compile(r"karacaismail"),
+]
+
+
+def parca_dosyalari():
+    for klasor in ("sablon", "roller"):
+        for kok, _, adlar in os.walk(os.path.join(ROOT, klasor)):
+            for ad in adlar:
+                yield os.path.join(kok, ad)
+
+
+class Uretim(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.cikti = cls.tmp.name
+        cls.yazilan = uret.uret(uret.yerel_oku(ORNEK), cls.cikti)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def dosyalar(self):
+        return sorted(
+            os.path.join(self.cikti, ad, "AGENTS.md") for ad in os.listdir(self.cikti)
+        )
+
+    def test_47_dosya_uretilir(self):
+        self.assertEqual(len(self.yazilan), BEKLENEN_SAYI)
+        self.assertEqual(len(self.dosyalar()), BEKLENEN_SAYI)
+        for yol in self.dosyalar():
+            self.assertTrue(os.path.isfile(yol), yol)
+
+    def test_her_dosyada_urun_adlari_bolumu_var(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertEqual(metin.split("\n").count(URUN_ADLARI_BASLIK), 1, yol)
+            self.assertIn(URUN_ADLARI_METIN + "\n", metin, yol)
+
+    def test_her_dosyada_commit_basligi_var(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                satirlar = fh.read().split("\n")
+            self.assertIn(BASLIK, satirlar, yol)
+
+    def test_doldurulmamis_degisken_kalmaz(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertNotIn("{{", metin, yol)
+            self.assertNotIn("}}", metin, yol)
+
+    def test_dosya_bicimi(self):
+        for yol in self.dosyalar():
+            with open(yol, "rb") as fh:
+                ham = fh.read()
+            self.assertNotIn(b"\r", ham, yol)
+            self.assertTrue(ham.endswith(b"\n"), yol)
+            self.assertFalse(ham.endswith(b"\n\n"), yol)
+
+    def test_ornek_degerler_yerlesir(self):
+        with open(ORNEK, encoding="utf-8") as fh:
+            ornek = json.load(fh)["degiskenler"]
+        yol = self.dosyalar()[0]
+        with open(yol, encoding="utf-8") as fh:
+            metin = fh.read()
+        self.assertIn(ornek["METAOPS_DIZINI"] + "/birlestirme/pr_karar.py", metin)
+
+    def test_16_kural_u7_istisnasini_tasir(self):
+        # Kural dosyasındaki T-11 ve U-7 kurallarının şablondaki karşılığıdır.
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                satirlar = fh.read().split("\n")
+            bolum = satirlar[satirlar.index(BASLIK):]
+            kural = [s for s in bolum if s.startswith("16. ")][:1]
+            self.assertEqual(kural, [KURAL_16], yol)
+
+
+    def test_bekleme_kurali_basligi_tam_bir_kez_gecer(self):
+        # Canlı talimat dosyalarındaki "Bekleme kuralı" bölümünün şablondaki karşılığıdır.
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertEqual(metin.split("\n").count(BEKLEME_BASLIK), 1, yol)
+            self.assertEqual(metin.count("## Bekleme kuralı"), 1, yol)
+
+    def test_is_devri_3_kurali_bekleme_kuralina_gonderir(self):
+        uygulayici = 0
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertFalse(ESKI_KURAL_3 in metin, yol)
+            satirlar = metin.split("\n")
+            if KURAL_3 not in satirlar:
+                continue
+            uygulayici += 1
+            self.assertEqual(satirlar.count(KURAL_3), 1, yol)
+            self.assertLess(satirlar.index(IS_DEVRI_BASLIK), satirlar.index(KURAL_3), yol)
+        self.assertEqual(uygulayici, 16)
+
+    def _rol_bolumu(self, baslik, yol_eki, sahip):
+        with open(ORNEK, encoding="utf-8") as fh:
+            metaops = json.load(fh)["degiskenler"]["METAOPS_DIZINI"]
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            anahtar = os.path.basename(os.path.dirname(yol))
+            satirlar = metin.split("\n")
+            if anahtar != sahip:
+                self.assertNotIn(baslik, satirlar, yol)
+                self.assertNotIn(yol_eki, metin, yol)
+                continue
+            self.assertEqual(satirlar.count(baslik), 1, yol)
+            bolum = "\n".join(satirlar[satirlar.index(BASLIK):])
+            self.assertIn(baslik, bolum, yol)
+            self.assertIn(metaops + yol_eki, metin, yol)
+
+    def test_canli_kurulum_bolumu_yalniz_rm_dosyasinda(self):
+        self._rol_bolumu(CANLI_KURULUM_BASLIK, CANLI_KURULUM_YOL, "team-safe-rm")
+
+    def test_havuz_ayari_bolumu_yalniz_rte_dosyasinda(self):
+        self._rol_bolumu(HAVUZ_AYARI_BASLIK, HAVUZ_AYARI_YOL, "team-safe-rte")
+
+
+class ParcaGuvenligi(unittest.TestCase):
+    def test_sablon_ve_rollerde_yerel_bilgi_yok(self):
+        bulunan = []
+        for yol in parca_dosyalari():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            for desen in YEREL_DESEN:
+                if desen.search(metin):
+                    bulunan.append((os.path.relpath(yol, ROOT), desen.pattern))
+        self.assertEqual(bulunan, [])
+
+    def test_rol_bolumleri_var(self):
+        roller = uret.rolleri_oku()
+        self.assertEqual(len(roller), BEKLENEN_SAYI)
+        for rol in roller:
+            for bolum in rol["bolumler"]:
+                yol = uret.bolum_yolu(rol, bolum)
+                self.assertTrue(os.path.isfile(yol), (rol["anahtar"], bolum))
+                if "ek" in bolum:
+                    self.assertTrue(os.path.isfile(uret.ek_yolu(bolum)), (rol["anahtar"], bolum))
+
+
+class Korumalar(unittest.TestCase):
+    def test_doldurulmamis_degiskende_durur(self):
+        with self.assertRaises(uret.UretimHatasi):
+            uret.doldur("Yol: {{YOK}}", {"TAKIM": "Team A"})
+
+    def test_canli_klasore_yazmaz(self):
+        with tempfile.TemporaryDirectory() as canli:
+            yerel = uret.yerel_oku(ORNEK)
+            yerel["canli_dizin"] = canli
+            with self.assertRaises(uret.UretimHatasi):
+                uret.uret(yerel, os.path.join(canli, "cikti"))
+            self.assertEqual(os.listdir(canli), [])
+
+
+class FarkRaporu(unittest.TestCase):
+    def test_ayni_ve_farkli_yazar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cikti = os.path.join(tmp, "cikti")
+            canli = os.path.join(tmp, "canli")
+            yerel = uret.yerel_oku(ORNEK)
+            uret.uret(yerel, cikti)
+            anahtarlar = sorted(os.listdir(cikti))
+            ilk, ikinci = anahtarlar[0], anahtarlar[1]
+            yerel["canli_dizin"] = canli
+            yerel["ajanlar"] = {ilk: "k1", ikinci: "k2"}
+            for anahtar, kimlik in yerel["ajanlar"].items():
+                os.makedirs(os.path.join(canli, kimlik, "instructions"))
+                with open(os.path.join(cikti, anahtar, "AGENTS.md"), encoding="utf-8") as fh:
+                    metin = fh.read()
+                if kimlik == "k2":
+                    metin += "Fazla satır\n"
+                with open(os.path.join(canli, kimlik, "instructions", "AGENTS.md"), "w", encoding="utf-8") as fh:
+                    fh.write(metin)
+            once = {
+                k: os.stat(os.path.join(canli, k, "instructions", "AGENTS.md")).st_mtime_ns
+                for k in ("k1", "k2")
+            }
+            rapor, sayilar = uret.fark_raporu(yerel, cikti, anahtarlar=[ilk, ikinci])
+            self.assertEqual(sayilar, {"aynı": 1, "farklı": 1, "eksik": 0})
+            self.assertIn(f"{ilk}: aynı", rapor)
+            self.assertIn(f"{ikinci}: farklı", rapor)
+            self.assertIn("-Fazla satır", rapor)
+            sonra = {
+                k: os.stat(os.path.join(canli, k, "instructions", "AGENTS.md")).st_mtime_ns
+                for k in ("k1", "k2")
+            }
+            self.assertEqual(once, sonra)
+
+
+class KomutSatiri(unittest.TestCase):
+    def test_komut_cikti_yazar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sonuc = subprocess.run(
+                [sys.executable, "-I", "-B", os.path.join(ROOT, "uret.py"),
+                 "--yerel", ORNEK, "--cikti", tmp],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(sonuc.returncode, 0, sonuc.stderr)
+            self.assertEqual(len(os.listdir(tmp)), BEKLENEN_SAYI)
+
+
+if __name__ == "__main__":
+    unittest.main()
