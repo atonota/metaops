@@ -236,6 +236,38 @@ class WriteOnce(unittest.TestCase):
             paperclip.read, paperclip.post("committer-b"), "AJA-1", "committer-b",
             "company", body))
 
+    def test_edited_line_does_not_count_as_written(self):
+        # AJA-6481: claims() skips an edited comment, so post_once must write a fresh one.
+        paperclip = FakePaperclip()
+        body = f"PR-YAZAR {REPO}#7 {HEAD}"
+        paperclip.post("author")("AJA-1", body)
+        paperclip.comments["AJA-1"][-1]["updatedAt"] = "2026-12-02T11:00:00Z"
+        self.assertTrue(pr_kayit_uret.post_once(
+            paperclip.read, paperclip.post("author"), "AJA-1", "author", "company", body))
+        self.assertEqual(len(paperclip.posted), 2)
+        registry, _ = pr_kayit_uret.build_records(
+            [(REPO, open_pr())], {}, "company", COMMITTERS, paperclip.read, freeze=False)
+        self.assertEqual(registry[f"{REPO}#7"]["author_agent_id"], "author")
+
+    def test_line_without_provenance_does_not_count_as_written(self):
+        paperclip = FakePaperclip()
+        body = f"PR-YAZAR {REPO}#7 {HEAD}"
+        for extra in ({"authorUserId": "user"}, {"onBehalfOfUserId": "local-board"}):
+            paperclip.post("author")("AJA-1", body)
+            paperclip.comments["AJA-1"][-1].update(extra)
+            self.assertTrue(pr_kayit_uret.post_once(
+                paperclip.read, paperclip.post("author"), "AJA-1", "author",
+                "company", body))
+            paperclip.comments["AJA-1"].clear()
+
+    def test_line_on_another_issue_does_not_count_as_written(self):
+        paperclip = FakePaperclip()
+        body = f"PR-YAZAR {REPO}#7 {HEAD}"
+        paperclip.post("author")("AJA-1", body)
+        paperclip.comments["AJA-1"][-1]["issueId"] = "AJA-2"
+        self.assertTrue(pr_kayit_uret.post_once(
+            paperclip.read, paperclip.post("author"), "AJA-1", "author", "company", body))
+
     def test_registry_file_is_not_rewritten_when_unchanged(self):
         paperclip = FakePaperclip()
         paperclip.comments["AJA-1"].append({
