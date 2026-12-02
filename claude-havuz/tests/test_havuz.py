@@ -612,6 +612,46 @@ class GeminiFallback(PoolFixture):
         out = subprocess.check_output(["node", "--input-type=module", "-e", js, output], text=True)
         return json.loads(out)
 
+    def test_versioned_limits_have_no_gemini_rule(self):
+        def without_notes(fields):
+            return {key: value for key, value in fields if key != "_aciklama"}
+
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            config = json.load(fh, object_pairs_hook=without_notes)
+        self.assertNotRegex(json.dumps(config).lower(), r"gemini|\bagy\b")
+
+    def test_claude_limits_do_not_stop_gemini_fallback(self):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            config = json.load(fh)
+        config["kontrol_sn"] = 0.1
+        config["kurallar"]["L-4"]["tavan_dk"]["gelistirici"] = 0.005
+        config["hesaplar"]["01"]["acik_son"] = "2000-01-01T00:00:00+00:00"
+        limits = Path(self.dir, "sinirlar.json")
+        limits.write_text(json.dumps(config))
+        settings = {
+            "CLAUDE_HAVUZ_YUK_TEST": "99",
+            "CLAUDE_HAVUZ_01": "1",
+            "CLAUDE_HAVUZ_HESAPLAR": "01 02 03 04",
+            "CLAUDE_HAVUZ_SIRA": "01 02 03 04",
+        }
+
+        for scenario, code in (("success", 0), ("quota", 1)):
+            with self.subTest(scenario=scenario):
+                run = self.run_gemini(extra=dict(settings, FAKE_AGY_SCENARIO=scenario,
+                                                 FAKE_AGY_SLEEP="1"))
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                result = json.loads(run.stdout.splitlines()[-1])
+                self.assertEqual(result["type"], "result")
+                self.assertEqual(result["is_error"], bool(code))
+                if scenario == "quota":
+                    self.assertRegex(result["result"], r"You've hit your limit")
+                else:
+                    self.assertEqual(result["result"], "fixture answer")
+
+        self.assertEqual(self.used_accounts(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 2)
+        self.assertFalse(Path(self.dir, "durum", "sinir-kayit.jsonl").exists())
+
     def test_fallback_runs_fake_agy(self):
         self.assertEqual(self.run_gemini().returncode, 0)
         self.assertTrue(self.agy_record.exists())
