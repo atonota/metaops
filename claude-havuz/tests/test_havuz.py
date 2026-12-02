@@ -1110,3 +1110,69 @@ class EnErkenAcilis(PoolFixture):
         res = self.results(p.stdout)
         self.assertEqual(res, [{"type": "result", "subtype": "success", "is_error": True,
                                 "result": "Invalid API key · Please run /login"}])
+
+
+class AllProvidersFull(GeminiFallback):
+    def test_reports_once_with_human_confirmation(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        requests = []
+
+        class Paperclip(BaseHTTPRequestHandler):
+            def respond(self, value):
+                assert self.headers.get("Authorization") == "Bearer fixture-key"
+                data = json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self.respond([{"id": "fixture-rte", "name": "Team SAFe RTE"}])
+
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, payload))
+                self.respond({"id": "fixture-escalation"})
+
+            def log_message(self, *_args):
+                pass
+
+        for account in ("01", "02", "03", "04", "05", "06", "codex-02", "gemini"):
+            self.mark(account)
+        with HTTPServer(("127.0.0.1", 0), Paperclip) as server:
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                env = {
+                    "CLAUDE_HAVUZ_HESAPLAR": "01 02 03 04 05 06",
+                    "CLAUDE_HAVUZ_01": "1",
+                    "PAPERCLIP_COMPANY_ID": "fixture-company",
+                    "PAPERCLIP_API_KEY": "fixture-key",
+                    "PAPERCLIP_API_URL": "http://127.0.0.1:%s" % server.server_port,
+                    "FAKE_AGY_SCENARIO": "quota",
+                }
+                for _ in range(2):
+                    run = self.run_gemini(extra=env)
+                    self.assertEqual(run.returncode, 1)
+                    self.assertEqual(run.stdout.count("hit your limit"), 1)
+            finally:
+                server.shutdown()
+                worker.join()
+            unavailable = self.run_gemini(extra=dict(env, PAPERCLIP_COMPANY_ID="other-company"))
+            self.assertEqual(unavailable.returncode, 1)
+            self.assertEqual(unavailable.stdout.count("hit your limit"), 1)
+        self.assertIn("Paperclip bildirimi gönderilemedi", Path(self.dir, "havuz.log").read_text())
+        self.assertEqual(len(requests), 2)
+        (issue_path, issue), (card_path, card) = requests
+        self.assertEqual(issue_path, "/api/companies/fixture-company/issues")
+        self.assertEqual(issue["title"], "Engel: bütün hesaplar dolu")
+        self.assertEqual(issue["priority"], "critical")
+        self.assertEqual(issue["assigneeAgentId"], "fixture-rte")
+        self.assertEqual(card_path, "/api/issues/fixture-escalation/interactions")
+        self.assertEqual(card["resolverPolicy"], "human_only")
+        for name in ("Claude 01", "Claude 02", "Claude 03", "Claude 04",
+                     "Claude 05", "Claude 06", "Codex 02", "Gemini"):
+            self.assertIn(name, issue["description"])
+            self.assertIn(name, card["payload"]["detailsMarkdown"])
