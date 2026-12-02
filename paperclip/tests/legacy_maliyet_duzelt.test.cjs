@@ -95,3 +95,62 @@ test("command line rejects unknown options before touching the database", () => 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /--hepsini-sil/);
 });
+
+// AJA-6499: the connection comes only from PAPERCLIP_DB_URL and is never printed.
+const fs = require("node:fs");
+const os = require("node:os");
+const scriptPath = path.join(__dirname, "..", "legacy_maliyet_duzelt.cjs");
+
+function fakePgModule({ failConnect = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-maliyet-pg-"));
+  const marker = path.join(dir, "connected.json");
+  fs.writeFileSync(path.join(dir, "index.js"), `
+const fs = require("fs");
+class Client {
+  constructor(options) { this.options = options; }
+  async connect() {
+    fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify(this.options));
+    if (${failConnect}) throw new Error("connect failed for " + this.options.connectionString);
+  }
+  async query(text) { return /^select/i.test(text.trim()) ? { rows: [] } : { rows: [], rowCount: 0 }; }
+  async end() {}
+}
+module.exports = { Client };
+`);
+  return { dir, marker };
+}
+
+function runScript(env) {
+  return spawnSync(process.execPath, [scriptPath], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+}
+
+test("without PAPERCLIP_DB_URL the script stops before connecting", () => {
+  const pg = fakePgModule();
+  const result = runScript({ PAPERCLIP_PG_MODULE: pg.dir });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /PAPERCLIP_DB_URL/);
+  assert.equal(fs.existsSync(pg.marker), false);
+});
+
+test("the connection string comes from PAPERCLIP_DB_URL and is never printed", () => {
+  const url = "postgres://gizli-kullanici:gizli-parola-6499@127.0.0.1:54329/paperclip";
+  const pg = fakePgModule();
+  const result = runScript({ PAPERCLIP_PG_MODULE: pg.dir, PAPERCLIP_DB_URL: url });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(pg.marker, "utf8")).connectionString, url);
+  assert.doesNotMatch(result.stdout + result.stderr, /gizli-parola-6499|gizli-kullanici/);
+});
+
+test("a connection error does not print the connection string", () => {
+  const url = "postgres://gizli-kullanici:gizli-parola-6499@127.0.0.1:54329/paperclip";
+  const pg = fakePgModule({ failConnect: true });
+  const result = runScript({ PAPERCLIP_PG_MODULE: pg.dir, PAPERCLIP_DB_URL: url });
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stdout + result.stderr, /gizli-parola-6499|gizli-kullanici/);
+});
+
+test("the script source holds no database user or password", () => {
+  const source = fs.readFileSync(scriptPath, "utf8");
+  assert.doesNotMatch(source, /password\s*:/);
+  assert.doesNotMatch(source, /user\s*:\s*["']/);
+});
