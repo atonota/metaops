@@ -675,6 +675,11 @@ def read_heartbeat_run(api, token, run_id):
         return None
 
 
+def marker_repository_names(repo):
+    current = REPOSITORY_RENAMES.get(repo, repo)
+    return [current, *(old for old, new in REPOSITORY_RENAMES.items() if new == current)]
+
+
 def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
     """Accept only an exact comment by an authenticated agent from the other team."""
     if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
@@ -686,10 +691,7 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    current_repo = REPOSITORY_RENAMES.get(repo, repo)
-    marker_repos = [current_repo]
-    marker_repos.extend(old for old, new in REPOSITORY_RENAMES.items() if new == current_repo)
-    repo_pattern = "|".join(re.escape(name) for name in marker_repos)
+    repo_pattern = "|".join(re.escape(name) for name in marker_repository_names(repo))
     marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
 
     def read_run(run_id):

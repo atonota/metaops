@@ -202,6 +202,24 @@ class Registry(unittest.TestCase):
         )
         self.assertEqual(registry["check_aliases"], aliases)
 
+    def test_renamed_repository_accepts_only_known_names(self):
+        repo = "atonota/corecore"
+        key = f"{repo}#7"
+        for comment_repo, accepted in (
+            (repo, True),
+            ("metafrappe/backend", True),
+            ("metafrappe/frontend", False),
+        ):
+            with self.subTest(comment_repo=comment_repo):
+                self.comments["AJA-1"] = [self.claim(
+                    "author", body=f"PR-YAZAR {comment_repo}#7 {HEAD}",
+                )]
+                registry, transition = pr_kayit_uret.build_records(
+                    [(repo, self.pr)], {}, "company", {"committer"}, self.read,
+                )
+                self.assertEqual(key in registry, accepted)
+                self.assertEqual(key in transition, accepted)
+
     def test_local_board_claim_requires_matching_run(self):
         run_id = "11111111-1111-4111-8111-111111111111"
         valid_run = {"id": run_id, "agentId": "author", "companyId": "company"}

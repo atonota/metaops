@@ -14,7 +14,10 @@ import urllib.request
 
 # Python's isolated mode does not add the script directory to sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pr_karar import SHA, agent_comment_has_provenance, data_file_path, gh, load_settings  # noqa: E402
+from pr_karar import (  # noqa: E402
+    SHA, agent_comment_has_provenance, data_file_path, gh, load_settings,
+    marker_repository_names,
+)
 
 REPO = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
 ISSUE = re.compile(r"(?<![a-zA-Z0-9])AJA-[1-9][0-9]*(?![a-zA-Z0-9])")
@@ -32,7 +35,7 @@ def read_issue(read, identifier, company):
     return issue, comments
 
 
-def claims(comments, issue, company, key, head, read_run):
+def claims(comments, issue, company, marker_keys, head, read_run):
     for item in comments:
         if (item.get("companyId") != company or item.get("issueId") != issue
                 or item.get("authorType") != "agent" or not item.get("authorAgentId")
@@ -40,7 +43,8 @@ def claims(comments, issue, company, key, head, read_run):
                 or item["createdAt"] != item.get("updatedAt")):
             continue
         match = CLAIM.fullmatch(item.get("body", "").strip())
-        if match and match.groups() == (key, head) and agent_comment_has_provenance(item, read_run):
+        if (match and match[1] in marker_keys and match[2] == head
+                and agent_comment_has_provenance(item, read_run)):
             yield item["authorAgentId"]
 
 
@@ -77,6 +81,7 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         if not SHA.fullmatch(head):
             continue
         key = f"{repo}#{pr['number']}"
+        marker_keys = {f"{name}#{pr['number']}" for name in marker_repository_names(repo)}
         identifiers = set(ISSUE.findall(pr.get("body") or ""))
         identifiers.update(ISSUE.findall(pr["head"]["ref"]))
         linked = [read_issue(read, identifier, company) for identifier in sorted(identifiers)]
@@ -86,7 +91,7 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         authors = {
             (agent, issue["id"])
             for issue, comments in linked
-            for agent in claims(comments, issue["id"], company, key, head, read_run)
+            for agent in claims(comments, issue["id"], company, marker_keys, head, read_run)
         }
         if len(authors) != 1:
             continue
