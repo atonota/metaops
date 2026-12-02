@@ -615,6 +615,46 @@ class GeminiFallback(PoolFixture):
         out = subprocess.check_output(["node", "--input-type=module", "-e", js, output], text=True)
         return json.loads(out)
 
+    def test_versioned_limits_have_no_gemini_rule(self):
+        def without_notes(fields):
+            return {key: value for key, value in fields if key != "_aciklama"}
+
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            config = json.load(fh, object_pairs_hook=without_notes)
+        self.assertNotRegex(json.dumps(config).lower(), r"gemini|\bagy\b")
+
+    def test_claude_limits_do_not_stop_gemini_fallback(self):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            config = json.load(fh)
+        config["kontrol_sn"] = 0.1
+        config["kurallar"]["L-4"]["tavan_dk"]["gelistirici"] = 0.005
+        config["hesaplar"]["01"]["acik_son"] = "2000-01-01T00:00:00+00:00"
+        limits = Path(self.dir, "sinirlar.json")
+        limits.write_text(json.dumps(config))
+        settings = {
+            "CLAUDE_HAVUZ_YUK_TEST": "99",
+            "CLAUDE_HAVUZ_01": "1",
+            "CLAUDE_HAVUZ_HESAPLAR": "01 02 03 04",
+            "CLAUDE_HAVUZ_SIRA": "01 02 03 04",
+        }
+
+        for scenario, code in (("success", 0), ("quota", 1)):
+            with self.subTest(scenario=scenario):
+                run = self.run_gemini(extra=dict(settings, FAKE_AGY_SCENARIO=scenario,
+                                                 FAKE_AGY_SLEEP="1"))
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                result = json.loads(run.stdout.splitlines()[-1])
+                self.assertEqual(result["type"], "result")
+                self.assertEqual(result["is_error"], bool(code))
+                if scenario == "quota":
+                    self.assertRegex(result["result"], r"You've hit your limit")
+                else:
+                    self.assertEqual(result["result"], "fixture answer")
+
+        self.assertEqual(self.used_accounts(), [])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 2)
+        self.assertFalse(Path(self.dir, "durum", "sinir-kayit.jsonl").exists())
+
     def test_fallback_runs_fake_agy(self):
         self.assertEqual(self.run_gemini().returncode, 0)
         self.assertTrue(self.agy_record.exists())
@@ -625,6 +665,37 @@ class GeminiFallback(PoolFixture):
         self.run_gemini()
         args = json.loads(self.agy_record.read_text())["args"]
         self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
+
+    def gemini_doluluk(self):
+        with open(Path(self.dir, "durum", "doluluk.json")) as fh:
+            return next(row for row in json.load(fh)["hesaplar"] if row["saglayici"] == "gemini")
+
+    def test_gemini_quota_records_its_own_reset(self):
+        for account in ("02", "03", "04"):
+            self.mark(account, 120)
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
+        self.assertEqual(run.returncode, 1)
+        row = self.gemini_doluluk()
+        self.assertEqual(row["durum"], "dolu")
+        self.assertAlmostEqual(row["acilis"], time.time() + 600, delta=10)
+        self.assertEqual(row["oran_metni"], "ölçüm yok")
+
+    def test_gemini_quota_without_reset_stays_unknown_until_success(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota_unknown"})
+        self.assertEqual(run.returncode, 1)
+        row = self.gemini_doluluk()
+        self.assertEqual(row["durum"], "bilinmiyor")
+        self.assertIsNone(row["acilis"])
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.assertEqual(self.gemini_doluluk()["durum"], "açık")
+
+    def test_gemini_quota_marker_write_failure_preserves_success(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota_unknown"})
+        self.assertEqual(run.returncode, 1)
+        Path(self.dir, "durum", "gemini.dolu.tmp").mkdir()
+        run = self.run_gemini()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse(json.loads(run.stdout.splitlines()[-1])["is_error"])
 
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_success_is_parsed_as_claude(self):
@@ -1283,6 +1354,157 @@ class AyniCalismadaGecis(PoolFixture):
         sonuclar = [o for o in self.olaylar(p.stdout) if o["type"] == "result"]
         self.assertEqual(len(sonuclar), 1, p.stdout)
         self.assertRegex(sonuclar[0]["result"], r"You've hit your limit · resets")
+
+
+class Doluluk(PoolFixture):
+    """AJA-6254: every account's state and usage ratio in durum/doluluk.json."""
+
+    def setUp(self):
+        super().setUp()
+        self.codex = os.path.join(self.root, "codex-02-availability.json")
+        self.env["CLAUDE_HAVUZ_CODEX_02"] = self.codex
+
+    def codex_yaz(self, state="available", used=7, resets=None, secondary=None):
+        windows = {"primary": {"usedPercent": used, "resetsAt": resets or int(time.time()) + 86400,
+                               "windowDurationMins": 10080}}
+        if secondary is not None:
+            windows["secondary"] = secondary
+        with open(self.codex, "w") as fh:
+            json.dump({"state": state, "observed_at_unix": time.time(), "windows": windows,
+                       "account": "gizli.kisi@example.com", "source": "test"}, fh)
+
+    def olcum_yaz(self, n, oran, yenilenme, durum="allowed"):
+        with open(os.path.join(self.dir, "durum", n + ".olcum"), "w") as fh:
+            json.dump({"oran": oran, "yenilenme": yenilenme, "durum": durum, "zaman": int(time.time())}, fh)
+
+    def doluluk(self):
+        with open(os.path.join(self.dir, "durum", "doluluk.json")) as fh:
+            veri = json.load(fh)
+        satirlar = {"%s-%s" % (s["saglayici"], s["hesap"]): s for s in veri["hesaplar"]}
+        return veri, satirlar
+
+    def test_doluluk_01_run_writes_every_account(self):
+        self.codex_yaz()
+        p = self.run_pool("--print", "--", "x")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        veri, s = self.doluluk()
+        self.assertEqual(veri["surum"], 1)
+        self.assertLess(abs(veri["zaman"] - time.time()), 120)
+        self.assertEqual(set(s), {"claude-01", "claude-02", "claude-03", "claude-04",
+                                  "codex-01", "codex-02", "gemini-google"})
+        for n in ("02", "03", "04"):
+            self.assertEqual(s["claude-" + n]["durum"], "açık")
+            self.assertIsNone(s["claude-" + n]["acilis"])
+
+    def test_doluluk_02_full_account_shows_reopening_time(self):
+        self.mark("03", 7200)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        r = s["claude-03"]
+        self.assertEqual(r["durum"], "dolu")
+        self.assertEqual(r["acilis"], self.marker("03.dolu"))
+        self.assertEqual(datetime.fromisoformat(r["acilis_metni"]).timestamp(), r["acilis"])
+
+    def test_doluluk_03_claude_ratio_from_measurement_or_none(self):
+        self.olcum_yaz("02", 0.58, int(time.time()) + 86400)
+        self.run_pool("--print", "--", "x", extra={"CLAUDE_HAVUZ_HESAPLAR": "02 03 04", "CLAUDE_HAVUZ_SIRA": "03"})
+        _, s = self.doluluk()
+        self.assertEqual(s["claude-02"]["oran"], 0.58)
+        self.assertEqual(s["claude-02"]["oran_metni"], "yüzde 58 kullanıldı")
+        self.assertIsNone(s["claude-04"]["oran"])
+        self.assertEqual(s["claude-04"]["oran_metni"], "ölçüm yok")
+
+    def test_doluluk_04_expired_measurement_is_not_reported(self):
+        self.olcum_yaz("02", 0.9, int(time.time()) - 60)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertIsNone(s["claude-02"]["oran"])
+        self.assertEqual(s["claude-02"]["oran_metni"], "ölçüm yok")
+
+    def test_doluluk_05_codex_02_ratio_and_no_personal_data(self):
+        self.codex_yaz(used=7)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        r = s["codex-02"]
+        self.assertEqual(r["durum"], "açık")
+        self.assertEqual(r["oran"], 0.07)
+        self.assertEqual(r["oran_metni"], "yüzde 7 kullanıldı")
+        with open(os.path.join(self.dir, "durum", "doluluk.json")) as fh:
+            metin = fh.read()
+        self.assertNotIn("@", metin)
+        self.assertNotIn("gizli", metin)
+        self.assertNotIn("account", metin)
+
+    def test_doluluk_06_codex_02_full_until_reset(self):
+        reset = int(time.time()) + 5 * 3600
+        self.codex_yaz(state="subscription_wait", used=100, resets=reset)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["codex-02"]["durum"], "dolu")
+        self.assertEqual(s["codex-02"]["acilis"], reset)
+        self.assertEqual(s["codex-02"]["oran_metni"], "yüzde 100 kullanıldı")
+
+    def test_doluluk_07_codex_02_missing_source_invents_nothing(self):
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["codex-02"]["durum"], "bilinmiyor")
+        self.assertIsNone(s["codex-02"]["oran"])
+        self.assertEqual(s["codex-02"]["oran_metni"], "ölçüm yok")
+
+    def test_doluluk_08_codex_01_is_never_used(self):
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["codex-01"]["durum"], "kullanılmaz")
+        self.assertIsNone(s["codex-01"]["oran"])
+
+    def test_doluluk_09_gemini_has_no_ratio_and_reads_its_marker(self):
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["gemini-google"]["durum"], "açık")
+        self.assertIsNone(s["gemini-google"]["oran"])
+        self.assertEqual(s["gemini-google"]["oran_metni"], "ölçüm yok")
+        self.mark("gemini", 3600)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["gemini-google"]["durum"], "dolu")
+        self.assertEqual(s["gemini-google"]["acilis"], self.marker("gemini.dolu"))
+
+    def test_doluluk_10_all_full_run_still_updates_the_file(self):
+        for n in ("02", "03", "04"):
+            self.mark(n)
+        self.codex_yaz(used=12)
+        p = self.run_pool("--print", "--output-format", "stream-json", "--", "x")
+        self.assertNotEqual(p.returncode, 0)
+        _, s = self.doluluk()
+        self.assertEqual([s["claude-" + n]["durum"] for n in ("02", "03", "04")], ["dolu"] * 3)
+        self.assertEqual(s["codex-02"]["oran"], 0.12)
+
+    def test_doluluk_11_limit_hit_during_run_is_in_the_file(self):
+        msg = "You've hit your 5-hour limit · resets 3am (Europe/Istanbul)"
+        self.run_pool("--print", scenario="limit:" + msg, extra={"CLAUDE_HAVUZ_HESAPLAR": "02"})
+        _, s = self.doluluk()
+        self.assertEqual(s["claude-02"]["durum"], "dolu")
+        self.assertEqual(s["claude-02"]["acilis"], self.marker("02.dolu"))
+
+    def test_doluluk_12_model_markers_are_listed(self):
+        self.mark("02-claude-fable-5-2", 3600)
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["claude-02"]["durum"], "açık")
+        self.assertEqual(s["claude-02"]["dolu_modeller"],
+                         {"claude-fable-5-2": self.marker("02-claude-fable-5-2.dolu")})
+
+    def test_doluluk_13_owner_account_not_allowed_is_not_open(self):
+        self.run_pool("--print", "--", "x")
+        _, s = self.doluluk()
+        self.assertEqual(s["claude-01"]["durum"], "kullanılmaz")
+
+    def test_doluluk_14_format_is_documented_at_the_top(self):
+        with open(HAVUZ) as fh:
+            bas = fh.read().split('"""')[1]
+        for alan in ("doluluk.json", "surum", "saglayici", "hesap", "durum", "acilis",
+                     "acilis_metni", "oran", "oran_metni", "dolu_modeller", "CLAUDE_HAVUZ_CODEX_02"):
+            self.assertIn(alan, bas)
 
 
 class DenemeKipi(PoolFixture):
