@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Route a new run using the Codex 02 subscription check."""
+"""Open Codex 02 only when its subscription check says it is available."""
 
 import argparse
 import os
-import re
 import runpy
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
+# Paperclip's codex_local adapter marks a non-zero exit with this wording as
+# provider_quota, so the provider pool can pick the next account.
+QUOTA_MESSAGE = "You've hit your usage limit for Codex 02."
 
-def run(probe, codex, opus):
+
+def run(probe, codex, quota_exit):
     state = probe("02").get("state")
     if state == "available":
         return codex()
     if state in {"subscription_wait", "handoff_margin"}:
-        return opus()
+        return quota_exit()
     print("Codex 02 kota durumu okunamadı.", file=sys.stderr)
     return 3
 
@@ -24,8 +25,6 @@ def run(probe, codex, opus):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", required=True, type=Path)
-    parser.add_argument("--opus-runner", required=True, type=Path)
-    parser.add_argument("--gemini-runner", type=Path)
     parser.add_argument("args", nargs=argparse.REMAINDER)
     options = parser.parse_args()
     args = options.args[1:] if options.args[:1] == ["--"] else options.args
@@ -47,32 +46,11 @@ def main():
         env["CODEX_HOME"] = account_root
         os.execve(codex_bin, [codex_bin, *args], env)
 
-    def opus():
-        if options.gemini_runner is None:
-            os.execv(options.opus_runner, [str(options.opus_runner), *args])
+    def quota_exit():
+        print(QUOTA_MESSAGE, file=sys.stderr)
+        return 1
 
-        # A runner must emit no protocol events before requesting a retry.
-        with tempfile.TemporaryFile() as prompt:
-            if args[-1:] == ["-"]:
-                while chunk := sys.stdin.buffer.read(65536):
-                    prompt.write(chunk)
-            prompt.seek(0)
-            result = subprocess.run(
-                [str(options.opus_runner), *args], stdin=prompt, capture_output=True,
-            )
-            exhausted = result.returncode == 75 and any(
-                re.fullmatch(rb"CLAUDE_HAVUZ_HEPSI_DOLU en_erken=[0-9]+", line)
-                for line in result.stderr.splitlines()
-            )
-            if exhausted and not result.stdout:
-                prompt.seek(0)
-                os.dup2(prompt.fileno(), sys.stdin.fileno())
-                os.execv(options.gemini_runner, [str(options.gemini_runner), *args])
-            sys.stdout.buffer.write(result.stdout)
-            sys.stderr.buffer.write(result.stderr)
-            return result.returncode
-
-    return run(probe, codex, opus)
+    return run(probe, codex, quota_exit)
 
 
 if __name__ == "__main__":

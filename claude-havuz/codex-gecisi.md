@@ -1,24 +1,22 @@
-# Codex 02 kota geçişi
+# Codex 02 kota kapısı
 
 Paperclip, Codex 02 hesabını bir başlatıcı üzerinden açar.
-Başlatıcının kota seçimi bu depoda `codex_gecisi.py` dosyasındadır.
+Başlatıcının kota denetimi bu depoda `codex_gecisi.py` dosyasındadır.
 Betik her çalışmada Codex 02 kotasını yeniden okur.
-Kota açıksa betik Codex 02 ile devam eder.
-Kota doluysa veya geçiş sınırındaysa betik Opus çalıştırıcısını çağırır.
+Kota açıksa betik Codex 02'yi açar.
+Kota doluysa veya geçiş sınırındaysa betik başka program açmaz.
+Bu durumda betik hata akışına Codex'in kota mesajını yazar ve 1 koduyla çıkar.
+Paperclip'in Codex adaptörü bu çıkışı kota hatası sayar.
 Kota okunamazsa betik 3 koduyla çıkar.
+Betik Codex 01 hesabını hiç sormaz ve hiç açmaz.
 
-Opus çalıştırıcısı, Paperclip'in gönderdiği komut satırı seçeneklerini ve iş metnini alır.
-Çalıştırıcı, Codex yanıt biçimini ve Paperclip'in çalışma izinlerini korumalıdır.
-Bu çalıştırıcı hazır olunca Paperclip bağlantısı ayrı bir ortamda denenebilir.
-`--gemini-runner` verilirse betik Claude havuzunun kota çıkışını denetler.
-Opus çalıştırıcısı 75 koduyla çıkmalı.
-Hata akışında `CLAUDE_HAVUZ_HEPSI_DOLU en_erken=<epoch>` satırı bulunmalı.
-Opus çalıştırıcısı yanıt akışına yazdıysa betik Gemini çalıştırıcısını açmaz.
-Geçiş olursa Gemini çalıştırıcısı aynı iş metnini ve komut seçeneklerini alır.
-Bu seçenek, gerçek Paperclip bağlantısında henüz denenmedi.
+Claude Opus ve Gemini geçişini bu betik yapmaz.
+Geçişi Paperclip'in hesap havuzu yapar.
+Plan AJA-6539 işindedir.
+Bu betik canlı kopyaya bu plan uygulanınca kurulur.
 
 Yerel deneme komutu aşağıdadır.
 
 ```sh
-python3 -B -m unittest discover -s claude-havuz/tests -p test_codex_gecisi.py
+python3 -I -B -m unittest discover -s claude-havuz/tests -p test_codex_gecisi.py
 ```
