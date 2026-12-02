@@ -8,6 +8,7 @@ that matched, the work to do and the role that does it. It never returns
 Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
   pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
+  pr_karar.py ana-ci <owner/repo> --pr N
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -315,6 +316,7 @@ def decide(pr, settings, main_ci_red=False):
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
     one_step = " Committer birleşme adımındaki beş işi tek çalışmada sırayla yapar."
+    pr = {**pr, "board_repository": is_board_repository(pr["repo"], settings)}
     gh_merge = merge_steps(pr, base, "Committer PR'ı birleştirir: `gh pr merge %s -R %s --merge --match-head-commit <son commit>`. "
                            "Dal 1. işte güncellenmediyse son commit %s olur." % (pr["number"], pr["repo"], pr.get("head") or ""))
     if not in_propr or protected or (main_ci_red and allow_forward_fix):
@@ -340,10 +342,49 @@ def merge_steps(pr, base, merge_work):
         "`gh pr checks %s --repo %s --watch --fail-fast`. Sonuç kırmızıysa Committer durur ve PR yazara döner (K-03)."
         % (number, repo),
         merge_work,
-        "Committer %s dalının CI sonucunu denetler: `gh run list --repo %s --branch %s --event push --limit 1`. "
-        "Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16)." % (base, repo, base),
-        "Committer sürüm notu satırını aynı çalışmada ekler. Bu iş için ayrı iş açılmaz.",
+        "Committer %s dalının CI sonucunu denetler. Komut birleşme commit'inin bütün denetimleri bitene kadar bekler: "
+        "`python3 -I %s ana-ci %s --pr %s`. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). "
+        "Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır." % (base, TOOL_PATH, repo, number),
+        "Committer sürüm notu satırını aynı çalışmada ekler. Bu iş için ayrı iş açılmaz." + board_record(pr),
     ]
+
+
+TOOL_PATH = "/Users/w6x/Documents/metaops/birlestirme/pr_karar.py"
+# Same line as the product check (atonota/corecore PR #227, AJA-6306).
+REQUIREMENT_LINE = re.compile(r"Gereksinim:[ \t]+(?:(G-[0-9]+)|yok,[ \t]+(\S.*))")
+
+
+def requirement_line(body):
+    """Requirement ids and the "yok" reason from the PR description."""
+    ids, reason = [], None
+    for line in (body or "").splitlines():
+        match = REQUIREMENT_LINE.fullmatch(line.strip())
+        if match and match.group(1):
+            ids.append(match.group(1))
+        elif match and reason is None:
+            reason = match.group(2).strip()
+    return ids, (None if ids else reason)
+
+
+def is_board_repository(repo, settings):
+    repo = (repo or "").lower()
+    repo = settings.get("repository_aliases", {}).get(repo, repo)
+    return repo in {name.lower() for name in settings.get("board_repositories", ())}
+
+
+def board_record(pr):
+    """P-1: the board record of a product PR is part of the fifth task (AJA-6303 D)."""
+    if not pr.get("board_repository"):
+        return ""
+    ids, reason = requirement_line(pr.get("body"))
+    if ids:
+        return (" Committer pano kaydını da aynı çalışmada yazar. Ayrı iş açılmaz. Pano frappesetup deposundaki "
+                "`src/data/task-board.json` dosyasıdır. Gereksinim: %s. Kalem \"Bitti\" olursa kanıt birleşme commit'i "
+                "ve depoda var olan test dosyasıdır. Kanıt yoksa kalem \"Sürüyor\" kalır." % ", ".join(ids))
+    if reason:
+        return " Pano kaydı yazılmaz. PR gereksinim bağı taşımaz. Neden: %s." % reason
+    return (" PR açıklamasında geçerli \"Gereksinim:\" satırı yok. Pano kaydı yazılmaz. "
+            "Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.")
 
 
 def stale_copy_decision(status):
@@ -467,15 +508,49 @@ def base_is_red(repo, base="main"):
     head = branch["commit"]["sha"]
     if not SHA.fullmatch(head):
         raise ValueError("Hedef dalın commit kodu geçersiz.")
-    checks = commit_checks(repo, head)
+    return {"red": True, "green": False}.get(ci_state(commit_checks(repo, head)))
+
+
+def ci_state(checks):
+    """red, green, pending (not started or running) or unknown for one commit."""
     outcomes = {(run["conclusion"] or "").upper() for run in checks}
     if outcomes & FAILED:
-        return True
-    if not outcomes or any(run["status"] != "completed" for run in checks) or "SUCCESS" not in outcomes:
-        return None
-    if not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
-        return None
-    return False
+        return "red"
+    if not checks or any(run["status"] != "completed" for run in checks):
+        return "pending"
+    if "SUCCESS" not in outcomes or not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
+        return "unknown"
+    return "green"
+
+
+def main_ci_after_merge(repo, number, limit=540, pause=15):
+    """Fourth task of the merge step: wait for every check of the merge commit.
+
+    0 green, 1 red, 2 unknown. The newest run on the branch is not used: it may
+    belong to the commit before the merge.
+    """
+    view = gh("pr", "view", str(number), "-R", repo, "--json", "state,mergeCommit,baseRefName")
+    sha = (view.get("mergeCommit") or {}).get("oid") or ""
+    if view.get("state") != "MERGED" or not SHA.fullmatch(sha):
+        print("PR #%s birleşmemiş ya da birleşme commit'i okunamadı. Sonuç bilinmiyor." % number)
+        return 2
+    base = view.get("baseRefName") or "main"
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            state = ci_state(commit_checks(repo, sha))
+        except READ_ERRORS:
+            state = "pending"
+        if state == "green":
+            print("%s dalı yeşil. Birleşme commit'i %s denetimlerini geçti." % (base, sha[:8]))
+            return 0
+        if state == "red":
+            print("%s dalı kırmızı. Birleşme commit'i %s denetimde kaldı. Committer geri alma PR'ı açar (K-16)." % (base, sha[:8]))
+            return 1
+        if state == "unknown" or time.monotonic() >= deadline:
+            print("Birleşme commit'i %s denetimleri bitmedi ya da okunamadı. Sonuç bilinmiyor." % sha[:8])
+            return 2
+        time.sleep(pause)
 
 
 def main_is_red(repo):
@@ -1009,7 +1084,7 @@ def normalize(repo, raw, settings, token):
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": pull_file_paths(repo, raw["number"], raw["headRefOid"]),
         "commits": [commit_from_api(c) for c in commits],
-        "approval_labelled_at": None, "propr_verdict": None,
+        "approval_labelled_at": None, "propr_verdict": None, "body": raw.get("body") or "",
     }
     ultrafix_label = settings.get("ultrafix_label")
     if (ultrafix_label in labels and is_propr_repository(repo, settings)
@@ -1036,7 +1111,7 @@ def qa_at_head(pr):
         return False
 
 
-PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
+PR_FIELDS = "number,title,body,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
 
 
 def main(argv=None):
@@ -1047,6 +1122,12 @@ def main(argv=None):
         audit_parser.add_argument("--mode", help="rapor ya da durdur. Verilmezse kurallar.json değeri kullanılır.")
         audit_args = audit_parser.parse_args(argv[1:])
         return audit(audit_args.commits, audit_args.mode)
+    if argv[:1] == ["ana-ci"]:
+        ci_parser = argparse.ArgumentParser(prog="pr_karar.py ana-ci", description="Birleşme commit'inin bütün denetimlerini bekler.")
+        ci_parser.add_argument("repo", help="owner/repo")
+        ci_parser.add_argument("--pr", type=int, required=True, help="birleşmiş PR")
+        ci_args = ci_parser.parse_args(argv[1:])
+        return main_ci_after_merge(ci_args.repo, ci_args.pr)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
