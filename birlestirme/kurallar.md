@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.8. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -472,7 +472,7 @@ Committer beş işi tek çalışmada bu sırayla yapar:
 1. Karar betiği PR açıklamasındaki "Gereksinim:" satırını okur. Satırın biçimi ürün deposundaki denetimle aynıdır. Örnek: `Gereksinim: G-178`.
 2. Satırda gereksinim varsa Committer pano kaydını yazar. Pano frappesetup deposundaki `src/data/task-board.json` dosyasıdır.
 3. Kalem "Bitti" olacaksa kanıt gerekir. Kanıt birleşme commit'i ve depoda var olan test dosyasıdır. Kanıt yoksa kalem "Sürüyor" kalır.
-4. Satır `Gereksinim: yok, <neden>` ise pano kaydı yazılmaz. Neden adımda görünür.
+4. Satır `Gereksinim: yok, <neden>` ise pano kaydı yazılmaz. Neden adımda tırnak içinde görünür. Nedeni PR yazarı yazar. Bu yüzden betik ters tırnakları atar. Betik çift tırnağı tek tırnağa çevirir. Betik nedeni en çok 120 karaktere kısaltır.
 5. Geçerli satır yoksa pano kaydı yazılmaz. Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.
 
 Birleşmeden sonra ayrı iş açılmaz. Karar betiği birleşmiş PR için K-19 verir. K-19 kararında iş yoktur.
@@ -733,3 +733,4 @@ Diğer her şey aynı kalır:
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-6450): "Gereksinim: yok" satırındaki neden tırnak içinde yazılır. Betik ters tırnakları atar ve nedeni en çok 120 karaktere kısaltır. Kaynak bulgu AJA-6447 kaydıdır.
