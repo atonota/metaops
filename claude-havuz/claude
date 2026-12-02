@@ -21,6 +21,17 @@ on macOS and in a Linux container:
   MEMORY_HOME, MEMORY_MCP_CONFIG, MEMORY_SECRET_FILE  shared memory wiring
   CLAUDE_HAVUZ_SINIRLAR   limits file for L-2, L-3 and L-4 (default <dir>/sinirlar.json)
   CLAUDE_HAVUZ_YUK_TEST   tests only: replaces the measured 1-minute load
+  CLAUDE_HAVUZ_DENEME_AJANLAR  agent ids in trial mode (default: Team A PO)
+  CLAUDE_HAVUZ_DENEME_KLASOR   empty folder for trial mode runs
+
+Trial mode (AJA-6404, analysis AJA-6334) lowers cache writes for coordination
+agents. For listed agents only, the pool sets CLAUDE_CODE_DISABLE_CLAUDE_MDS=1,
+merges ~/.claude/CLAUDE.md, ~/CLAUDE.md and the agent's own instruction file
+(the last --append-system-prompt-file) into one file named by its content hash,
+passes that file instead, and starts Claude in an empty folder. A --resume of a
+session that was started in another folder keeps the folder Paperclip gave,
+because Claude finds a session only from its own folder. If a source file
+cannot be read, the run goes on without trial mode.
 
 Limits L-2 (load), L-3 (silence) and L-4 (run ceiling) run in record mode
 ("kayit"): they write to the log and to durum/sinir-kayit.jsonl, one line per
@@ -116,6 +127,9 @@ L5_TAMPON = 300                  # L-5: seconds added after the weekly reset tim
 L5_VARSAYILAN = 3 * 86400        # L-5: used when a closing measurement has no reset time
 KULLANIM_PENCERE = 3 * 3600      # selections counted for load spreading
 HEPSI_DOLU_KODU = 75             # every Claude account is full (see the header)
+DENEME_AJANLAR = os.environ.get("CLAUDE_HAVUZ_DENEME_AJANLAR", "232b482e-7230-42fd-b36a-f2c762c2eb70").split()
+DENEME_KLASOR = os.environ.get("CLAUDE_HAVUZ_DENEME_KLASOR", os.path.join(HOME, "Developer/ajan-calisma/koordinasyon"))
+EK_ISTEM = "--append-system-prompt-file"
 
 LIMIT_RE = re.compile(r"hit your (?:[\w-]+ )?limit|usage limit reached|out of (?:extra )?usage|limit reached", re.I)
 MODEL_LIMIT_RE = re.compile(r"hit your (fable|opus|sonnet|haiku)\b[\w -]*limit", re.I)
@@ -379,6 +393,66 @@ def rol_ayari(n):
             fh.write(icerik)
         os.replace(yol + ".tmp", yol)
     return yol
+
+
+def proje_klasoru_adi(yol):
+    """Folder name Claude uses under projects/ for a working directory."""
+    return re.sub(r"[^A-Za-z0-9]", "-", yol)
+
+
+def deneme_kipi(args, option_end, sid, n):
+    """Trial mode: (args, cwd) for listed agents, or None to run unchanged."""
+    ajan = os.environ.get("PAPERCLIP_AGENT_ID", "")
+    if ajan not in DENEME_AJANLAR:
+        return None
+    ajan_dosyasi = None
+    yeni = []
+    i = 0
+    while i < option_end:
+        a = args[i]
+        if a == EK_ISTEM and i + 1 < option_end:
+            ajan_dosyasi = args[i + 1]
+            i += 2
+            continue
+        if a.startswith(EK_ISTEM + "="):
+            ajan_dosyasi = a.split("=", 1)[1]
+            i += 1
+            continue
+        yeni.append(a)
+        i += 1
+    kaynaklar = [os.path.join(HOME, ".claude/CLAUDE.md"), os.path.join(HOME, "CLAUDE.md")]
+    if ajan_dosyasi:
+        kaynaklar.append(ajan_dosyasi)
+    parcalar = []
+    try:
+        for k in kaynaklar:
+            with open(k, encoding="utf-8") as fh:
+                parcalar.append(fh.read())
+        icerik = "\n\n".join(parcalar)
+        ozet = hashlib.sha256(icerik.encode("utf-8")).hexdigest()[:16]
+        klasor = os.path.join(DURUM, "talimat")
+        os.makedirs(klasor, exist_ok=True)
+        yol = os.path.join(klasor, "birlesik-%s.md" % ozet)
+        if not os.path.isfile(yol):
+            fd, gecici = tempfile.mkstemp(prefix=".birlesik-", dir=klasor)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(icerik)
+            os.replace(gecici, yol)
+        os.makedirs(DENEME_KLASOR, exist_ok=True)
+    except (OSError, UnicodeDecodeError) as e:
+        log("DENEME KAPALI ajan=%s neden=%s" % (ajan, e))
+        return None
+    if os.listdir(DENEME_KLASOR):
+        log("DENEME KLASORU BOS DEGIL %s" % DENEME_KLASOR)
+    cwd = DENEME_KLASOR
+    if sid:
+        kok = HOME + "/.claude" if n == "01" else os.path.join(HESAP_KOK, n)
+        bos_proje = os.path.join(kok, "projects", proje_klasoru_adi(os.path.realpath(DENEME_KLASOR)))
+        if not os.path.exists(os.path.join(bos_proje, sid + ".jsonl")):
+            cwd = None  # an older session: Claude can resume it only from its own folder
+    args = [EK_ISTEM, yol] + yeni + args[option_end:]
+    log("DENEME ajan=%s talimat=%s klasor=%s" % (ajan, os.path.basename(yol), cwd or "paperclip"))
+    return args, cwd
 
 
 def sinirlari_oku():
@@ -978,6 +1052,13 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
     ayar = rol_ayari(n)
     if ayar:
         args = ["--settings", ayar] + args
+    calisma_klasoru = None
+    deneme = deneme_kipi(args, args.index("--") if "--" in args else len(args), sid, n)
+    if deneme:
+        args, calisma_klasoru = deneme
+        env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
+        if calisma_klasoru:
+            env["PWD"] = calisma_klasoru
 
     log("hesap=%s model=%s ajan=%s" % (n, model or "varsayilan", os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
     sk = sinir_kaydi_ac()
@@ -1060,7 +1141,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
 
     try:
         cocuk = subprocess.Popen([GERCEK] + args, env=env, stdin=istem.stdin(), stdout=subprocess.PIPE, bufsize=1,
-                                 universal_newlines=True, errors="replace")
+                                 universal_newlines=True, errors="replace", cwd=calisma_klasoru)
         istem.bagla(cocuk.stdin)
         if GEMINI:
             gecis("claude", "hesap %s açıldı" % n)

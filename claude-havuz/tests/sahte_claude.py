@@ -14,6 +14,8 @@ if rec:
             "args": sys.argv[1:],
             "pid": os.getpid(),
             "memory_key_in_env": "MEMORY_API_KEY" in os.environ,
+            "cwd": os.getcwd(),
+            "disable_claude_mds": os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS"),
         }) + "\n")
 
 if sys.argv[1:2] in (["--version"], ["-v"]):
