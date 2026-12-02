@@ -44,7 +44,7 @@ Markers in <dir>/durum:
   NN.giris           login broken until <epoch>
   NN.olcum           last weekly measurement (JSON: oran, yenilenme, durum, zaman)
   NN.olcumsuz        runs in a row without a measurement (L-5 accounts only)
-  gemini.dolu        Gemini quota reset <epoch> (read for doluluk.json only)
+  gemini.dolu        Gemini quota reset <epoch>, or a negative stamp if unknown (reporting only)
   doluluk.json       state and usage ratio of every account (format below)
 
 doluluk.json (AJA-6254). The pool rewrites it at the start and at the end of
@@ -73,7 +73,8 @@ The file never holds a password, token or e-mail address. Format:
 
 Sources: Claude NN.dolu, NN.giris, NN-<model>.dolu and NN.olcum (a measurement
 whose window has already reset is "ölçüm yok"). Codex 02: windows.primary of the
-probe file written by codex-02.sh. Gemini: gemini.dolu; Gemini has no ratio.
+probe file written by codex-02.sh. Gemini: gemini.dolu. An unknown reset is
+reported as "bilinmiyor". Gemini has no ratio.
 """
 import fcntl
 import hashlib
@@ -87,6 +88,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -768,10 +770,21 @@ def gemini_oturumu_yaz(sid):
             pass
 
 
+@contextmanager
+def gemini_durum_yazimi():
+    """Keep reporting write failures out of the Gemini result."""
+    try:
+        yield
+    except OSError:
+        with suppress(OSError):
+            log("GEMINI KOTA DURUMU YAZILAMADI")
+
+
 def gemini_calistir(args, claude_acilis, gemini_session=None):
     from gemini_kopru import UnsupportedClaudeOptions, command, translate
 
     cocuk = None
+    onceki_kota = oku("gemini.dolu")
 
     def durdur(signum, _frame):
         if cocuk and cocuk.poll() is None:
@@ -796,7 +809,15 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
         if sonuc.get("session_id"):
             gecis("gemini", "bütün Claude hesapları dolu")
         if kota:
-            gemini_acilis = simdi() + saniye if saniye else claude_acilis
+            if saniye:
+                gemini_acilis = simdi() + saniye
+                with gemini_durum_yazimi():
+                    dolu_yaz("gemini.dolu", gemini_acilis)
+            else:
+                with gemini_durum_yazimi(), Kilit():
+                    if oku("gemini.dolu") <= simdi():
+                        yaz("gemini.dolu", -time.time_ns())
+                gemini_acilis = claude_acilis
             kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
             return 1
         if sonuc["is_error"] and not sonuc.get("session_id"):
@@ -805,6 +826,10 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
             return 1
         if kod and not sonuc["is_error"]:
             sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
+        if not sonuc["is_error"] and onceki_kota < 0:
+            with gemini_durum_yazimi(), Kilit():
+                if oku("gemini.dolu") == onceki_kota:
+                    yaz("gemini.dolu", 0)
         emit(sonuc)
         return int(sonuc["is_error"])
     except UnsupportedClaudeOptions:
@@ -920,8 +945,13 @@ def doluluk_yaz():
         satirlar[-1]["oran_metni"] = "kullanılmaz"
         satirlar.append(codex_02_doluluk(t))
         g = oku("gemini.dolu")
-        satirlar.append(doluluk_satiri("gemini", "google", "dolu" if g > t else "açık",
-                                       "kota" if g > t else None, g if g > t else None))
+        if g < 0:
+            gemini = doluluk_satiri("gemini", "google", "bilinmiyor", "kota")
+        elif g > t:
+            gemini = doluluk_satiri("gemini", "google", "dolu", "kota", g)
+        else:
+            gemini = doluluk_satiri("gemini", "google", "açık")
+        satirlar.append(gemini)
         veri = {"surum": 1, "zaman": t, "zaman_metni": zaman_metni(t), "hesaplar": satirlar}
         os.makedirs(DURUM, exist_ok=True)
         fd, gecici = tempfile.mkstemp(prefix=".doluluk-", suffix=".tmp", dir=DURUM)
