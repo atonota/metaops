@@ -10,7 +10,12 @@ Kota okunamazsa betik 3 koduyla çıkar.
 Opus çalıştırıcısı, Paperclip'in gönderdiği komut satırı seçeneklerini ve iş metnini alır.
 Çalıştırıcı, Codex yanıt biçimini ve Paperclip'in çalışma izinlerini korumalıdır.
 Bu çalıştırıcı hazır olunca Paperclip bağlantısı ayrı bir ortamda denenebilir.
-Gemini geçişi için AJA-6248 işinin kota çıkışı gerekir.
+`--gemini-runner` verilirse betik Claude havuzunun kota çıkışını denetler.
+Opus çalıştırıcısı 75 koduyla çıkmalı.
+Hata akışında `CLAUDE_HAVUZ_HEPSI_DOLU en_erken=<epoch>` satırı bulunmalı.
+Opus çalıştırıcısı yanıt akışına yazdıysa betik Gemini çalıştırıcısını açmaz.
+Geçiş olursa Gemini çalıştırıcısı aynı iş metnini ve komut seçeneklerini alır.
+Bu seçenek, gerçek Paperclip bağlantısında henüz denenmedi.
 
 Yerel deneme komutu aşağıdadır.
 

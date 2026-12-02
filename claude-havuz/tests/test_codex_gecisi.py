@@ -74,25 +74,32 @@ class CodexBaslaticiTest(unittest.TestCase):
                 "ACCOUNT_ROOTS = {'02': root / '02'}\n"
                 "def probe(account):\n"
                 "    assert account == '02'\n"
-                "    return {'account': account, 'state': (root / 'state').read_text()}\n",
+                "    return {'account': account, 'state': (root / 'state').read_text().replace('all-full', 'subscription_wait').replace('other-75', 'subscription_wait')}\n",
                 encoding="utf-8",
             )
             codex = root / "codex"
             opus = root / "opus"
+            gemini = root / "gemini"
             for path, script in (
                 (codex, 'test "$CODEX_HOME" = "$CLAUDE_HAVUZ_DIR/02" || exit 1\nprintf "Codex 02: "; cat\n'),
-                (opus, 'printf "Claude Opus: "; cat\n'),
+                (opus, 'if [ "$(cat "$CLAUDE_HAVUZ_DIR/state")" = all-full ]; then '
+                 'printf "CLAUDE_HAVUZ_HEPSI_DOLU en_erken=1900000000\\n" >&2; exit 75; fi\n'
+                 'if [ "$(cat "$CLAUDE_HAVUZ_DIR/state")" = other-75 ]; then exit 75; fi\n'
+                 'printf "Claude Opus: "; cat\n'),
+                (gemini, 'printf "Gemini 4 Carbon: "; cat\n'),
             ):
                 path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
                 path.chmod(0o700)
             command = [
                 sys.executable, "-B", SPEC.origin,
                 "--probe", str(probe), "--opus-runner", str(opus),
+                "--gemini-runner", str(gemini),
                 "--", "exec", "--json", "-",
             ]
             env = {**os.environ, "CLAUDE_HAVUZ_DIR": str(root)}
             for state, expected in (
                 ("subscription_wait", "Claude Opus: örnek iş"),
+                ("all-full", "Gemini 4 Carbon: örnek iş"),
                 ("available", "Codex 02: örnek iş"),
             ):
                 with self.subTest(state=state):
@@ -103,3 +110,11 @@ class CodexBaslaticiTest(unittest.TestCase):
                     )
                     self.assertEqual(result.stdout, expected)
                     self.assertNotIn("provider_limit_wait", result.stderr)
+
+            (root / "state").write_text("other-75", encoding="utf-8")
+            result = subprocess.run(
+                command, input="örnek iş", capture_output=True, text=True,
+                env=env, timeout=5,
+            )
+            self.assertEqual(result.returncode, 75)
+            self.assertEqual(result.stdout, "")
