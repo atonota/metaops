@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.6",
+    "version": "1.2.7",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -44,7 +44,8 @@
       "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
       "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
-      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi."
+      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
+      "1.2.7 (AJA-6318): \"Birleşme adımı\" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır."
     ]
   },
   "root_cause": {
@@ -534,6 +535,22 @@
       "Sonra en çok işi açan PR gelir.",
       "Sonra en eski hazır PR gelir."
     ]
+  },
+  "merge_step": {
+    "rules": [
+      "K-13",
+      "K-14",
+      "K-15"
+    ],
+    "owner": "committer",
+    "steps": [
+      "Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa PR yazara döner (K-02).",
+      "Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç kırmızıysa PR yazara döner (K-03).",
+      "Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında `gh pr merge` kullanılır.",
+      "Committer hedef dalın CI sonucunu denetler. Sonuç kırmızıysa geri alma PR'ı açar (K-16).",
+      "Committer sürüm notu satırını ekler."
+    ],
+    "after_merge": "Birleşmeden sonra ayrı iş açılmaz. Birleşmiş PR için karar K-19 olur ve iş yoktur."
   },
   "ci_rules": [
     {

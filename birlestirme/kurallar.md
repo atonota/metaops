@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.6. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.7. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -455,6 +455,22 @@ Bu kural şu koşulda çalışır:
 
 Committer PR'ı `gh pr merge --merge` komutuyla birleştirir ve RTE'ye bildirir.
 
+### Birleşme adımı
+
+Bu bölüm K-13, K-14 ve K-15 kuralları için geçerlidir. Karar betiği bu kurallarda tek bir adım yazar. Adımın sahibi Committer olur. Adım karar çıktısında `steps` alanındadır.
+
+Committer beş işi tek çalışmada bu sırayla yapar:
+
+1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer durur. PR yazara döner (K-02).
+2. Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç yeşil olmalıdır. Sonuç kırmızıysa Committer durur. PR yazara döner (K-03).
+3. Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında Committer `gh pr merge` komutunu kullanır. Dal 1. işte güncellendiyse komuttaki commit kodu yeni son commit olur.
+4. Committer hedef dalın CI sonucunu denetler. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16).
+5. Committer sürüm notu satırını ekler.
+
+Birleşmeden sonra ayrı iş açılmaz. Karar betiği birleşmiş PR için K-19 verir. K-19 kararında iş yoktur.
+
+Dal güncellemesi kabulü düşürmez (K-11). Committer dalı erken güncellemez. Dal birleşmeden hemen önce güncellenir.
+
 ### K-16
 
 Bu kural şu koşulda çalışır:
@@ -707,3 +723,4 @@ Diğer her şey aynı kalır:
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
 - 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
+- 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.

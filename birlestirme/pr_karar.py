@@ -314,11 +314,36 @@ def decide(pr, settings, main_ci_red=False):
         return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
+    one_step = " Committer birleşme adımındaki beş işi tek çalışmada sırayla yapar."
+    gh_merge = merge_steps(pr, base, "Committer PR'ı birleştirir: `gh pr merge %s -R %s --merge --match-head-commit <son commit>`. "
+                           "Dal 1. işte güncellenmediyse son commit %s olur." % (pr["number"], pr["repo"], pr.get("head") or ""))
     if not in_propr or protected or (main_ci_red and allow_forward_fix):
-        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
+        return decision("K-14", note + "Committer PR'ı gh ile birleştirir." + one_step, "Committer",
+                        command=merge_command, steps=gh_merge, **strict)
     if settings.get("propr_merge_access") != "ready":
-        return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
-    return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
+        return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil." + one_step,
+                        "Committer", command=merge_command, steps=gh_merge)
+    return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır." + one_step, "Committer", tool="ProPR",
+                    steps=merge_steps(pr, base, "Committer PR'ı birleştirir. Birleştirmeyi ProPR yapar."))
+
+
+def merge_steps(pr, base, merge_work):
+    """The single merge step of K-13, K-14 and K-15 (AJA-6318).
+
+    Nothing is opened after the merge. The Committer does all five tasks in one run.
+    """
+    repo, number = pr["repo"], pr["number"]
+    return [
+        "Committer dalı `git merge origin/%s` ile günceller ve gönderir. Dal güncelse bu iş atlanır. "
+        "Çakışma çıkarsa Committer durur ve PR yazara döner (K-02)." % base,
+        "Committer birleşmiş hâlin CI sonucunun yeşil olduğunu denetler: "
+        "`gh pr checks %s --repo %s --watch --fail-fast`. Sonuç kırmızıysa Committer durur ve PR yazara döner (K-03)."
+        % (number, repo),
+        merge_work,
+        "Committer %s dalının CI sonucunu denetler: `gh run list --repo %s --branch %s --event push --limit 1`. "
+        "Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16)." % (base, repo, base),
+        "Committer sürüm notu satırını aynı çalışmada ekler. Bu iş için ayrı iş açılmaz.",
+    ]
 
 
 def stale_copy_decision(status):
@@ -1114,6 +1139,8 @@ def report(results, as_json):
         for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
+        for n, step in enumerate(r.get("steps") or (), 1):
+            print("    %d. %s" % (n, step))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
     return 0
 
