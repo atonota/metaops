@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import sys
+import time
 
 args = sys.argv[1:]
 if args[args.index("--input-format") + 1] != "stream-json":
@@ -20,6 +21,7 @@ if "--settings" in args:
     data.update(settings_path=settings, settings_mode=stat.S_IMODE(os.stat(settings).st_mode))
 with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
     record.write(json.dumps(data) + "\n")
+time.sleep(float(os.environ.get("FAKE_AGY_SLEEP", "0")))
 scenario = os.environ.get("FAKE_AGY_SCENARIO", "success")
 if scenario == "startup-error":
     print("Error: fixture startup failed", file=sys.stderr)
