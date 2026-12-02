@@ -30,6 +30,8 @@ session = "12345678-1234-4234-8234-123456789abc"
 print(json.dumps({"event": "init", "conversation_id": session, "init": {"cwd": os.getcwd()}}))
 if scenario == "quota":
     print("Individual quota reached. Resets in 0h10m0s", file=sys.stderr)
+elif scenario == "quota_unknown":
+    print("Individual quota reached.", file=sys.stderr)
 elif scenario == "error":
     print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "fixture failure"}}))
 else:

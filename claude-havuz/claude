@@ -21,6 +21,8 @@ on macOS and in a Linux container:
   MEMORY_HOME, MEMORY_MCP_CONFIG, MEMORY_SECRET_FILE  shared memory wiring
   CLAUDE_HAVUZ_SINIRLAR   limits file for L-2, L-3 and L-4 (default <dir>/sinirlar.json)
   CLAUDE_HAVUZ_YUK_TEST   tests only: replaces the measured 1-minute load
+  CLAUDE_HAVUZ_CODEX_02   Codex 02 probe file (default
+                          ~/.config/claude-denetim/codex-02-availability.json)
   CLAUDE_HAVUZ_DENEME_AJANLAR  agent ids in trial mode (default: Team A PO)
   CLAUDE_HAVUZ_DENEME_KLASOR   empty folder for trial mode runs
 
@@ -53,6 +55,37 @@ Markers in <dir>/durum:
   NN.giris           login broken until <epoch>
   NN.olcum           last weekly measurement (JSON: oran, yenilenme, durum, zaman)
   NN.olcumsuz        runs in a row without a measurement (L-5 accounts only)
+  gemini.dolu        Gemini quota reset <epoch>, or a negative stamp if unknown (reporting only)
+  doluluk.json       state and usage ratio of every account (format below)
+
+doluluk.json (AJA-6254). The pool rewrites it at the start and at the end of
+every run. There is no separate timer. RTE monitoring (AJA-6231) reads it.
+The file never holds a password, token or e-mail address. Format:
+
+  {"surum": 1, "zaman": <epoch>, "zaman_metni": "<ISO time>",
+   "hesaplar": [<row>, ...]}
+
+  row fields:
+    saglayici     "claude", "codex" or "gemini"
+    hesap         "01".."06" for Claude, "01" or "02" for Codex, "google" for Gemini
+    durum         "açık"        usable now
+                  "dolu"        quota full (or Claude login broken) until "acilis"
+                  "kullanılmaz" never selected: Codex 01 always, Claude 01
+                                while CLAUDE_HAVUZ_01 or its L-5 entry closes it
+                  "bilinmiyor"  the source cannot be read (Codex 02 probe file)
+    neden         why "durum" is set, e.g. "kota", "giris", "olcum", "pencere yenilendi"
+    acilis        reopening <epoch> when "dolu", else null
+    acilis_metni  the same time as ISO text in CLAUDE_HAVUZ_TZ, else null
+    oran          used part of the quota window, 0..1, or null
+    oran_metni    "yüzde N kullanıldı", or "ölçüm yok" when the source has no
+                  ratio; nothing is estimated
+    olcum_zamani  <epoch> of the measurement behind "oran", or null
+    dolu_modeller Claude only: {model: <epoch>} for model-specific limits
+
+Sources: Claude NN.dolu, NN.giris, NN-<model>.dolu and NN.olcum (a measurement
+whose window has already reset is "ölçüm yok"). Codex 02: windows.primary of the
+probe file written by codex-02.sh. Gemini: gemini.dolu. An unknown reset is
+reported as "bilinmiyor". Gemini has no ratio.
 """
 import fcntl
 import hashlib
@@ -66,6 +99,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -94,6 +128,8 @@ SINIRLAR = os.environ.get("CLAUDE_HAVUZ_SINIRLAR", os.path.join(D, "sinirlar.jso
 LOG = os.path.join(D, "havuz.log")
 GEMINI = os.environ.get("CLAUDE_HAVUZ_GEMINI") == "1"
 GEMINI_BIN = os.environ.get("GEMINI_GERCEK_BIN", os.path.join(HOME, ".gemini/bin/agy"))
+CODEX_02 = os.environ.get("CLAUDE_HAVUZ_CODEX_02",
+                          os.path.join(HOME, ".config/claude-denetim/codex-02-availability.json"))
 LOG_MAX = 1024 * 1024
 VARSAYILAN_SURE = 6 * 3600       # used only when the reset time cannot be read
 GIRIS_SURE = 24 * 3600
@@ -808,10 +844,21 @@ def gemini_oturumu_yaz(sid):
             pass
 
 
+@contextmanager
+def gemini_durum_yazimi():
+    """Keep reporting write failures out of the Gemini result."""
+    try:
+        yield
+    except OSError:
+        with suppress(OSError):
+            log("GEMINI KOTA DURUMU YAZILAMADI")
+
+
 def gemini_calistir(args, claude_acilis, gemini_session=None):
     from gemini_kopru import UnsupportedClaudeOptions, command, translate
 
     cocuk = None
+    onceki_kota = oku("gemini.dolu")
 
     def durdur(signum, _frame):
         if cocuk and cocuk.poll() is None:
@@ -836,7 +883,15 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
         if sonuc.get("session_id"):
             gecis("gemini", "bütün Claude hesapları dolu")
         if kota:
-            gemini_acilis = simdi() + saniye if saniye else claude_acilis
+            if saniye:
+                gemini_acilis = simdi() + saniye
+                with gemini_durum_yazimi():
+                    dolu_yaz("gemini.dolu", gemini_acilis)
+            else:
+                with gemini_durum_yazimi(), Kilit():
+                    if oku("gemini.dolu") <= simdi():
+                        yaz("gemini.dolu", -time.time_ns())
+                gemini_acilis = claude_acilis
             kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
             return 1
         if sonuc["is_error"] and not sonuc.get("session_id"):
@@ -845,6 +900,10 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
             return 1
         if kod and not sonuc["is_error"]:
             sonuc.update(is_error=True, result="Gemini exited with code %s" % kod)
+        if not sonuc["is_error"] and onceki_kota < 0:
+            with gemini_durum_yazimi(), Kilit():
+                if oku("gemini.dolu") == onceki_kota:
+                    yaz("gemini.dolu", 0)
         emit(sonuc)
         return int(sonuc["is_error"])
     except UnsupportedClaudeOptions:
@@ -865,7 +924,135 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
                 cocuk.wait()
 
 
+def zaman_metni(epoch):
+    if epoch is None:
+        return None
+    tz = ZoneInfo(TZ) if ZoneInfo is not None else None
+    return datetime.fromtimestamp(epoch, tz).astimezone(tz).isoformat(timespec="seconds")
+
+
+def doluluk_satiri(saglayici, hesap, durum, neden=None, acilis=None, oran=None, olcum_zamani=None):
+    if oran is not None:
+        oran = round(oran, 4)
+    return {
+        "saglayici": saglayici,
+        "hesap": hesap,
+        "durum": durum,
+        "neden": neden,
+        "acilis": acilis,
+        "acilis_metni": zaman_metni(acilis),
+        "oran": oran,
+        "oran_metni": "yüzde %d kullanıldı" % round(oran * 100) if oran is not None else "ölçüm yok",
+        "olcum_zamani": olcum_zamani,
+    }
+
+
+def claude_doluluk(n, l5, t):
+    o = olcum_oku(n) or {}
+    oran = sayi(o.get("oran"))
+    yenilenme = sayi(o.get("yenilenme"))
+    if oran is not None and not (0 <= oran <= 1):
+        oran = None
+    if yenilenme is not None and yenilenme <= t:
+        oran = None
+    olcum_zamani = int(sayi(o.get("zaman"))) if oran is not None and sayi(o.get("zaman")) else None
+
+    modeller = {m: oku("%s-%s.dolu" % (n, m)) for m in MODELLER}
+    modeller = {m: e for m, e in modeller.items() if e > t}
+    nedenler = [(oku(n + ".dolu"), "kota"), (oku(n + ".giris"), "giris"),
+                (olcum_acilisi(n, l5, t), "olcum")]
+    if MODELLER and len(modeller) == len(MODELLER):
+        nedenler.append((min(modeller.values()), "kota"))
+    acilis, neden = max(nedenler, key=lambda x: x[0])
+    if acilis > t:
+        satir = doluluk_satiri("claude", n, "dolu", neden, acilis, oran, olcum_zamani)
+    elif (n == "01" and not IZIN_01) or not sahip_acik(n, l5):
+        satir = doluluk_satiri("claude", n, "kullanılmaz", "sahip hesabı kapalı", None, oran, olcum_zamani)
+    else:
+        satir = doluluk_satiri("claude", n, "açık", None, None, oran, olcum_zamani)
+    satir["dolu_modeller"] = modeller
+    return satir
+
+
+def codex_02_doluluk(t):
+    try:
+        with open(CODEX_02) as fh:
+            veri = json.load(fh)
+        if not isinstance(veri, dict):
+            raise ValueError("nesne degil")
+    except (OSError, ValueError):
+        return doluluk_satiri("codex", "02", "bilinmiyor", "kaynak okunamadı")
+    pencereler = veri.get("windows") if isinstance(veri.get("windows"), dict) else {}
+    birincil = pencereler.get("primary") if isinstance(pencereler.get("primary"), dict) else {}
+    yuzde = birincil.get("usedPercent")
+    reset = birincil.get("resetsAt")
+    reset = reset if type(reset) is int else None
+    oran = yuzde / 100.0 if type(yuzde) is int and 0 <= yuzde <= 100 else None
+    if reset is not None and reset <= t:
+        oran = None
+    zaman = sayi(veri.get("observed_at_unix"))
+    olcum_zamani = int(zaman) if oran is not None and zaman else None
+    state = veri.get("state")
+    if state == "available":
+        return doluluk_satiri("codex", "02", "açık", None, None, oran, olcum_zamani)
+    if state in ("subscription_wait", "handoff_margin"):
+        resetler = [p.get("resetsAt") for p in pencereler.values() if isinstance(p, dict)
+                    and type(p.get("resetsAt")) is int and type(p.get("usedPercent")) is int
+                    and p["usedPercent"] >= 95]
+        acilis = max(resetler) if resetler else reset
+        if acilis is not None and acilis <= t:
+            return doluluk_satiri("codex", "02", "açık", "pencere yenilendi", None, oran, olcum_zamani)
+        return doluluk_satiri("codex", "02", "dolu", "kota", acilis, oran, olcum_zamani)
+    return doluluk_satiri("codex", "02", "bilinmiyor", "kaynak durumu %s" % state
+                          if isinstance(state, str) and re.fullmatch(r"[a-z_]{1,40}", state)
+                          else "kaynak durumu okunamadı", None, oran, olcum_zamani)
+
+
+def doluluk_yaz():
+    """Rewrite durum/doluluk.json. Errors are logged and never break the run."""
+    try:
+        t = simdi()
+        l5 = hesap_ayarlari()
+        claude = sorted(set(["01"] + HESAPLAR))
+        satirlar = [claude_doluluk(n, l5, t) for n in claude]
+        satirlar.append(doluluk_satiri("codex", "01", "kullanılmaz", "Codex 01 hiçbir sırada kullanılmaz"))
+        satirlar[-1]["oran_metni"] = "kullanılmaz"
+        satirlar.append(codex_02_doluluk(t))
+        g = oku("gemini.dolu")
+        if g < 0:
+            gemini = doluluk_satiri("gemini", "google", "bilinmiyor", "kota")
+        elif g > t:
+            gemini = doluluk_satiri("gemini", "google", "dolu", "kota", g)
+        else:
+            gemini = doluluk_satiri("gemini", "google", "açık")
+        satirlar.append(gemini)
+        veri = {"surum": 1, "zaman": t, "zaman_metni": zaman_metni(t), "hesaplar": satirlar}
+        os.makedirs(DURUM, exist_ok=True)
+        fd, gecici = tempfile.mkstemp(prefix=".doluluk-", suffix=".tmp", dir=DURUM)
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump(veri, fh, ensure_ascii=False, indent=1)
+            os.replace(gecici, os.path.join(DURUM, "doluluk.json"))
+        except BaseException:
+            try:
+                os.remove(gecici)
+            except OSError:
+                pass
+            raise
+    except Exception as e:
+        log("DOLULUK YAZILAMADI %s" % e)
+
+
 def main():
+    if sys.argv[1:2] not in (["--version"], ["-v"]):
+        doluluk_yaz()
+    try:
+        return calis()
+    finally:
+        doluluk_yaz()
+
+
+def calis():
     args = sys.argv[1:]
     if args[:1] in (["--version"], ["-v"]):
         os.execv(GERCEK, [GERCEK] + args)
