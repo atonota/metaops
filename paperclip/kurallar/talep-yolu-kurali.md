@@ -2,26 +2,35 @@
 
 Bu kural proje sahibinin 3 Aralık 2026 Perşembe günkü kararıdır. Kaynak iş AJA-6844 kaydıdır. Kuralı yalnız proje sahibinin yeni kararı değiştirir.
 
-İş tek bir yoldan akar:
+Proje sahibi zinciri 3 Aralık 2026 Perşembe saat 21.00'de kendi sözüyle belirledi. Orkestratör, proje sahibinin isteğini takımlara taşıyan ajandır.
 
-1. Proje sahibi talebini orkestratöre söyler.
-2. Orkestratör talebi yalın dille SAFe takımına yazar. Talebi "Team SAFe Business Owner" ajanı alır.
-3. SAFe takımı işi Scrum takımlarına dağıtır.
-4. Scrum takımları işi yapar.
+### İş aşağı nasıl iner?
 
-Orkestratör, proje sahibinin talebini takımlara taşıyan ajandır.
+1. Proje sahibi isteğini orkestratöre söyler.
+2. Orkestratör isteği "Team SAFe Business Owner" ajanına iletir.
+3. Business Owner isteği değerlendirir ve SAFe takımına iletir.
+4. SAFe takımı isteği değerlendirir ve Scrum takımlarına iletir.
+5. Scrum takımları işi yapar.
 
-### Soru zinciri
+### Sonuç yukarı nasıl çıkar?
 
-Proje sahibi soru yolunu 3 Aralık 2026 Perşembe akşamı belirledi. Soru şu sırayla gider:
+1. Scrum takımları sonucu SAFe takımına bildirir.
+2. SAFe takımı sonucu değerlendirir ve orkestratöre bildirir.
+3. Orkestratör sonucu değerlendirir ve proje sahibine bildirir.
 
-1. Scrum takımı sorusunu SAFe takımına sorar.
-2. SAFe takımı cevaplayamazsa soruyu orkestratöre sorar.
-3. Orkestratör cevaplayamazsa ya da karar gerekiyorsa proje sahibine sorar.
+### Değerlendirme kuralı
 
-Cevap aynı yoldan geri döner. Orkestratör cevabı SAFe takımına yazar. SAFe takımı cevabı Scrum takımına iletir.
+- Her basamak gelen işi değerlendirir.
+- İş kabul görmezse bir önceki basamağa geri döner.
+- Örneğin SAFe takımı bir Scrum sonucunu eksik bulur. SAFe takımı sonucu Scrum takımına geri gönderir. Sonucu orkestratöre iletmez.
 
-Sunucu bilgisi gereken sorular da bu yoldan gider. Sunucuyu orkestratör okur. Orkestratör cevabı SAFe takımına yazar.
+### Sorular da aynı yoldan gider
+
+- Scrum takımı sorusunu SAFe takımına sorar.
+- SAFe takımı cevaplayamazsa soruyu orkestratöre sorar.
+- Orkestratör cevaplayamazsa ya da karar gerekiyorsa proje sahibine sorar.
+- Cevap aynı yoldan geri iner.
+- Sunucu bilgisi gerekirse sunucuyu orkestratör okur. Orkestratör cevabı SAFe takımına yazar.
 
 ### Scrum takımları için
 

@@ -243,10 +243,14 @@ class TestKosul3KuralDosyasi(Base):
             self.assertEqual(sum(1 for line in lines if line.startswith("## ")), 1)
             self.assertNotIn("```", "\n".join(lines))
 
-    def test_talep_rule_has_question_chain(self):
-        # AJA-6967: owner set the question chain on 3 December 2026 (AJA-6844).
+    def test_talep_rule_has_evaluation_rule(self):
+        # AJA-7014: owner corrected the chain at 21.00 on 3 December 2026 (AJA-6845).
         lines = rule_lines(1)
-        self.assertEqual(lines.count("### Soru zinciri"), 1)
+        self.assertEqual(lines.count("### Değerlendirme kuralı"), 1)
+        self.assertEqual(lines.count("### İş aşağı nasıl iner?"), 1)
+        self.assertEqual(lines.count("### Sonuç yukarı nasıl çıkar?"), 1)
+        self.assertEqual(lines.count("### Sorular da aynı yoldan gider"), 1)
+        self.assertNotIn("### Soru zinciri", lines)
         self.assertNotIn("Proje sahibinin onayına", "\n".join(lines))
 
     def test_inserted_blocks_equal_rule_files(self):
