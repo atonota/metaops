@@ -160,7 +160,7 @@ class AuthorRecordAfterBaseUpdate(unittest.TestCase):
         self.assert_record_dropped()
 
     def test_merge_that_is_not_based_on_the_taken_commit_drops_author_record(self):
-        self.github[f"repos/{REPO}/compare/{M}...{B}"]["behind_by"] = 1
+        self.github[f"repos/{REPO}/compare/{M}...{B}"]["merge_base_commit"] = {"sha": O}
         self.assert_record_dropped()
 
     def test_malformed_record_head_drops_author_record(self):
