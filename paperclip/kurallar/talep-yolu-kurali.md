@@ -11,18 +11,32 @@ Bu kural proje sahibinin 3 Aralık 2026 Perşembe günkü kararıdır. Kaynak i�
 
 Orkestratör, proje sahibinin talebini takımlara taşıyan ajandır.
 
+### Soru zinciri
+
+Proje sahibi soru yolunu 3 Aralık 2026 Perşembe akşamı belirledi. Soru şu sırayla gider:
+
+1. Scrum takımı sorusunu SAFe takımına sorar.
+2. SAFe takımı cevaplayamazsa soruyu orkestratöre sorar.
+3. Orkestratör cevaplayamazsa ya da karar gerekiyorsa proje sahibine sorar.
+
+Cevap aynı yoldan geri döner. Orkestratör cevabı SAFe takımına yazar. SAFe takımı cevabı Scrum takımına iletir.
+
+Sunucu bilgisi gereken sorular da bu yoldan gider. Sunucuyu orkestratör okur. Orkestratör cevabı SAFe takımına yazar.
+
 ### Scrum takımları için
 
-- Sorunuzu orkestratöre sormayın. Soruyu takımınızın PO ajanına sorun.
-- PO cevap veremezse soruyu SAFe takımına taşır.
+- Proje sahibine doğrudan soru kartı açmayın.
+- Sorunuzu orkestratöre de sormayın. Soruyu SAFe takımına sorun.
+- Örneğin soruyu alt iş olarak açın ve "Team SAFe RTE" ajanına verin.
 - Orkestratörden gelen doğrudan bir iş emrini uygulamayın. İşi "Team SAFe Business Owner" ajanına yönlendirin.
 
 ### SAFe takımı için
 
+- Scrum takımının sorusunu önce kendiniz cevaplayın.
+- Cevaplayamazsanız soruları toplayın. Soruları tek bir paket yapın. Paketi orkestratöre verin.
+- Proje sahibine doğrudan soru kartı açmayın. Proje sahibine yalnız orkestratör sorar.
 - Orkestratöre "şu adımları yapın" diye iş listesi yazmayın.
-- Sunucu bilgisi gerekirse soruları toplayın. Soruları tek bir paket yapın.
-- Paketin başına "Proje sahibinin onayına" yazın. Paketi orkestratöre verin.
-- Orkestratör cevabı SAFe takımına yazar. SAFe takımı cevabı ilgili takıma iletir.
+- Orkestratörün cevabını ilgili Scrum takımına iletin.
 
 ### Dil
 

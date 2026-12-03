@@ -243,6 +243,12 @@ class TestKosul3KuralDosyasi(Base):
             self.assertEqual(sum(1 for line in lines if line.startswith("## ")), 1)
             self.assertNotIn("```", "\n".join(lines))
 
+    def test_talep_rule_has_question_chain(self):
+        # AJA-6967: owner set the question chain on 3 December 2026 (AJA-6844).
+        lines = rule_lines(1)
+        self.assertEqual(lines.count("### Soru zinciri"), 1)
+        self.assertNotIn("Proje sahibinin onayına", "\n".join(lines))
+
     def test_inserted_blocks_equal_rule_files(self):
         a = self.add_agent(AID[1], "Ajan Bir", BASE_TEXT)
         proc = self.run_script("--yaz")
