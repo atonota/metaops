@@ -230,7 +230,7 @@ class GeneratorKeepsRecord(unittest.TestCase):
             _, _, *rest = path.split("/")
             return {"comments": comments, "runs": [], "activity": [], "": issue}[rest[0] if rest else ""]
 
-        return pr_kayit_uret.build_records([(REPO, pr)], existing, "company", {"committer"}, read)
+        return pr_kayit_uret.build_records([(REPO, pr)], existing, "company", {"committer"}, read, freeze=False)
 
     def test_record_for_an_earlier_head_is_kept_without_a_transition_entry(self):
         record = {"issue_id": "AJA-1", "author_agent_id": "dev", "head": A}
@@ -266,7 +266,7 @@ class GeneratorKeepsRecord(unittest.TestCase):
                 self.assertEqual(registry, {key: record})
                 self.assertEqual(transition, {})
 
-    def test_invalid_or_conflicting_record_is_dropped_with_a_reason(self):
+    def test_earlier_record_is_dropped_without_its_claim_or_with_another_author(self):
         record = {"issue_id": "AJA-1", "author_agent_id": "dev", "head": A}
         other = dict(claim("someone-else"), issueId="AJA-1")
         for existing, comments in (
@@ -281,7 +281,7 @@ class GeneratorKeepsRecord(unittest.TestCase):
                 with redirect_stderr(stderr):
                     registry, transition = self.build(existing, comments)
                 if existing:
-                    self.assertRegex(stderr.getvalue(), rf"{KEY}.*silindi.*\S")
+                    self.assertRegex(stderr.getvalue(), rf"{KEY}.*çıktıya alınmadı.*\S")
                 self.assertNotIn(KEY, registry)
                 self.assertEqual(transition, {})
 
