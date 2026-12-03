@@ -95,6 +95,9 @@ if scenario.startswith("limit_then_hang:"):
 if scenario.startswith("limit:"):
     emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit:"):]})
     sys.exit(1)
+if scenario == "generic_failure":
+    emit({"type": "result", "subtype": "success", "is_error": True, "result": "The command failed"})
+    sys.exit(1)
 if scenario == "auth":
     emit({"type": "result", "subtype": "success", "is_error": True, "result": "Invalid API key · Please run /login"})
     sys.exit(1)

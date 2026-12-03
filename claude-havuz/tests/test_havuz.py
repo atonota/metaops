@@ -1400,6 +1400,34 @@ class ReddedilenSinirOlayi(AyniCalismadaGecis):
         self.assertIsNone(sonuc["r"], "no reopening time for a wait")
         self.assertEqual(sonuc["sid"], "s-03")
 
+    def allowed_ile_basarisiz_calisma(self):
+        p = self.calistir("generic_failure", dolu="", extra={"FAKE_RATE": "0.25"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("The command failed", p.stdout)
+        self.assertEqual(self.used_accounts(), ["02"])
+        return p
+
+    def test_allowed_event_stays_out_of_stdout(self):
+        p = self.allowed_ile_basarisiz_calisma()
+        self.assertNotIn("rate_limit_event", [o["type"] for o in self.olaylar(p.stdout)])
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_allowed_event_does_not_signal_a_limit_on_failed_run(self):
+        p = self.allowed_ile_basarisiz_calisma()
+        js = (
+            "import {isClaudeTransientUpstreamError,parseClaudeStreamJson,"
+            "extractClaudeRetryNotBefore} from %s;"
+            "const s=process.argv[1];"
+            "const i={parsed:parseClaudeStreamJson(s).resultJson,stdout:s,"
+            "stderr:process.argv[2],errorMessage:null};"
+            "console.log(JSON.stringify([isClaudeTransientUpstreamError(i),"
+            "extractClaudeRetryNotBefore(i)]));"
+        ) % json.dumps(PAPERCLIP_PARSE)
+        out = subprocess.run(["node", "--input-type=module", "-e", js, p.stdout, p.stderr],
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [False, None])
+
     def test_04_all_full_still_sends_the_limit_line_with_earliest_time(self):
         p = self.calistir("limit:" + self.LIMIT_5H, dolu="02 03")
         self.assertEqual(p.returncode, HEPSI_DOLU_KODU, p.stdout + p.stderr)
