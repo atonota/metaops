@@ -129,3 +129,87 @@ class IsAcTest(DevirTestBase):
     def test_karar_sozlesmesi(self):
         for ad in ("gh", "PR_FIELDS", "load_settings", "decide"):
             self.assertTrue(hasattr(pr_karar, ad), ad)
+
+
+class DevirHazirlikTest(DevirTestBase):
+    def setUp(self):
+        super().setUp()
+        self.is_kaydi("a", [])
+        self.fake.get_responses["/api/issues/AJA-1234"][1]["description"] = (
+            f"pr-isi: {PR}\nadim: gelistirme"
+        )
+        self.raw = {
+            "number": 71, "headRefOid": "abc", "baseRefName": "main", "state": "OPEN",
+            "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "labels": [], "statusCheckRollup": [{"name": "lint", "conclusion": "SUCCESS"}],
+        }
+
+    def devir(self, alici="b", *, geride=False):
+        hata = io.StringIO()
+        ortam = {"PAPERCLIP_API_URL": self.fake.url, "PAPERCLIP_API_KEY": "sahte"}
+        with patch.dict(os.environ, ortam), patch.object(
+            pr_karar, "gh", return_value=self.raw
+        ) as github, patch.object(
+            pr_karar, "behind_base", return_value=geride
+        ), redirect_stdout(io.StringIO()), redirect_stderr(hata):
+            kod = devir.main(["AJA-1234", "--kime", alici, "--yorum", self.yorum])
+        return kod, hata.getvalue(), github
+
+    def ret(self, ayrinti, alici="b", *, geride=False):
+        kod, hata, _ = self.devir(alici, geride=geride)
+        self.assertEqual(kod, 1, hata)
+        self.assertIn("T-6", hata)
+        self.assertIn(ayrinti, hata)
+        self.assertEqual(self.fake.writes(), [])
+
+    def test_kirmizi_ci_qa_ve_incelemeye_devredilmez(self):
+        self.raw["statusCheckRollup"][0]["conclusion"] = "FAILURE"
+        self.ret("lint")
+        self.ret("lint", "c")
+
+    def test_cakisma_qa_devri_reddedilir(self):
+        self.raw["mergeable"] = "CONFLICTING"
+        self.ret("git merge origin/main")
+
+    def test_blocked_ve_denetim_yoksa_nedeni_yazar(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        self.raw["statusCheckRollup"] = []
+        self.ret("denetim yok")
+
+    def test_blocked_ve_geride_dal_qa_ekibine_devredilmez(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        self.ret("Dal güncel değil.", geride=True)
+
+    def test_blocked_ve_geride_dal_committer_ekibine_devredilir(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        kod, hata, github = self.devir("c", geride=True)
+        self.assertEqual(kod, 0, hata)
+        github.assert_called_once()
+        yazma, = self.fake.writes()
+        self.assertEqual(yazma["method"], "PATCH")
+        self.assertEqual(yazma["body"]["assigneeAgentId"], "c")
+
+    def test_clean_ve_denetim_yoksa_qa_devri_reddedilir(self):
+        self.raw["statusCheckRollup"] = []
+        self.ret("denetim yok")
+
+    def test_girintili_pr_satiri_denetlenir(self):
+        self.fake.get_responses["/api/issues/AJA-1234"][1]["description"] = (
+            f"  pr-isi: {PR}\nadim: gelistirme"
+        )
+        self.raw["statusCheckRollup"][0]["conclusion"] = "FAILURE"
+        self.ret("lint")
+
+    def test_yesil_ve_guncel_pr_qa_ekibine_devredilir(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        kod, hata, github = self.devir()
+        self.assertEqual(kod, 0, hata)
+        github.assert_called_once()
+        yazma, = self.fake.writes()
+        self.assertEqual(yazma["method"], "PATCH")
+        self.assertEqual(yazma["body"]["assigneeAgentId"], "b")
+
+    def test_po_devrinde_github_okunmaz(self):
+        kod, hata, github = self.devir("d")
+        self.assertEqual(kod, 0, hata)
+        github.assert_not_called()
