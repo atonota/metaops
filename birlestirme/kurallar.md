@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.8. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -342,6 +342,30 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 `secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır.
 
 Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
+
+#### Temiz hedef dal birleşmesinde onay korunur
+
+Betik onayı temiz bir hedef dal birleşmesinde korur. Hedef dal PR'ın birleşeceği daldır. Örneğin Committer dalı `git merge origin/main` ile günceller. Bu commit kodu değiştirmez. SecOps aynı farkı ikinci kez incelemez.
+
+Betik onayı yalnız şu yedi koşulun hepsi tutarsa korur:
+
+1. Son commit iki ebeveynli bir birleşme commit'idir.
+2. Birinci ebeveyn zinciri onaylı commit'e ulaşır. Aradaki her commit de bu koşulları sağlar. Zincir en çok 5 adım olur.
+3. İkinci ebeveyn hedef dalın geçmişindedir. Betik bunu GitHub'dan okur. Betik yerel dala güvenmez.
+4. Commit'in ağacı `git merge-tree --write-tree` çıktısına eşittir. Betik komuta birinci ve ikinci ebeveyni verir.
+5. PR'ın riskli yoldaki farkı onaylı commit'teki farkla aynıdır.
+6. Onaylı commit'te tek bir başarılı `secops/approval` durumu vardır. Açıklama aynı PR numarasını ve hedef dalı taşır.
+7. PR'da `secops-onay` etiketi vardır.
+
+Bir koşul tutmazsa karar K-09 olur. Betik bir şeyi okuyamazsa da karar K-09 olur. Örneğin `git merge-tree` çalışmazsa betik onayı yok sayar.
+
+Elle çakışma çözülen birleşmede onay korunmaz. Gizli ek değişiklik taşıyan birleşmede de onay korunmaz. Bu iki durumda commit'in ağacı komutun çıktısından farklıdır.
+
+Betik 5. koşulda riskli dosyalardaki değişen satırlara ve çevresindeki üçer satıra bakar. Hedef dal aynı dosyanın uzak bir yerini değiştirdiyse fark aynı kalır. Hedef dal değişen satırın hemen yanını değiştirdiyse fark aynı sayılmaz. SecOps bu durumda yeni commit'i inceler.
+
+Betik commit'leri GitHub'dan geçici bir klasöre indirir. Betik çalışma klasörünüzdeki depoyu okumaz.
+
+K-16 bu istisnayı kullanmaz. K-16 düzeltmeli geri almada onayı yine son commit'te arar.
 
 Betik, adı değişen dosyanın eski ve yeni yolunu denetler.
 Bu denetim K-09 ve K-21 için geçerlidir.
@@ -733,3 +757,4 @@ Diğer her şey aynı kalır:
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-6666): K-09, temiz hedef dal birleşmesinde SecOps onayını korur. Betik yedi koşulu kendisi denetler. Bir koşul tutmazsa ya da betik bir şeyi okuyamazsa karar K-09 olur. K-16 değişmedi. Karar Team SAFe RTE'nindir (AJA-6643).

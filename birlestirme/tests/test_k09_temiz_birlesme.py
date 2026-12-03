@@ -179,6 +179,14 @@ class KeptApproval(Case):
             self.assertIs(pr_karar.secops_at_head(self.pull(), LABEL), False)
             self.assertIs(pr_karar.secops_at_head(self.pull(self.approved), LABEL), True)
 
+    def test_main_changed_a_far_part_of_the_same_risky_file(self):
+        # The change of the pull request in the risky file is the same, line for line.
+        d = self.depot
+        d.main = d.commit({**START, RISKY: ci_text(l18="main satiri")}, self.start)
+        head = d.clean_merge(self.approved, d.main)
+        self.assertEqual(d.git("show", head + ":" + RISKY), ci_text(l2="pr satiri", l18="main satiri").strip())
+        self.assertIs(self.kept(head), True)
+
     def test_five_merges_in_a_row_keep_the_approval(self):
         head = self.head
         for step in range(4):
@@ -241,12 +249,27 @@ class OneBrokenCondition(Case):
                          self.approved, d.main)
         self.assertIs(self.kept(other), False)
 
-    def test_5_main_changed_the_same_risky_file(self):
+    def test_5_main_changed_a_line_next_to_the_risky_change(self):
+        # The merge is clean, but the lines around the change are not the lines SecOps saw.
         d = self.depot
-        d.main = d.commit({**START, RISKY: ci_text(l18="main satiri")}, self.start)
+        d.main = d.commit({**START, RISKY: ci_text(l4="main satiri")}, self.start)
         head = d.clean_merge(self.approved, d.main)
-        self.assertEqual(d.git("show", head + ":" + RISKY), ci_text(l2="pr satiri", l18="main satiri").strip())
+        self.assertEqual(d.git("show", head + ":" + RISKY), ci_text(l2="pr satiri", l4="main satiri").strip())
         self.assertIs(self.kept(head), False)
+
+    def test_5_main_already_holds_the_risky_change(self):
+        # The risky change is no longer part of the pull request. Its difference is not the same.
+        d = self.depot
+        d.main = d.commit({**START, RISKY: ci_text(l2="pr satiri")}, self.start)
+        self.assertIs(self.kept(d.clean_merge(self.approved, d.main)), False)
+
+    def test_5_main_holds_one_of_two_risky_files(self):
+        d = self.depot
+        second = ".github/workflows/deploy.yml"
+        approved = d.commit({**START, RISKY: ci_text(l2="pr satiri"), second: "yeni\n"}, self.start)
+        d.approve(approved)
+        d.main = d.commit({**START, second: "yeni\n"}, self.start)
+        self.assertIs(self.kept(d.clean_merge(approved, d.main), paths=[RISKY, second]), False)
 
     def test_6_approval_must_be_one_success_for_this_pull_request_and_target(self):
         d = self.depot
