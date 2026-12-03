@@ -229,11 +229,11 @@ Ayar dosyası `nobet/engel_onceligi_ayar.json` dosyasıdır. `ENGEL_ONCELIGI_AYA
 
 İki sayı deneme değeridir. Sayıları Business Owner onayladı. Ayar dosyası bozuksa araç çalışmaz.
 
-Tavanın bir nedeni var. 29 Kasım 2026 Pazar günü 348 iş aynı anda açıldı. Paperclip o gün çöktü. Araç önce yüksek öncelikli işi açar. Kalan işler sonraki çalışmada açılır.
+Tavanın bir nedeni var. 29 Kasım 2026 Pazar günü 348 iş aynı anda açıldı. Paperclip o gün çöktü. Araç önce yüksek öncelikli işi açar. Araç bu sırada kök engelin yeni önceliğini sayar. Kalan işler sonraki çalışmada açılır.
 
 ### Güvenlik sınırları
 
-- Yük `NOBET_YUK_SINIR` değerine ulaşırsa araç değişiklik göndermez.
+- Yük `NOBET_YUK_SINIR` değerine ulaşırsa araç değişiklik göndermez. Araç yükü her değişiklikten önce yeniden ölçer.
 - Araç yalnız `PAPERCLIP_COMPANY_ID` şirketinin işlerine bakar.
 - Araç her değişikliği kayıt dosyasına yazar. Dosya `NOBET_DURUM_DIR` klasöründeki `engel-onceligi-kayit.jsonl` dosyasıdır.
 - Kayıtta iş numarası (`is`), değişen alan (`alan`), eski değer (`eski`) ve yeni değer (`yeni`) bulunur.

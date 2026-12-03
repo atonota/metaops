@@ -23,6 +23,7 @@ Safety:
     with the issue, the old value and the new value.
   - A change that is already in that record is not sent again.
   - No change is sent while the 1-minute load is at or above NOBET_YUK_SINIR.
+    The load is sampled again before every change.
   - The tool sets up no schedule. The RTE duty calls it.
 
 Settings: nobet/engel_onceligi_ayar.json, or the file named by ENGEL_ONCELIGI_AYAR.
@@ -241,6 +242,10 @@ class Run:
         self.problems += 1
         print("HATA: " + text)
 
+    def load_allows_write(self):
+        """Sample the load again: reading the blocked issues takes a while."""
+        return pc.wait_for_load(load=self.load, sleep=self.sleep, tries=1)
+
     def send(self, issue, body):
         status, reply = pc.patch(f"/issues/{issue['id']}", body)
         if 200 <= status < 300:
@@ -268,9 +273,14 @@ class Run:
                           "Araç değişikliği yinelemedi.")
             elif not self.apply:
                 print("Öneri: " + what)
+                issue["priority"] = new  # rule 2 orders the issues by the new priority
+            elif not self.load_allows_write():
+                self.warn("Yük yüksek. Araç kalan kök engellerin önceliğini değiştirmedi.")
+                break
             elif self.send(issue, {"priority": new}):
                 write_record(issue, "priority", current, new)
                 self.keys.add(key)
+                issue["priority"] = new
                 pc.log("Kök engel önceliği yükseldi. " + what)
 
     def open_stale(self, links, info, limit):
@@ -303,8 +313,8 @@ class Run:
                 print(f"Öneri: {name} todo olur.{extra}")
                 opened += 1
                 continue
-            if not pc.wait_for_load(load=self.load, sleep=self.sleep, tries=1):
-                self.warn(f"Yük yüksek. {len(stale) - position} iş açılmadı.")
+            if not self.load_allows_write():
+                self.warn("Yük yüksek. Araç kalan işleri açmadı.")
                 break
             if kept != blockers:
                 if not self.send(issue, {"blockedByIssueIds": kept}):

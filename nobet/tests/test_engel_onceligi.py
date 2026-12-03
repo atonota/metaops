@@ -364,7 +364,8 @@ class SafetyTests(BlockerPriorityCase):
         for args in ((), ("--uygula",)):
             code, out = self.run_tool(*args)
             self.assertEqual(code, 0)
-            self.assertIn("AJA-2 todo", out if not args else "AJA-2 todo")
+            if not args:
+                self.assertIn("Öneri: AJA-2 todo", out)
             self.assertNotIn("AJA-3 todo", out)
         self.assertEqual(self.priority_patches(), {"id-AJA-2": "critical"})
         self.assertEqual(self.opened(), ["id-AJA-2"])
