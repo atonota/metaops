@@ -945,9 +945,20 @@ class HesapSiniri(PoolFixture):
         self.assertEqual(cfg["surum"], 2)
         h = cfg["hesaplar"]["01"]
         self.assertIs(h["sahip"], True)
-        self.assertEqual(h["haftalik_sinir"], 0.58)
         self.assertEqual(h["olcumsuz_kapat"], 3)
         self.assertIsNotNone(datetime.fromisoformat(h["acik_son"]).tzinfo)
+
+    def test_l5_repo_limits_file_carries_owner_decision_of_3_december(self):
+        # Owner decision of 3 December 2026 (AJA-6733): 30 percent for the new week.
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        self.assertEqual(sorted(k for k in cfg["hesaplar"] if not k.startswith("_")), ["01"])
+        self.assertEqual(cfg["hesaplar"]["01"], {
+            "sahip": True,
+            "haftalik_sinir": 0.30,
+            "acik_son": "2026-12-10T16:00:00+03:00",
+            "olcumsuz_kapat": 3,
+        })
 
     def test_l5_01_below_limit_stays_open(self):
         extra = self.config()
