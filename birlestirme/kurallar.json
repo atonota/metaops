@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.8",
+    "version": "1.2.9",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -46,7 +46,8 @@
       "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
       "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
       "1.2.7 (AJA-6318): \"Birleşme adımı\" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.",
-      "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır."
+      "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.",
+      "1.2.9 (AJA-6666): K-09, temiz hedef dal birleşmesinde SecOps onayını korur. Betik yedi koşulu kendisi denetler. Bir koşul tutmazsa ya da betik bir şeyi okuyamazsa karar K-09 olur. K-16 değişmedi. Karar Team SAFe RTE'nindir (AJA-6643)."
     ]
   },
   "root_cause": {
@@ -432,7 +433,7 @@
             "apps/platform_core/platform_core/identity/tests/mobile_stub.py"
           ]
         },
-        "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir."
+        "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir. Betik onayı temiz bir hedef dal birleşmesinde korur. Yedi koşul `kurallar.md` dosyasının K-09 bölümündedir. K-16 bu istisnayı kullanmaz."
       },
       {
         "id": "K-18",

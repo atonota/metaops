@@ -20,6 +20,7 @@ import pwd
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -639,6 +640,23 @@ def secops_description(number, base):
     return "SecOps onayı: PR #%d, hedef %s" % (number, base)
 
 
+def secops_approved(pr, sha):
+    """True only when this commit carries one successful approval of this pull request and target."""
+    try:
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], sha))
+        statuses = status["statuses"]
+        # The combined status lists the newest status of each name. A cut list proves nothing.
+        if status["sha"] != sha or type(statuses) is not list:
+            return False
+        if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
+            return False
+        approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
+        return (len(approvals) == 1 and approvals[0]["state"] == "success"
+                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+    except READ_ERRORS:
+        return False
+
+
 def secops_at_head(pr, label):
     """True only when SecOps approved the newest commit of this pull request.
 
@@ -647,18 +665,90 @@ def secops_at_head(pr, label):
     """
     if label not in pr["labels"]:
         return False
+    return secops_approved(pr, pr["head"])
+
+
+KEPT_APPROVAL_STEPS = 5
+
+
+def repository_url(repo):
+    return "https://github.com/%s.git" % repo
+
+
+def secops_kept_by_clean_merge(pr, settings):
+    """True only when the commits after the SecOps approval are untouched merges of the target branch.
+
+    The Committer updates the branch right before the merge, and that new commit carries no status.
+    Walking back over first parents, every commit must be a two-parent merge whose second parent
+    is in the target branch on GitHub and whose tree is exactly what `git merge-tree` writes.
+    The walk must reach the approved commit within KEPT_APPROVAL_STEPS merges, and the change
+    of the pull request in the risky files must be the same there. Anything unreadable means no approval.
+    K-16 does not use this: restores_green_main still asks for the status of the newest commit.
+    """
+    repo, head, base = pr["repo"], pr["head"], pr.get("base", "main")
+    if (settings["security_label"] not in pr["labels"] or not safe_ref(base)
+            or not SHA.fullmatch(head or "") or not risky_changed_paths(pr["paths"], repo, settings)):
+        return False
+    env = {
+        key: value for key, value in os.environ.items()
+        if key not in GIT_LOCATION_VARIABLES + GIT_CONFIG_VARIABLES
+        and not key.startswith(GIT_CONFIG_PREFIXES)
+    }
+    # The merge must not depend on the settings of this machine. Only gh supplies the credential.
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     try:
-        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
-        statuses = status["statuses"]
-        # The combined status lists the newest status of each name. A cut list proves nothing.
-        if status["sha"] != pr["head"] or type(statuses) is not list:
+        target = gh("api", "repos/%s/branches/%s" % (repo, base))["commit"]["sha"]
+        if not SHA.fullmatch(target):
             return False
-        if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
-            return False
-        approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
-        return (len(approvals) == 1 and approvals[0]["state"] == "success"
-                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
-    except READ_ERRORS:
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args, timeout=120):
+                done = subprocess.run(
+                    ["git", "-C", directory, "-c", "credential.helper=",
+                     "-c", "credential.helper=!gh auth git-credential", *args],
+                    capture_output=True, text=True, env=env, timeout=timeout)
+                if done.returncode:
+                    raise ValueError("git %s başarısız oldu." % args[0])
+                return done.stdout
+
+            def risky_diff(commit):
+                """The change of this commit against the target branch, in the risky files only."""
+                bases = git("merge-base", "--all", commit, target).split()
+                if len(bases) != 1:
+                    raise ValueError("Ortak ata tek değil.")
+                changed = git("diff-tree", "-r", "-z", "--name-only", "--no-renames", bases[0], commit)
+                risky = sorted(risky_changed_paths(filter(None, changed.split("\0")), repo, settings))
+                if not risky:
+                    raise ValueError("Riskli yolda fark yok.")
+                patch = git("diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv",
+                            "--binary", "--full-index", bases[0], commit, "--",
+                            *(":(top,literal)" + path for path in risky))
+                # Line numbers and blob IDs move when the target branch changes another part of the file.
+                # The changed lines and the lines around them must stay the same.
+                return risky, ["@@" if line.startswith("@@ ") else line
+                               for line in patch.split("\n") if not line.startswith("index ")]
+
+            git("init", "--quiet", "--bare")
+            git("remote", "add", "origin", repository_url(repo))
+            # Blobs arrive only when the merge needs them. Git checks every object against its ID.
+            git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin", head, target, timeout=300)
+            commit = head
+            for _ in range(KEPT_APPROVAL_STEPS):
+                parents = git("rev-list", "--parents", "-n", "1", commit).split()[1:]
+                if len(parents) != 2:
+                    return False
+                first, second = parents
+                behind = gh("api", "repos/%s/compare/%s...%s" % (repo, target, second))
+                if type(behind["ahead_by"]) is not int or behind["ahead_by"] != 0:
+                    return False
+                # A conflict makes merge-tree fail. A tree changed by hand differs from its output.
+                merged = git("merge-tree", "--write-tree", "--no-messages", first, second).strip()
+                if not SHA.fullmatch(merged) or merged != git("rev-parse", commit + "^{tree}").strip():
+                    return False
+                commit = first
+                if secops_approved(pr, commit):
+                    return risky_diff(commit) == risky_diff(head)
+        return False
+    except READ_ERRORS + (subprocess.SubprocessError,):
         return False
 
 
@@ -1257,7 +1347,9 @@ def main(argv=None):
         if pr["merge_state"] == "BLOCKED":
             pr["behind"] = behind_base(args.repo, base, pr["head"])
         # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
-        pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
+        # The approval also holds over clean merges of the target branch made after it (AJA-6666).
+        pr["secops_at_head"] = (secops_at_head(pr, settings["security_label"])
+                                or secops_kept_by_clean_merge(pr, settings))
         apply_paperclip_evidence(pr, settings, transition)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
