@@ -135,10 +135,23 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         if not linked or any(issue is None for issue, _ in linked):
             continue
 
-        authors = defaultdict(list)
-        for issue, comments in linked:
-            for claim in claims(comments, issue["id"], company, marker_keys, head, read_run):
-                authors[(claim["authorAgentId"], issue["id"])].append(claim["createdAt"])
+        def authors_at(sha):
+            found = defaultdict(list)
+            for issue, comments in linked:
+                for claim in claims(comments, issue["id"], company, marker_keys, sha, read_run):
+                    found[(claim["authorAgentId"], issue["id"])].append(claim["createdAt"])
+            return found
+
+        authors = authors_at(head)
+        # A branch update moves the head and the author writes no new line. The earlier record
+        # stays in the file. pr_karar.py decides whether that record still holds (AJA-6639).
+        earlier = existing.get(key)
+        earlier_head = earlier.get("head") if isinstance(earlier, dict) else None
+        kept = not authors and isinstance(earlier_head, str) and bool(SHA.fullmatch(earlier_head))
+        if kept:
+            authors = authors_at(earlier_head)
+            if set(authors) != {(earlier.get("author_agent_id"), earlier.get("issue_id"))}:
+                continue
         if len(authors) != 1:
             continue
         (author, issue_id), comment_times = next(iter(authors.items()))
@@ -147,8 +160,9 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
             read, issue, author, comment_times,
         ):
             continue
-        registry[key] = {"issue_id": issue_id, "author_agent_id": author, "head": head}
-        if freeze and author not in committers and no_committer_work(read, linked, committers):
+        registry[key] = {"issue_id": issue_id, "author_agent_id": author,
+                         "head": earlier_head if kept else head}
+        if not kept and freeze and author not in committers and no_committer_work(read, linked, committers):
             transition[key] = head
     return registry, transition
 
