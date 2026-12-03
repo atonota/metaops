@@ -91,6 +91,21 @@ class IsAcTest(DevirTestBase):
             f"pr-isi: {PR}\nadim: qa\ndevir-araci: v1"))
         self.assertEqual(yazma["body"]["parentId"], "issue-uuid-1")
 
+    def test_depo_adi_buyuk_harfe_duyarli_degil(self):
+        self.kayit(pr="KaracaIsmail/MetaOps#71")
+        self.ret("T-8", "AJA-6400")
+
+    def test_eski_tur_ci_kaydi(self):
+        self.raw["statusCheckRollup"] = [{"context": "lint", "state": "ERROR"}]
+        self.ret("T-6", "lint")
+
+    def test_nedenli_tekrar_isi_acilir(self):
+        self.kayit(durum="done")
+        kod, _, _ = self.ac("--neden", "qa-tekrari")
+        self.assertEqual(kod, 0)
+        yazma, = self.fake.writes()
+        self.assertTrue(yazma["body"]["description"].endswith("neden: qa-tekrari"))
+
     def test_github_hatasi(self):
         kod, _, hata = self.ac(github_hatasi=SystemExit(1))
         self.assertEqual(kod, 2)
