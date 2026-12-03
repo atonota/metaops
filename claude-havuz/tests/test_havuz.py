@@ -1356,6 +1356,84 @@ class AyniCalismadaGecis(PoolFixture):
         self.assertRegex(sonuclar[0]["result"], r"You've hit your limit · resets")
 
 
+class ReddedilenSinirOlayi(AyniCalismadaGecis):
+    """AJA-6266: a rejected rate_limit_event never reaches Paperclip; the pool only logs it."""
+
+    def calistir(self, scenario, hesaplar="02 03", dolu="02", extra=None):
+        return super().calistir(scenario, hesaplar, dolu, dict(extra or {}, FAKE_RED_OLAYI="1"))
+
+    def reddedilenler(self, stdout):
+        return [o for o in self.olaylar(stdout) if o.get("type") == "rate_limit_event"
+                and (o.get("rate_limit_info") or {}).get("status") == "rejected"]
+
+    def test_01_rejected_event_is_not_forwarded_but_logged(self):
+        p = self.calistir("limit:" + self.LIMIT_5H)
+        self.assert_gecti(p)
+        self.assertEqual(self.reddedilenler(p.stdout), [], p.stdout)
+        self.assertNotIn('"rejected"', p.stdout)
+        log = Path(self.dir, "havuz.log").read_text()
+        self.assertRegex(log, r"hesap=02 RED OLAYI .*Paperclip'e gecirilmedi")
+
+    def test_02_switched_run_exits_zero_without_limit_text(self):
+        p = self.calistir("limit_synthetic:" + self.LIMIT_5H)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotRegex(p.stdout, r"hit your|rejected")
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_03_real_paperclip_reader_sees_no_quota_or_rate_limit(self):
+        p = self.calistir("limit:" + self.LIMIT_5H)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        # failed=true is the worst case: Paperclip classifies only failed runs.
+        js = (
+            "import {isClaudeProviderQuotaError,isClaudeTransientUpstreamError,parseClaudeStreamJson,"
+            "extractClaudeRetryNotBefore} from %s;"
+            "const s=process.argv[1];const p=parseClaudeStreamJson(s);"
+            "const i={parsed:p.resultJson,stdout:s,stderr:process.argv[2],errorMessage:null};"
+            "console.log(JSON.stringify({q:isClaudeProviderQuotaError(i),t:isClaudeTransientUpstreamError(i),"
+            "r:extractClaudeRetryNotBefore(i),sid:p.sessionId}));"
+        ) % json.dumps(PAPERCLIP_PARSE)
+        out = subprocess.run(["node", "--input-type=module", "-e", js, p.stdout, p.stderr],
+                             capture_output=True, text=True)
+        sonuc = json.loads(out.stdout)
+        self.assertFalse(sonuc["q"], "no provider_quota code")
+        self.assertFalse(sonuc["t"], "no rate_limit error type")
+        self.assertIsNone(sonuc["r"], "no reopening time for a wait")
+        self.assertEqual(sonuc["sid"], "s-03")
+
+    def test_04_all_full_still_sends_the_limit_line_with_earliest_time(self):
+        p = self.calistir("limit:" + self.LIMIT_5H, dolu="02 03")
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU, p.stdout + p.stderr)
+        self.assertEqual(self.reddedilenler(p.stdout), [])
+        sonuclar = [o for o in self.olaylar(p.stdout) if o["type"] == "result"]
+        self.assertEqual(len(sonuclar), 1, p.stdout)
+        en_erken = self.hepsi_dolu_satiri(p.stderr)
+        saat = datetime.fromtimestamp(en_erken, ZoneInfo(TZ))
+        self.assertRegex(sonuclar[0]["result"], r"You've hit your limit · resets")
+        self.assertIn(saat.strftime("%-I:%M%p").lower().replace(":00", ""), sonuclar[0]["result"].lower())
+
+    def test_05_sigterm_does_not_switch(self):
+        env = dict(self.env, FAKE_SCENARIO="limit_then_hang:" + self.LIMIT_5H, CLAUDE_HAVUZ_GEMINI="0",
+                   CLAUDE_HAVUZ_HESAPLAR="02 03", CLAUDE_HAVUZ_SIRA="02 03", FAKE_DOLU_HESAPLAR="02",
+                   FAKE_RED_OLAYI="1")
+        p = subprocess.Popen([HAVUZ, "--print", "--output-format", "stream-json", "--verbose"], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, start_new_session=True)
+        try:
+            son = time.time() + 10
+            while not self.records() and time.time() < son:
+                time.sleep(0.05)
+            time.sleep(0.5)
+            os.killpg(p.pid, signal.SIGTERM)
+            out, err = p.communicate(timeout=10)
+        finally:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.communicate()
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM, out + err)
+        self.assertEqual(self.used_accounts(), ["02"], "no second account after SIGTERM")
+        self.assertEqual(self.reddedilenler(out), [])
+
+
 class Doluluk(PoolFixture):
     """AJA-6254: every account's state and usage ratio in durum/doluluk.json."""
 

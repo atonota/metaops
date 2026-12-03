@@ -51,6 +51,13 @@ if dolu:
     yol, deger = dolu.rsplit("=", 1)
     with open(yol, "w") as fh:
         fh.write(deger)
+# FAKE_RED_OLAYI=1: a limited account prints the CLI's rejected rate_limit_event first (AJA-6266).
+if os.environ.get("FAKE_RED_OLAYI") == "1" and scenario.startswith("limit"):
+    red = int(time.time()) + 3 * 3600
+    emit({"type": "rate_limit_event", "rate_limit_info": {
+        "status": "rejected", "resetsAt": red, "rateLimitType": "five_hour",
+        "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": red, "status": "rejected"}}},
+        "session_id": "s-" + hesap})
 rate = os.environ.get("FAKE_RATE")
 if rate:
     reset = int(os.environ.get("FAKE_RATE_RESET") or time.time() + 86400)
@@ -80,6 +87,10 @@ if scenario.startswith("limit_synthetic:"):
 if scenario.startswith("limit_after_work:"):
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Dosyayi okuyorum."}]}})
     emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit_after_work:"):]})
+    sys.exit(1)
+if scenario.startswith("limit_then_hang:"):
+    emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit_then_hang:"):]})
+    time.sleep(60)
     sys.exit(1)
 if scenario.startswith("limit:"):
     emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit:"):]})
