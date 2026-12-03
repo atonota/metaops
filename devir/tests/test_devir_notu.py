@@ -13,8 +13,8 @@ NOT = """### Devir notu
 
 
 class DevirNotuTestleri(test_devir.DevirTestBase):
-    def yorumlari_ayarla(self, yorumlar):
-        self.is_kaydi("a", [])
+    def yorumlari_ayarla(self, yorumlar, olaylar=()):
+        self.is_kaydi("a", list(olaylar))
         yol = f"/api/issues/{test_devir.ISSUE_ID}/comments"
         self.fake.get_responses[yol] = (200, yorumlar)
 
@@ -51,3 +51,33 @@ class DevirNotuTestleri(test_devir.DevirTestBase):
             {"authorAgentId": "a", "body": "Örnek metin\n\n" + NOT},
         ])
         self.ret_bekle()
+
+    def test_son_devirden_onceki_not_sayilmaz(self):
+        for saat in (2, 48):
+            with self.subTest(saat=saat):
+                self.yorumlari_ayarla(
+                    [{"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(saat + 1)}],
+                    [
+                        test_devir.devir_olayi("c", "a", saat),
+                        test_devir.devir_olayi("a", "c", saat + 2),
+                        test_devir.devir_olayi("d", "a", saat + 3),
+                    ],
+                )
+                self.ret_bekle()
+
+    def test_son_devirden_sonraki_not_gecer(self):
+        self.yorumlari_ayarla(
+            [{"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(1)}],
+            [test_devir.devir_olayi("c", "a", 2)],
+        )
+        sonuc = self.devret("b")
+        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+        self.assertEqual(len(self.fake.writes()), 1)
+
+    def test_baslik_sonundaki_bosluk_notu_gecersiz_kilmaz(self):
+        self.yorumlari_ayarla([
+            {"authorAgentId": "a", "body": NOT.replace("### Devir notu", "### Devir notu ", 1)},
+        ])
+        sonuc = self.devret("b")
+        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+        self.assertEqual(len(self.fake.writes()), 1)
