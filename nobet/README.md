@@ -10,6 +10,8 @@ Tasarım AJA-4267 işindedir. Yetki kararı AJA-4268 işindedir.
 - `baglanti_karti_reddet.py` gereksiz "Connect Anthropic" kartını reddeder.
 - `kota_beklemesi_ac.py` Paperclip'in beklettiği ajanları açar.
 - `paperclip_baglanti.py` ortak bağlantı kodunu tutar.
+- `engel_onceligi.py` kök engelin önceliğini yükseltir ve engeli bitmiş işi açar.
+- `engel_onceligi_ayar.json` bu aracın iki sayısını tutar.
 - `tests/` klasöründe testler ve sahte Paperclip vardır.
 
 ## Çalıştırma
@@ -158,6 +160,104 @@ Kart betiği bir kartı reddetmeden önce şunlara bakar:
 5. API, çalışmanın hata kodunu göstermelidir.
 
 Koşullardan biri tutmazsa betik kartı reddetmez. Betik "INCELE" yazar. Betik reddettiği her kartın kimliğini günlüğe yazar.
+
+## Engel önceliği aracı
+
+Proje sahibinin kuralı şudur: başka bir işi bekleten iş önceliklidir. Kural AJA-6804 işindedir. Aracın tanımı AJA-6806 işindedir.
+
+Aracı yalnız RTE nöbeti çalıştırır. Araç zamanlanmış iş kurmaz. Nöbet betiği bu aracı kendiliğinden çağırmaz.
+
+### Komut
+
+Bu komut yalnız rapor yazar:
+
+```bash
+python3 -I nobet/engel_onceligi.py
+```
+
+Bu komut değişiklikleri Paperclip'e gönderir:
+
+```bash
+python3 -I nobet/engel_onceligi.py --uygula
+```
+
+`--uygula` seçeneği yoksa araç hiçbir değişiklik yapmaz. Rapordaki her "Öneri" satırı yapılacak bir değişikliği gösterir.
+
+### Kök engel nedir?
+
+Kök engel, kendisi açık bir işi beklemeyen ama başka işi bekleten açık iştir. Örneğin A işi B işini bekler. B işi C işini bekler. C işi hiçbir işi beklemez. Bu durumda kök engel C işidir. C işi iki işi bekletir.
+
+Araç "blocked" durumundaki işleri ve bu işlerin engel bağlarını okur.
+
+### Kural 1: kök engelin önceliği yükselir
+
+1. Araç her kök engelin beklettiği işleri sayar.
+2. Araç bekletilen işlerin en yüksek önceliğini bulur.
+3. Kök engelin önceliği bu değerden düşükse araç önceliği bu değere çıkarır.
+4. Kök engelin önceliği en az "high" olur.
+5. Kök engel 10 ya da daha çok işi bekletiyorsa önceliği "critical" olur.
+
+Araç önceliği hiç düşürmez. Örneğin önceliği "critical" olan kök engel "critical" kalır.
+
+### Kural 2: engeli bitmiş iş açılır
+
+Araç bir işi üç koşul birlikte tutarsa açar:
+
+- İş "blocked" durumundadır.
+- İşin en az bir engel bağı vardır. Bütün engeller "done" ya da "cancelled" olmuştur.
+- İşte yanıt bekleyen soru kartı ya da onay kartı yoktur.
+
+Araç bu işi "todo" yapar ve işe kısa bir yorum yazar. Paperclip işin sahibini uyandırır.
+
+Paperclip "cancelled" engeli bitmiş saymaz. Bu yüzden araç iki ayrı istek gönderir:
+
+1. Araç önce "cancelled" engelin bağını kaldırır.
+2. Araç sonra işin durumunu "todo" yapar.
+
+Engel bağı olmayan "blocked" iş açılmaz. Bu iş Paperclip dışındaki bir şeyi bekliyor olabilir.
+
+Araç bir işin kartlarını okuyamazsa o işi açmaz ve "DİKKAT" yazar.
+
+### Ayar dosyası
+
+Ayar dosyası `nobet/engel_onceligi_ayar.json` dosyasıdır. `ENGEL_ONCELIGI_AYAR` değişkeni başka bir dosya gösterebilir.
+
+| Ad | Anlamı | Değer |
+| --- | --- | --- |
+| `kritik_esik` | Kök engel bu kadar işi bekletiyorsa "critical" olur. | `10` |
+| `acma_tavani` | Araç bir çalışmada en çok bu kadar işi "todo" yapar. | `10` |
+
+İki sayı deneme değeridir. Sayıları Business Owner onayladı. Ayar dosyası bozuksa araç çalışmaz.
+
+Tavanın bir nedeni var. 29 Kasım 2026 Pazar günü 348 iş aynı anda açıldı. Paperclip o gün çöktü. Araç önce yüksek öncelikli işi açar. Kalan işler sonraki çalışmada açılır.
+
+### Güvenlik sınırları
+
+- Yük `NOBET_YUK_SINIR` değerine ulaşırsa araç değişiklik göndermez.
+- Araç yalnız `PAPERCLIP_COMPANY_ID` şirketinin işlerine bakar.
+- Araç her değişikliği kayıt dosyasına yazar. Dosya `NOBET_DURUM_DIR` klasöründeki `engel-onceligi-kayit.jsonl` dosyasıdır.
+- Kayıtta iş numarası (`is`), değişen alan (`alan`), eski değer (`eski`) ve yeni değer (`yeni`) bulunur.
+- Araç ikinci kez çalışınca aynı değişikliği yinelemez. Değişiklik kayıtta varsa ve Paperclip eski değeri gösteriyorsa araç "DİKKAT" yazar.
+- Bağ kalkar ama durum değişmezse araç sonraki çalışmada işi tamamlar.
+
+Kayıt satırı örneği:
+
+```json
+{"zaman": "2026-12-03T17:05:00+0300", "is": "AJA-1", "id": "…", "alan": "priority", "eski": "low", "yeni": "high"}
+```
+
+### Ölçüm
+
+Araç her çalışmada iki sayı yazar:
+
+1. "Ölçüm 1" önceliği "low" ya da "medium" olan kök engel sayısıdır.
+2. "Ölçüm 2" engelleri bitmiş ama "blocked" duran iş sayısıdır.
+
+Sayılar değişiklikten önceki durumu gösterir. İki sayının hedefi 0 değeridir.
+
+### Çıkış kodu
+
+Çıkış kodu 0 ise sorun yoktur. Çıkış kodu 1 ise bir hata ya da "DİKKAT" satırı vardır. RTE "DİKKAT" satırını nöbet işine yazar.
 
 ## Testler
 
