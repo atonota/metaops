@@ -179,7 +179,7 @@ def is_etkinligi(api, issue_id):
     return olaylar
 
 
-# --- K-3 ve K-4 -----------------------------------------------------------
+# --- Devir kuralları -----------------------------------------------------------
 
 
 def kurallari_denetle(gecmis, kimden, kime, esik, adlar):
@@ -206,6 +206,32 @@ def kurallari_denetle(gecmis, kimden, kime, esik, adlar):
             % (saat, len(gecmis), esik["devir_tavani"])
         )
     return retler
+
+
+def is_yorumlari(api, issue_id):
+    yorumlar = api.oku("/api/issues/%s/comments" % q(issue_id))
+    if isinstance(yorumlar, dict):
+        yorumlar = yorumlar.get("items")
+    return yorumlar if isinstance(yorumlar, list) else []
+
+
+def devir_notunu_denetle(yorumlar, kimden):
+    for yorum in yorumlar:
+        if not isinstance(yorum, dict) or not kimden or yorum.get("authorAgentId") != kimden:
+            continue
+        metin = yorum.get("body")
+        if isinstance(metin, str) and metin.splitlines()[:1] == ["### Devir notu"]:
+            return []
+    return [
+        "D-1 uyarısı. İşi bırakan ajanın devir notu eksik.\n"
+        "İşi bırakan ajan, yoruma “### Devir notu” başlığıyla başlasın.\n"
+        "Notta şu beş bilgi yer alsın.\n"
+        "- Biten adımlar\n"
+        "- Kalan adımlar\n"
+        "- Dal ve commit\n"
+        "- Test sonucu\n"
+        "- Sıradaki tek adım"
+    ]
 
 
 def yorumu_hazirla(yol):
@@ -236,6 +262,7 @@ def devret(args, esik):
     baslangic = datetime.now(timezone.utc) - timedelta(hours=esik["pencere_saat"])
     gecmis = devirler(is_etkinligi(api, is_kaydi["id"]), baslangic)
     retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
+    retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden))
     etiket = is_kaydi.get("identifier") or args.is_no
     if retler:
         print("Devir reddedildi: %s" % etiket)
@@ -259,11 +286,8 @@ def son_satir(metin):
 
 
 def aracli_runlar(api, issue_id):
-    yorumlar = api.oku("/api/issues/%s/comments" % q(issue_id))
-    if isinstance(yorumlar, dict):
-        yorumlar = yorumlar.get("items") or []
     runlar = set()
-    for yorum in yorumlar or []:
+    for yorum in is_yorumlari(api, issue_id):
         if not isinstance(yorum, dict) or son_satir(yorum.get("body")) != ISARET:
             continue
         for alan in ("createdByRunId", "derivedCreatedByRunId"):
