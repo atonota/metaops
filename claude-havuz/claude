@@ -60,7 +60,9 @@ real output is not replayed; it is only marked.
 Rejected limit events (AJA-6266): a rate_limit_event line whose status is
 "rejected" never reaches Paperclip, because Paperclip's reader takes it as a rate
 limit error. The pool records it in NN.olcum and writes one "RED OLAYI" line to
-havuz.log. Only the final limit result line tells Paperclip that all is full.
+havuz.log. Allowed events (AJA-6732) also stay in the pool because the
+reader can mistake them for a transient failure. Only the final limit
+result line tells Paperclip that all is full.
 
 All accounts full output (AJA-6248, "Bütün hesaplar dolu çıkışı"). When no
 Claude account and model is free, before the start or when the last free
@@ -1370,6 +1372,12 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
                         info = o.get("rate_limit_info") or {}
                         log("hesap=%s RED OLAYI tur=%s acilis=%s; Paperclip'e gecirilmedi" % (
                             n, info.get("rateLimitType"), info.get("resetsAt")))
+                        if sk:
+                            sk.cikti()
+                        continue
+                    info = o.get("rate_limit_info")
+                    if (o.get("type") == "rate_limit_event" and isinstance(info, dict)
+                            and info.get("status") == "allowed"):
                         if sk:
                             sk.cikti()
                         continue
