@@ -255,17 +255,18 @@ def devret(args, esik):
     pr_satirlari = [
         satir.partition(":")[2].strip()
         for satir in (is_kaydi.get("description") or "").lower().splitlines()
-        if satir.startswith("pr-isi:")
+        if satir.strip().startswith("pr-isi:")
     ]
     if pr_satirlari:
         alici = adlar.get(args.kime)
         if not alici:
             raise DevirHatasi("Alıcının adı okunamadı. Devir yapılmadı.")
-        if alici.strip().lower().rpartition(" ")[2] in INCELEME_ADIMLARI:
+        alici_rolu = alici.strip().lower().rpartition(" ")[2]
+        if alici_rolu in INCELEME_ADIMLARI:
             if len(pr_satirlari) != 1 or not re.fullmatch(PR_BICIMI, pr_satirlari[0]):
                 raise DevirHatasi("İş açıklamasına tek bir geçerli pr-isi satırı yazın.")
             pr = pr_satirlari[0]
-            ret = inceleme_reddi(pr, guncel_dal_gerekli=True)
+            ret = inceleme_reddi(pr, guncel_dal_gerekli=alici_rolu != "committer")
             if ret:
                 return acma_reddi(args, "T-6", f"{pr} incelemeye hazır değil.", *ret)
     api.istek("PATCH", "/api/issues/%s" % q(is_kaydi["id"]), {
