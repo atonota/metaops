@@ -236,6 +236,24 @@ Betik Paperclip bağlantısını çalışma ortamından alır.
 Gerekli değişkenler `PAPERCLIP_API_URL`, `PAPERCLIP_API_KEY` ve `PAPERCLIP_COMPANY_ID` olur.
 Betik yazar kaydı eksikse K-18 kararı verir.
 Team SAFe RTE kaydı inceler.
+
+Kayıttaki `head` alanı PR'ın son commit'i olmalıdır.
+Tek istisna dal güncellemesidir.
+Sonraki commit'ler yalnız hedef dalı PR dalına alıyorsa kayıt geçerli kalır.
+Örneğin yazar `git merge origin/main` çalıştırır ve çakışma çıkmaz.
+Betik bu durumu dört koşulla doğrular:
+
+- Kayıttaki `head`, PR'ın son commit'inin atasıdır.
+- Aradaki her commit'in mesajı K-11 kuralındaki dal güncellemesi kalıbına uyar.
+- Alınan commit hedef dalın üzerindedir.
+- Birleşme, dalın kendi işini dosya dosya aynı bırakır. Hedef dal bu dosyalara dokunmamıştır.
+
+Bir koşul tutmazsa karar K-18 kalır.
+Örneğin çakışma çözümü kod değiştirir ve kaydı düşürür.
+Betik GitHub'ı okuyamazsa da karar K-18 kalır.
+Bu durumda yazar yeni `PR-YAZAR` satırı yazmaz. RTE kaydı yeniden üretmez.
+`pr_kayit_uret.py` eski `head` değerli kaydı dosyada tutar.
+Committer takımından bir yazarın kabulü yine son commit için aranır.
 Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
 
 ### Yazar kaydını üretin
