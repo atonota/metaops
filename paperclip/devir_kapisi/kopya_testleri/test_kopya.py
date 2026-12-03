@@ -138,8 +138,8 @@ class Kopya(unittest.TestCase):
         touches them while a test changes their owner.
         """
         durum, kayit = api("POST", "/api/companies/%s/issues" % cls.sirket, {
-            "title": "Devir kaynak calismasi", "status": "todo", "assigneeAgentId": cls.a})
-        if durum != 201:
+            "title": "Devir kaynak calismasi " + uuid.uuid4().hex[:6], "status": "todo", "assigneeAgentId": cls.a})
+        if durum not in (200, 201):
             raise AssertionError(kayit)
         for _ in range(30):
             durum, veri = api("GET", "/api/companies/%s/heartbeat-runs?agentId=%s&limit=50" % (cls.sirket, cls.a))
