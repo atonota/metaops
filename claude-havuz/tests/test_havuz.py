@@ -639,6 +639,35 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(sum(json.loads(line).get("subtype") == "init"
                              for line in run.stdout.splitlines()), 1)
 
+    def test_interrupted_gemini_session_resumes_on_original_account(self):
+        settings = self.two_accounts("Team B Oracle")
+        env = self.env | self.gemini_env | settings | {"FAKE_AGY_SCENARIO": "response-then-hang"}
+        args = [HAVUZ, "--print", "--output-format", "stream-json", "--", "fixture prompt"]
+        with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              bufsize=0, start_new_session=True) as pool:
+            try:
+                for kind in ("system", "assistant"):
+                    ready, _, _ = select.select([pool.stdout], [], [], 10)
+                    self.assertTrue(ready, "Gemini fixture did not emit " + kind)
+                    event = json.loads(pool.stdout.readline())
+                    self.assertEqual(event["type"], kind)
+                session = event["session_id"]
+                pool.terminate()
+                self.assertEqual(pool.wait(timeout=10), 128 + signal.SIGTERM)
+            finally:
+                if pool.poll() is None:
+                    os.killpg(pool.pid, signal.SIGKILL)
+
+        record = Path(self.dir, "durum", "gemini-oturumlar", session)
+        self.assertTrue(record.is_file(), "Interrupted Gemini session lost its account")
+        self.assertEqual(record.read_text(), "g02")
+        settings["GEMINI_HAVUZ_HESAPLAR"] = "g01 g02"
+        resumed = self.run_gemini("--resume", session, extra=settings)
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        attempt = json.loads(self.agy_record.read_text().splitlines()[-1])
+        self.assertEqual(attempt["home"], settings["GEMINI_HAVUZ_G02_HOME"])
+        self.assertEqual(attempt["args"][attempt["args"].index("--conversation") + 1], session)
+
     def test_two_account_role_routing(self):
         for name, open_count, expected in (
             ("Team B Oracle", 3, True), ("Team B PO", 2, True),

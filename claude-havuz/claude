@@ -1120,7 +1120,10 @@ def gemini_havuz_calistir(args, sid, replay):
                     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                         old_handlers[sig] = signal.signal(sig, stop)
                     try:
-                        result, quota, seconds = translate(child.stdout, publish, lambda _: None)
+                        result, quota, seconds = translate(
+                            child.stdout, publish,
+                            lambda session: gemini_oturumu_yaz(session, account),
+                        )
                         status = child.wait()
                     finally:
                         for sig, handler in old_handlers.items():
@@ -1136,8 +1139,6 @@ def gemini_havuz_calistir(args, sid, replay):
                         continue
                 if status and not result["is_error"]:
                     result.update(is_error=True, result="Gemini exited with code %s" % status)
-                if result.get("session_id"):
-                    gemini_oturumu_yaz(result["session_id"], account)
                 publish(result)
                 return int(result["is_error"])
     except UnsupportedClaudeOptions:

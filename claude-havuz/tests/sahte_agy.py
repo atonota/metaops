@@ -44,6 +44,9 @@ else:
     print(json.dumps({"event": "step_update", "step_update": {
         "step_type": "agent_response", "state": "DONE", "text_delta": "fixture answer",
     }}))
+    if scenario == "response-then-hang":
+        sys.stdout.flush()
+        time.sleep(30)
     print(json.dumps({"event": "step_update", "step_update": {
         "step_type": "tool", "state": "DONE", "step_index": 4,
         "tool_info": {"name": "fixture", "parameters": {}, "output": "fixture output"},
