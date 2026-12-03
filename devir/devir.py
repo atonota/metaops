@@ -382,14 +382,19 @@ def pr_hazirlik_karari(pr):
                         "status": "PENDING" if durum == "EXPECTED" else durum,
                     }
                 denetimler.append(denetim)
-            karar = pr_karar.decide({
+            pr_durumu = {
                 "repo": depo, "number": ham["number"], "head": ham["headRefOid"],
                 "base": ham["baseRefName"], "state": ham["state"],
                 "is_draft": ham["isDraft"], "mergeable": ham["mergeable"],
                 "merge_state": ham["mergeStateStatus"],
                 "labels": [etiket["name"] for etiket in ham["labels"]],
                 "checks": denetimler,
-            }, ayarlar)
+            }
+            if pr_durumu["merge_state"] == "BLOCKED":
+                pr_durumu["behind"] = pr_karar.behind_base(
+                    depo, pr_durumu["base"], pr_durumu["head"]
+                )
+            karar = pr_karar.decide(pr_durumu, ayarlar)
             kural = karar["rule"]
             # K-05 can take precedence over K-06 when GitHub has no checks yet.
             belirsiz = "UNKNOWN" in (ham["mergeable"], ham["mergeStateStatus"])
