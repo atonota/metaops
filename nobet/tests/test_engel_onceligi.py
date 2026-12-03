@@ -338,6 +338,37 @@ class SafetyTests(BlockerPriorityCase):
         self.assertEqual(self.api.writes(), [])
         self.assertIn("Yük", out)
 
+    def test_load_is_checked_again_before_a_priority_change(self):
+        """The load rises while the tool reads the blocked issues."""
+        self.mixed_world()
+        samples = []
+
+        def rising_load():
+            samples.append(1)
+            return 1.0 if len(samples) == 1 else 99.0
+
+        code, out = self.run_tool("--uygula", load_fn=rising_load)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.records(), [])
+        self.assertIn("DİKKAT", out)
+        self.assertIn("Yük", out)
+
+    def test_raised_root_keeps_its_new_priority_in_the_open_order(self):
+        """A stale root that was just raised to critical is opened before a medium issue."""
+        self.config(kritik_esik=10, acma_tavani=1)
+        self.world(issue("AJA-1", priority="critical", blocked_by=["AJA-2"]),
+                   issue("AJA-2", priority="low", blocked_by=["AJA-8"]),
+                   issue("AJA-3", priority="medium", blocked_by=["AJA-8"]),
+                   issue("AJA-8", status="done"))
+        for args in ((), ("--uygula",)):
+            code, out = self.run_tool(*args)
+            self.assertEqual(code, 0)
+            self.assertIn("AJA-2 todo", out if not args else "AJA-2 todo")
+            self.assertNotIn("AJA-3 todo", out)
+        self.assertEqual(self.priority_patches(), {"id-AJA-2": "critical"})
+        self.assertEqual(self.opened(), ["id-AJA-2"])
+
     def test_missing_company_stops_the_tool(self):
         self.mixed_world()
         os.environ.pop("PAPERCLIP_COMPANY_ID")
