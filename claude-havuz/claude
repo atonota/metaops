@@ -57,6 +57,11 @@ id from the last init event, so it records no quota wait. Only the CLI's
 synthetic limit message is held back until the switch decision. A limit after
 real output is not replayed; it is only marked.
 
+Rejected limit events (AJA-6266): a rate_limit_event line whose status is
+"rejected" never reaches Paperclip, because Paperclip's reader takes it as a rate
+limit error. The pool records it in NN.olcum and writes one "RED OLAYI" line to
+havuz.log. Only the final limit result line tells Paperclip that all is full.
+
 All accounts full output (AJA-6248, "Bütün hesaplar dolu çıkışı"). When no
 Claude account and model is free, before the start or when the last free
 account fills during the run, the pool:
@@ -813,6 +818,22 @@ def on_bilgi(o, s):
     return not s or (isinstance(o, dict) and o.get("type") in ("system", "rate_limit_event"))
 
 
+def reddedilen_olay(o):
+    """A rate_limit_event whose status is "rejected" (AJA-6266).
+
+    Paperclip's reader takes such a line as a rate limit error, so the pool keeps
+    it out of stdout and writes it only to its own log and NN.olcum file.
+    """
+    if not isinstance(o, dict) or o.get("type") != "rate_limit_event":
+        return False
+    info = o.get("rate_limit_info")
+    if not isinstance(info, dict):
+        return False
+    pencereler = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
+    return info.get("status") == "rejected" or any(
+        isinstance(p, dict) and p.get("status") == "rejected" for p in pencereler.values())
+
+
 def sinir_mesaji(o):
     """The CLI's synthetic assistant message that only repeats a usage limit."""
     if not isinstance(o, dict) or o.get("type") != "assistant":
@@ -1345,6 +1366,13 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
                 if isinstance(o, dict):
                     json_cikti = True
                     hs.satir(o)
+                    if reddedilen_olay(o):
+                        info = o.get("rate_limit_info") or {}
+                        log("hesap=%s RED OLAYI tur=%s acilis=%s; Paperclip'e gecirilmedi" % (
+                            n, info.get("rateLimitType"), info.get("resetsAt")))
+                        if sk:
+                            sk.cikti()
+                        continue
                     terminal = o.get("type") == "result"
                     basarili_sonuc_yazildi = False
                     basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
