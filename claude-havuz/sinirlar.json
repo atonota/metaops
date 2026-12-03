@@ -35,8 +35,8 @@
     "_aciklama": "L-5 hesap siniri. Haftalik doluluk haftalik_sinir oranina gelince havuz NN.dolu yazar. sahip hesap yalniz CLAUDE_HAVUZ_01=1 iken ve acik_son saatinden once secilir. olcumsuz_kapat kadar calisma olcum vermezse hesap acik_son saatine kadar kapanir. acik_son alanini yalniz proje sahibinin yeni karari PR ile degistirir.",
     "01": {
       "sahip": true,
-      "haftalik_sinir": 0.58,
-      "acik_son": "2026-12-01T04:10:00+03:00",
+      "haftalik_sinir": 0.30,
+      "acik_son": "2026-12-10T16:00:00+03:00",
       "olcumsuz_kapat": 3
     }
   }
