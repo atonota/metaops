@@ -144,19 +144,19 @@ class DevirHazirlikTest(DevirTestBase):
             "labels": [], "statusCheckRollup": [{"name": "lint", "conclusion": "SUCCESS"}],
         }
 
-    def devir(self, alici="b"):
+    def devir(self, alici="b", *, geride=False):
         hata = io.StringIO()
         ortam = {"PAPERCLIP_API_URL": self.fake.url, "PAPERCLIP_API_KEY": "sahte"}
         with patch.dict(os.environ, ortam), patch.object(
             pr_karar, "gh", return_value=self.raw
         ) as github, patch.object(
-            pr_karar, "behind_base", return_value=False
+            pr_karar, "behind_base", return_value=geride
         ), redirect_stdout(io.StringIO()), redirect_stderr(hata):
             kod = devir.main(["AJA-1234", "--kime", alici, "--yorum", self.yorum])
         return kod, hata.getvalue(), github
 
-    def ret(self, ayrinti, alici="b"):
-        kod, hata, _ = self.devir(alici)
+    def ret(self, ayrinti, alici="b", *, geride=False):
+        kod, hata, _ = self.devir(alici, geride=geride)
         self.assertEqual(kod, 1, hata)
         self.assertIn("T-6", hata)
         self.assertIn(ayrinti, hata)
@@ -175,6 +175,30 @@ class DevirHazirlikTest(DevirTestBase):
         self.raw["mergeStateStatus"] = "BLOCKED"
         self.raw["statusCheckRollup"] = []
         self.ret("denetim yok")
+
+    def test_blocked_ve_geride_dal_qa_ekibine_devredilmez(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        self.ret("Dal güncel değil.", geride=True)
+
+    def test_blocked_ve_geride_dal_committer_ekibine_devredilir(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        kod, hata, github = self.devir("c", geride=True)
+        self.assertEqual(kod, 0, hata)
+        github.assert_called_once()
+        yazma, = self.fake.writes()
+        self.assertEqual(yazma["method"], "PATCH")
+        self.assertEqual(yazma["body"]["assigneeAgentId"], "c")
+
+    def test_clean_ve_denetim_yoksa_qa_devri_reddedilir(self):
+        self.raw["statusCheckRollup"] = []
+        self.ret("denetim yok")
+
+    def test_girintili_pr_satiri_denetlenir(self):
+        self.fake.get_responses["/api/issues/AJA-1234"][1]["description"] = (
+            f"  pr-isi: {PR}\nadim: gelistirme"
+        )
+        self.raw["statusCheckRollup"][0]["conclusion"] = "FAILURE"
+        self.ret("lint")
 
     def test_yesil_ve_guncel_pr_qa_ekibine_devredilir(self):
         self.raw["mergeStateStatus"] = "BLOCKED"
