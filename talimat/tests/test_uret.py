@@ -171,6 +171,23 @@ class Uretim(unittest.TestCase):
             self.assertIn(baslik, bolum, yol)
             self.assertIn(metaops + yol_eki, metin, yol)
 
+    def test_review_tavani_gelistirici_qa_ve_committerda(self):
+        # R-1 ve R-2 (AJA-7073): iki takımın geliştirici, QA ve Committer ajanları bu bölümü taşır.
+        baslik = "## Review tur tavanı: R-1 ve R-2"
+        tasiyan = set()
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            if baslik in metin.split("\n"):
+                self.assertIn("/birlestirme/pr_karar.py review", metin, yol)
+                tasiyan.add(os.path.basename(os.path.dirname(yol)))
+        for takim in ("team-a", "team-b"):
+            for rol in ("qa", "committer", "backend-developer", "backend-developer-2",
+                        "frontend-developer", "frontend-developer-2", "full-stack-developer",
+                        "full-stack-developer-2", "ux-developer"):
+                self.assertIn("%s-%s" % (takim, rol), tasiyan)
+        self.assertNotIn("team-a-po", tasiyan)
+
     def test_canli_kurulum_bolumu_yalniz_rm_dosyasinda(self):
         self._rol_bolumu(CANLI_KURULUM_BASLIK, CANLI_KURULUM_YOL, "team-safe-rm")
 

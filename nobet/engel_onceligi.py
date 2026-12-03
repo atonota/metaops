@@ -11,6 +11,11 @@ Rule 2: a "blocked" issue whose blockers are all "done" or "cancelled" becomes
 link is removed first and the status changes with a second request. An issue
 with a pending question or approval card is left alone.
 
+Measurements (AJA-7099): a stale issue whose execution run is queued, running
+or waits for a retry already has a wake, so it is not stuck and is not opened.
+The tool also counts "blocked" issues with no blocker link and names them.
+From `yazilmamis_esik` such issues on, it prints a "DİKKAT" line.
+
 A root blocker is an open issue that waits for no open issue but holds up a
 "blocked" issue, directly or through a chain. The method comes from
 ~/.config/claude-denetim/engel/engel_olc.py (kok_sirasi).
@@ -48,8 +53,12 @@ RECORD_NAME = "engel-onceligi-kayit.jsonl"
 DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engel_onceligi_ayar.json")
 ID_RE = re.compile(r"[a-zA-Z0-9_-]+")
 OPEN_PAUSE = 2
-OPEN_NOTE = ("Engel önceliği aracı bu işi açtı. İşin bütün engelleri bitti. "
-             "Lütfen işe kaldığınız yerden devam edin. Kural AJA-6804 işindedir.")
+OPEN_NOTE = ("İş sahibi: işe kaldığınız yerden devam edin. "
+             "İşin bütün engelleri bitti. Engel önceliği aracı işi todo yaptı. "
+             "Kural AJA-6804 ve AJA-7099 işlerindedir.")
+WAKE_STATES = ("queued", "running", "scheduled_retry")
+UNWRITTEN_LIMIT = 5
+NAME_LIMIT = 30
 
 
 def valid_id(value):
@@ -124,6 +133,26 @@ def stale_issues(links, info, half_done=()):
         if blockers or issue_id in half_done:
             result.append(issue_id)
     return result
+
+
+def unwritten_issues(links, half_done=()):
+    """Blocked issues with no blocker link. An issue whose links this tool removed
+    is not counted: the tool opens it in the next run."""
+    return [i for i, blockers in links.items() if not blockers and i not in half_done]
+
+
+def has_wake(issue):
+    """True when the issue's execution run is queued, running or waits for a retry.
+    Raise RuntimeError when the run cannot be read."""
+    run_id = issue.get("executionRunId")
+    if not run_id:
+        return False
+    if not valid_id(run_id):
+        raise RuntimeError("çalışma kimliği doğrulanamadı")
+    status, run = pc.get(f"/heartbeat-runs/{run_id}")
+    if status != 200 or not isinstance(run, dict) or run.get("id") != run_id:
+        raise RuntimeError(f"çalışma okunamadı (HTTP {status})")
+    return run.get("issueId") == issue.get("id") and run.get("status") in WAKE_STATES
 
 
 def open_order(issue_id, info):
@@ -283,12 +312,36 @@ class Run:
                 issue["priority"] = new
                 pc.log("Kök engel önceliği yükseldi. " + what)
 
+    def count_unwritten(self, links, info):
+        names = sorted((str(info[i].get("identifier")) for i in unwritten_issues(links, self.half_done)),
+                       key=lambda n: (len(n), n))
+        print(f"Ölçüm 4: engeli yazılmamış blocked iş sayısı {len(names)}.")
+        if names:
+            more = f" ve {len(names) - NAME_LIMIT} iş daha" if len(names) > NAME_LIMIT else ""
+            print(f"Engeli yazılmamış işler: {', '.join(names[:NAME_LIMIT])}{more}.")
+        if len(names) >= UNWRITTEN_LIMIT:
+            self.warn(f"{len(names)} blocked işin engeli yazılmamış. İşin sahibi beklediği işi "
+                      "engel alanına yazar ya da işi sürdürür.")
+
     def open_stale(self, links, info, limit):
         stale = sorted(stale_issues(links, info, self.half_done), key=lambda i: open_order(i, info))
         print(f"Ölçüm 2: engelleri bitmiş ama blocked duran iş sayısı {len(stale)}.")
+        stuck, queued, unknown = [], 0, {}
+        for issue_id in stale:
+            try:
+                if has_wake(info[issue_id]):
+                    queued += 1
+                    continue
+            except RuntimeError as err:
+                unknown[issue_id] = str(err)
+            stuck.append(issue_id)
+        print(f"Ölçüm 3: bunlardan kuyrukta çalışması olan iş {queued}, takılı iş {len(stuck)}.")
         opened = 0
-        for position, issue_id in enumerate(stale):
+        for issue_id in stuck:
             issue, name = info[issue_id], info[issue_id].get("identifier")
+            if issue_id in unknown:
+                self.warn(f"{name} işinin çalışması denetlenemedi: {unknown[issue_id]}. Araç işi açmadı.")
+                continue
             try:
                 reason = waiting_card(issue_id)
             except RuntimeError as err:
@@ -362,6 +415,7 @@ def main(argv=None, load=None, sleep=None):
     print(f"Engelli iş sayısı {len(links)}.")
     run.raise_roots(links, info, critical_at)
     run.open_stale(links, info, open_limit)
+    run.count_unwritten(links, info)
     if not args.uygula:
         print("Araç yalnız rapor yazdı. Değişiklik için --uygula seçeneğini verin.")
     return 1 if run.problems else 0
