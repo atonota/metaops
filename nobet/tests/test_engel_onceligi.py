@@ -354,6 +354,26 @@ class SafetyTests(BlockerPriorityCase):
         self.assertIn("DİKKAT", out)
         self.assertIn("Yük", out)
 
+    def test_load_is_checked_again_between_link_removal_and_reopening(self):
+        """The load rises while the link is removed; a later run finishes the issue."""
+        self.world(issue("AJA-1", blocked_by=["AJA-9"]), issue("AJA-9", status="cancelled"))
+        samples = []
+
+        def rising_load():
+            samples.append(1)
+            return 1.0 if len(samples) <= 2 else 99.0
+
+        code, out = self.run_tool("--uygula", load_fn=rising_load)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.patches(), [("/api/issues/id-AJA-1", {"blockedByIssueIds": []})])
+        self.assertEqual([r["alan"] for r in self.records()], ["blockedByIssueIds"])
+        self.assertIn("DİKKAT", out)
+        self.assertIn("Yük", out)
+        self.world(issue("AJA-1"))
+        code, _ = self.run_tool("--uygula")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.opened(), ["id-AJA-1"])
+
     def test_raised_root_keeps_its_new_priority_in_the_open_order(self):
         """A stale root that was just raised to critical is opened before a medium issue."""
         self.config(kritik_esik=10, acma_tavani=1)
