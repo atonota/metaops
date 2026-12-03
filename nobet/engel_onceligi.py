@@ -322,6 +322,10 @@ class Run:
                 write_record(issue, "blockedByIssueIds", blockers, kept)
                 self.keys.add(link_key)
                 pc.log(f"İptal edilmiş engel bağı kalktı: {name}.")
+                if not self.load_allows_write():
+                    self.warn(f"Yük yüksek. {name} işinin bağı kalktı ama iş açılmadı. "
+                              "Araç işi sonraki çalışmada açar.")
+                    break
             if not self.send(issue, {"status": "todo", "comment": OPEN_NOTE}):
                 continue
             write_record(issue, "status", "blocked", "todo", engeller=sorted(blockers))
