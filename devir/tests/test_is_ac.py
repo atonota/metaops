@@ -76,6 +76,15 @@ class IsAcTest(DevirTestBase):
         self.raw["statusCheckRollup"] = [{"name": "lint", "conclusion": "FAILURE"}]
         self.ret("T-6", "lint")
 
+    def test_inceleme_bekleyen_guncel_pr_acilir(self):
+        self.raw["mergeStateStatus"] = "BLOCKED"
+        self.raw["statusCheckRollup"] = [{"name": "lint", "conclusion": "SUCCESS"}]
+        with patch.object(pr_karar, "behind_base", return_value=False) as behind:
+            kod, _, hata = self.ac()
+        self.assertEqual(kod, 0, hata)
+        behind.assert_called_once_with("karacaismail/metaops", "main", "abc")
+        self.assertEqual(len(self.fake.writes()), 1)
+
     def test_bekleyen_ci(self):
         self.raw["statusCheckRollup"] = [{"name": "lint", "status": "IN_PROGRESS"}]
         self.ret("T-6", "Denetim sürüyor")
