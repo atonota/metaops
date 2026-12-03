@@ -109,8 +109,9 @@ class Betik(unittest.TestCase):
     def test_elle_degisen_blok_geri_alinmaz(self):
         hedef = ornek_paket(self.kok)
         calistir("uygula", "--paket", self.kok)
+        degisen = oku(hedef).replace("devir-araci: v1", "devir-araci: v2")
         with open(hedef, "w", encoding="utf-8") as f:
-            f.write(oku(hedef).replace("devir-araci: v1", "devir-araci: v2"))
+            f.write(degisen)
         once = oku(hedef)
         sonuc = calistir("geri-al", "--paket", self.kok)
         self.assertEqual(sonuc.returncode, 1, sonuc.stdout + sonuc.stderr)
