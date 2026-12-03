@@ -279,7 +279,8 @@ class TestKosul4DenemeKipi(Base):
         self.assertIn("YAZMA KİPİ", proc.stdout)
         self.assertIn("eklendi", proc.stdout)
         for heading in HEADINGS:
-            self.assertEqual(self.count(a, heading), 1 if heading != HEADINGS[0] else 2)
+            self.assertEqual(sum(1 for line in self.read(a).split("\n") if line == heading),
+                             2 if heading == HEADINGS[0] else 1)  # BASE_TEXT has one in a code fence
 
 
 class TestKosul5Yedek(Base):
@@ -401,7 +402,7 @@ class TestKosul7TahminYok(Base):
         after = (self.read(a), self.read(b))
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.count("zaten-var"), 2)
+        self.assertEqual(proc.stdout.count("\nzaten-var\t"), 2)
         self.assertNotIn("eklendi", proc.stdout)
         self.assertEqual((self.read(a), self.read(b)), after)
 
@@ -416,7 +417,9 @@ class TestKosul8YalnizYeniBolumler(Base):
         hunks = [d for d in diff if d.startswith("@@")]
         self.assertEqual(len(hunks), 1)
         added = [d[1:] for d in diff[2:] if d.startswith("+")]
-        self.assertEqual(added, ([""] + rule_lines(0) + [""] + rule_lines(1))[-len(added):])
+        # Blank separator lines may align with either side of the diff; content lines may not.
+        self.assertEqual([line for line in added if line],
+                         [line for line in rule_lines(0) + rule_lines(1) if line])
         self.assertEqual([line for line in added if line.startswith("## ")], HEADINGS)
 
     def test_only_two_sections_added(self):
