@@ -65,6 +65,10 @@ class Kopya(unittest.TestCase):
         self.depo = os.path.join(self.klasor, "depo")
         os.makedirs(self.depo)
         os.makedirs(os.path.join(self.klasor, "home"))
+        # Paperclip verifies a new agent only when its command is named "codex".
+        os.makedirs(os.path.join(self.klasor, "bin"))
+        self.komut = os.path.join(self.klasor, "bin", "codex")
+        os.symlink(os.path.join(PAKET, "sahte_codex.py"), self.komut)
         subprocess.run(["git", "-C", self.depo, "init", "-q"], check=True)
         self.ajan = None
 
@@ -81,7 +85,7 @@ class Kopya(unittest.TestCase):
         durum, ajan = api("POST", "/api/companies/%s/agents" % self.sirket, {
             "name": "Sahte Codex " + uuid.uuid4().hex[:6], "role": "engineer", "adapterType": "codex_local",
             "runner": "legacy",
-            "adapterConfig": {"cwd": self.depo, "command": os.path.join(PAKET, "sahte_codex.py"), "engine": "cli",
+            "adapterConfig": {"cwd": self.depo, "command": self.komut, "engine": "cli",
                               "dangerouslyBypassApprovalsAndSandbox": True,
                               "env": {k: {"type": "plain", "value": v} for k, v in ortam.items()}},
             "runtimeConfig": {"heartbeat": {"enabled": False}}})
@@ -125,9 +129,23 @@ class Kopya(unittest.TestCase):
         self.assertEqual(durum, 200, veri)
         return liste(veri, "comments")
 
-    def uyandir(self):
-        durum, veri = api("POST", "/api/agents/%s/wakeup" % self.ajan, {"source": "on_demand", "triggerDetail": "manual"})
-        self.assertIn(durum, (200, 201, 202), veri)
+    def kayit(self, olay="cagri"):
+        with open(os.path.join(self.klasor, "kayit.jsonl"), encoding="utf-8") as fh:
+            satirlar = [json.loads(s) for s in fh if s.strip()]
+        return [s for s in satirlar if s["olay"] == olay]
+
+    def gorev_calismalari(self):
+        """Distinct runs in which the fake worked on the task."""
+        return {s["env"]["PAPERCLIP_RUN_ID"] for s in self.kayit() if s["env"].get("PAPERCLIP_TASK_ID")}
+
+    def tekrar_calismayi_bekle(self, toplam):
+        """Paperclip retries the task itself when the reported quota reset passes."""
+        for _ in range(80):
+            if len(self.gorev_calismalari()) >= toplam:
+                time.sleep(5)
+                return
+            time.sleep(3)
+        self.fail("Gorev yeniden calismadi: %s" % [(c["status"], c.get("errorCode")) for c in self.calismalar()])
 
 
 class Bulgu1CiktiVeOturum(Kopya):
@@ -145,8 +163,7 @@ class Bulgu1CiktiVeOturum(Kopya):
         self.kotayi_doldur()
         self.is_ac()
         self.bitmesini_bekle(1)
-        with open(os.path.join(self.klasor, "kayit.jsonl"), encoding="utf-8") as fh:
-            satirlar = [json.loads(s) for s in fh if s.strip()]
+        satirlar = self.kayit()
         self.assertTrue(satirlar)
         self.assertTrue(all(s["program"] == "sahte_codex" for s in satirlar))
 
@@ -174,23 +191,21 @@ class Bulgu3BasladiktanSonraDolanKota(Kopya):
         self.assertTrue(ilk)
 
     def test_ayni_yorum_bir_kez_yazilir(self):
-        self.ajan_ac(SAHTE_YORUM="1", SAHTE_TEKRAR_ANAHTARI="deneme:1")
+        self.ajan_ac(SAHTE_YORUM="1", SAHTE_TEKRAR_ANAHTARI="deneme:1", SAHTE_SIFIRLAMA_SANIYE="70")
         self.kotayi_doldur()
         is_no = self.is_ac()
         self.bitmesini_bekle(1)
-        self.uyandir()
-        self.bitmesini_bekle(2)
+        self.tekrar_calismayi_bekle(2)
         islemler = [i for i in olcum.yorumlardan_islemler(self.yorumlar(is_no)) if i["anahtar"]]
         self.assertGreaterEqual(len(islemler), 1, "Sahte Codex yorum yazamadi")
         self.assertEqual(olcum.yinelenen_islem(islemler, []), 0, "Ayni tekrar anahtariyla %d yorum var" % len(islemler))
 
     def test_ayni_commit_dalda_bir_kez_bulunur(self):
-        self.ajan_ac(SAHTE_COMMIT="1", SAHTE_TEKRAR_ANAHTARI="deneme:2")
+        self.ajan_ac(SAHTE_COMMIT="1", SAHTE_TEKRAR_ANAHTARI="deneme:2", SAHTE_SIFIRLAMA_SANIYE="70")
         self.kotayi_doldur()
         self.is_ac()
         self.bitmesini_bekle(1)
-        self.uyandir()
-        self.bitmesini_bekle(2)
+        self.tekrar_calismayi_bekle(2)
         konular = olcum.commit_konulari(self.depo)
         self.assertIn("sahte-commit [tekrar-anahtari: deneme:2]", konular)
         self.assertEqual(olcum.yinelenen_islem([], konular), 0, konular)

@@ -86,6 +86,12 @@ class YorumdanIslem(unittest.TestCase):
         self.assertEqual(olcum.yinelenen_islem(islemler, []), 1)
 
 
+    def test_ayni_anahtar_baska_iste_tekrar_sayilmaz(self):
+        yorumlar = [{"issueId": "is-1", "body": "x [tekrar-anahtari: k]"},
+                    {"issueId": "is-2", "body": "x [tekrar-anahtari: k]"}]
+        self.assertEqual(olcum.yinelenen_islem(olcum.yorumlardan_islemler(yorumlar), []), 0)
+
+
 class Komut(unittest.TestCase):
     def test_dosyadan_olcer_ve_sifir_degilse_1_doner(self):
         with tempfile.TemporaryDirectory() as tmp:

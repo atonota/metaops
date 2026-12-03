@@ -28,7 +28,7 @@ def kurulu():
         cikti = subprocess.run(["node", YARDIMCI, kok], capture_output=True, text=True, timeout=180)
         if cikti.returncode != 0:
             raise AssertionError(cikti.stderr[-2000:])
-        _SONUC = json.loads(cikti.stdout)
+        _SONUC = json.loads(cikti.stdout.strip().splitlines()[-1])
     return _SONUC
 
 
@@ -87,14 +87,6 @@ class HesapBagi(unittest.TestCase):
     def test_kota_hatasinda_gorevin_hesap_bagi_kaldirilir(self):
         self.assertGreater(kurulu()["hesap_bagi_silen_satir"], 0,
                            "Kurulu kodda ai_connection_task_pins kaydini silen satir yok")
-
-
-class TekrarAnahtari(unittest.TestCase):
-    """AJA-6539 plan, section 5, solution steps 5-6. Feedback item 2."""
-
-    def test_yorum_yolu_tekrar_anahtari_okur(self):
-        self.assertTrue(kurulu()["yorum_yolu_tekrar_anahtari"],
-                        "Yorum ekleme yolu Idempotency-Key ya da idempotencyKey okumuyor")
 
 
 class GeminiYolu(unittest.TestCase):

@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SAHTE = os.path.join(os.path.dirname(HERE), "sahte_codex.py")
 
 AYRISTIR = """
-const [, , parseJs] = process.argv;
+const parseJs = process.argv.at(-1);
 const { parseCodexJsonl, isCodexProviderQuotaError } = await import(parseJs);
 let girdi = "";
 for await (const parca of process.stdin) girdi += parca;
@@ -94,12 +94,13 @@ class SahteCodex(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             depo = os.path.join(tmp, "depo")
             os.mkdir(depo)
-            git = ["git", "-C", depo, "-c", "user.name=sahte", "-c", "user.email=sahte@example.invalid"]
+            git = ["git", "-C", depo]
             subprocess.run(git + ["init", "-q"], check=True)
-            ek = {"SAHTE_COMMIT": "1", "SAHTE_DEPO": depo, "SAHTE_TEKRAR_ANAHTARI": "r1:7",
-                  "GIT_AUTHOR_NAME": "sahte", "GIT_AUTHOR_EMAIL": "sahte@example.invalid",
-                  "GIT_COMMITTER_NAME": "sahte", "GIT_COMMITTER_EMAIL": "sahte@example.invalid",
-                  "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            kimlik = {"GIT_AUTHOR_NAME": "karacaismail", "GIT_COMMITTER_NAME": "karacaismail"}
+            kimlik["GIT_AUTHOR_EMAIL"] = kimlik["GIT_COMMITTER_EMAIL"] = "35493655+karacaismail@users.noreply.github.com"
+            ek = dict(kimlik, SAHTE_COMMIT="1", SAHTE_DEPO=depo, SAHTE_TEKRAR_ANAHTARI="r1:7")
+            if os.environ.get("HOME"):
+                ek["HOME"] = os.environ["HOME"]
             calistir(tmp, kota=True, ek=ek)
             calistir(tmp, kota=True, ek=ek)
             konular = subprocess.run(git + ["log", "--format=%s"], capture_output=True, text=True).stdout.split("\n")
