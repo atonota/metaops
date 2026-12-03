@@ -17,9 +17,10 @@ from yardim import COMPANY, NOBET, DutyCase, high_load, load, low_load, no_sleep
 PAGE = f"/api/companies/{COMPANY}/issues?status=blocked&limit=200&sortField=id&sortDir=asc"
 
 
-def issue(identifier, status="blocked", priority="medium", blocked_by=(), cards=(), approvals=()):
+def issue(identifier, status="blocked", priority="medium", blocked_by=(), cards=(), approvals=(), run=None):
+    """run is the status of the issue's execution run, for example "queued". None: no run."""
     return {"identifier": identifier, "status": status, "priority": priority,
-            "blocked_by": list(blocked_by), "cards": list(cards), "approvals": list(approvals)}
+            "blocked_by": list(blocked_by), "cards": list(cards), "approvals": list(approvals), "run": run}
 
 
 class BlockerPriorityCase(DutyCase):
@@ -47,6 +48,12 @@ class BlockerPriorityCase(DutyCase):
         for name, item in by_name.items():
             detail = dict(summary(name), companyId=COMPANY,
                           blockedBy=[summary(other) for other in item["blocked_by"]])
+            if item["run"] is not None:
+                detail["executionRunId"] = "run-" + name
+                if item["run"] != "unreadable":
+                    self.api.get_responses[f"/api/heartbeat-runs/run-{name}"] = (
+                        200, {"id": "run-" + name, "companyId": COMPANY, "issueId": "id-" + name,
+                              "status": item["run"]})
             self.api.get_responses[f"/api/issues/id-{name}"] = (200, detail)
             self.api.get_responses[f"/api/issues/id-{name}/interactions"] = (200, item["cards"])
             self.api.get_responses[f"/api/issues/id-{name}/approvals"] = (200, item["approvals"])
@@ -450,6 +457,82 @@ class MeasurementTests(BlockerPriorityCase):
         self.assertEqual(code, 0)
         self.assertIn("kök engel sayısı 0.", out)
         self.assertIn("iş sayısı 0.", out)
+
+
+class StuckIssueTests(BlockerPriorityCase):
+    """AJA-7099: count stale issues apart from the queue and count issues with no blocker link."""
+
+    def test_queued_issue_is_not_stuck_and_is_not_opened(self):
+        self.world(issue("AJA-1", blocked_by=["AJA-9"], run="queued"),
+                   issue("AJA-2", blocked_by=["AJA-9"], run="running"),
+                   issue("AJA-3", blocked_by=["AJA-9"], run="scheduled_retry"),
+                   issue("AJA-4", blocked_by=["AJA-9"]),
+                   issue("AJA-9", status="done"))
+        code, out = self.run_tool("--uygula")
+        self.assertEqual(code, 0)
+        self.assertIn("Ölçüm 2: engelleri bitmiş ama blocked duran iş sayısı 4.", out)
+        self.assertIn("Ölçüm 3: bunlardan kuyrukta çalışması olan iş 3, takılı iş 1.", out)
+        self.assertEqual(self.opened(), ["id-AJA-4"])
+
+    def test_finished_run_does_not_count_as_a_wake(self):
+        self.world(issue("AJA-1", blocked_by=["AJA-9"], run="succeeded"),
+                   issue("AJA-9", status="done"))
+        code, out = self.run_tool("--uygula")
+        self.assertIn("kuyrukta çalışması olan iş 0, takılı iş 1.", out)
+        self.assertEqual(self.opened(), ["id-AJA-1"])
+
+    def test_run_of_another_issue_does_not_count(self):
+        self.world(issue("AJA-1", blocked_by=["AJA-9"], run="queued"),
+                   issue("AJA-9", status="done"))
+        self.api.get_responses["/api/heartbeat-runs/run-AJA-1"][1]["issueId"] = "id-AJA-5"
+        code, out = self.run_tool("--uygula")
+        self.assertIn("takılı iş 1.", out)
+        self.assertEqual(self.opened(), ["id-AJA-1"])
+
+    def test_unreadable_run_keeps_the_issue_blocked_with_a_warning(self):
+        self.world(issue("AJA-1", blocked_by=["AJA-9"], run="unreadable"),
+                   issue("AJA-9", status="done"))
+        code, out = self.run_tool("--uygula")
+        self.assertEqual(code, 1)
+        self.assertIn("DİKKAT: AJA-1", out)
+        self.assertIn("takılı iş 1.", out)
+        self.assertEqual(self.opened(), [])
+
+    def test_open_note_starts_with_the_owner_step(self):
+        self.world(issue("AJA-1", blocked_by=["AJA-9"]), issue("AJA-9", status="done"))
+        self.run_tool("--uygula")
+        note = self.patches()[0][1]["comment"]
+        self.assertTrue(note.startswith("İş sahibi: "), note)
+
+    def test_issues_without_blocker_link_are_counted_and_named(self):
+        self.world(issue("AJA-1"), issue("AJA-2", run="queued"),
+                   issue("AJA-3", blocked_by=["AJA-9"]), issue("AJA-9", status="todo", priority="high"))
+        code, out = self.run_tool()
+        self.assertEqual(code, 0)
+        self.assertIn("Ölçüm 4: engeli yazılmamış blocked iş sayısı 2.", out)
+        self.assertIn("Engeli yazılmamış işler: AJA-1, AJA-2.", out)
+        self.assertEqual(self.patches(), [])
+
+    def test_five_issues_without_blocker_link_raise_a_warning(self):
+        self.world(*[issue(f"AJA-{n}", priority="high") for n in range(1, 6)])
+        code, out = self.run_tool()
+        self.assertEqual(code, 1)
+        self.assertIn("Ölçüm 4: engeli yazılmamış blocked iş sayısı 5.", out)
+        self.assertIn("DİKKAT: 5 blocked işin engeli yazılmamış.", out)
+
+    def test_four_issues_without_blocker_link_are_below_the_warning(self):
+        self.world(*[issue(f"AJA-{n}", priority="high") for n in range(1, 5)])
+        code, out = self.run_tool()
+        self.assertEqual(code, 0)
+        self.assertNotIn("DİKKAT", out)
+
+    def test_half_done_issue_is_not_counted_as_unwritten(self):
+        with open(self.record_path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"id": "id-AJA-1", "alan": "blockedByIssueIds", "eski": ["id-AJA-9"],
+                                     "yeni": []}) + "\n")
+        self.world(issue("AJA-1"))
+        code, out = self.run_tool()
+        self.assertIn("Ölçüm 4: engeli yazılmamış blocked iş sayısı 0.", out)
 
 
 class PatchTests(DutyCase):
