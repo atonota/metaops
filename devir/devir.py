@@ -33,6 +33,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 CI_AD_SINIRI = 5
+INCELEME_ADIMLARI = {"qa", "secops", "committer"}
+PR_BICIMI = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*"
 ADIMLAR = ("gelistirme", "qa", "secops", "committer", "rm")
 NEDENLER = ("cakisma", "qa-tekrari", "kayit-eksik", "ci-kirmizi")
 KAPALI_DURUMLAR = {"done", "cancelled"}
@@ -250,6 +252,22 @@ def devret(args, esik):
         for ret in retler:
             print("\n" + ret)
         return CIKIS_RET
+    pr_satirlari = [
+        satir.partition(":")[2].strip()
+        for satir in (is_kaydi.get("description") or "").lower().splitlines()
+        if satir.startswith("pr-isi:")
+    ]
+    if pr_satirlari:
+        alici = adlar.get(args.kime)
+        if not alici:
+            raise DevirHatasi("Alıcının adı okunamadı. Devir yapılmadı.")
+        if alici.strip().lower().rpartition(" ")[2] in INCELEME_ADIMLARI:
+            if len(pr_satirlari) != 1 or not re.fullmatch(PR_BICIMI, pr_satirlari[0]):
+                raise DevirHatasi("İş açıklamasına tek bir geçerli pr-isi satırı yazın.")
+            pr = pr_satirlari[0]
+            ret = inceleme_reddi(pr, guncel_dal_gerekli=True)
+            if ret:
+                return acma_reddi(args, "T-6", f"{pr} incelemeye hazır değil.", *ret)
     api.istek("PATCH", "/api/issues/%s" % q(is_kaydi["id"]), {
         "assigneeAgentId": args.kime,
         "comment": yorum,
@@ -354,7 +372,7 @@ def olc(args, esik):
 
 def acma_reddi(args, kural, olay, neden, sonraki, mevcut=None):
     mesaj = f"{kural}: {olay}\nNeden: {neden}\nSonraki adım: {sonraki}"
-    if args.json:
+    if getattr(args, "json", False):
         print(json.dumps({"sonuc": "ret", "kural": kural, "mevcut_is": mevcut,
                           "mesaj": mesaj}, ensure_ascii=False))
     else:
@@ -396,8 +414,11 @@ def pr_hazirlik_karari(pr):
                 )
             karar = pr_karar.decide(pr_durumu, ayarlar)
             kural = karar["rule"]
-            # K-05 can take precedence over K-06 when GitHub has no checks yet.
+            # GitHub may briefly report UNKNOWN before it computes mergeability.
             belirsiz = "UNKNOWN" in (ham["mergeable"], ham["mergeStateStatus"])
+            if not belirsiz and not denetimler and kural in {"K-05", "K-06"}:
+                karar["denetimsiz_durum"] = ham["mergeStateStatus"]
+                return karar
             if kural != "K-06" and not (kural == "K-05" and belirsiz):
                 return karar
             if deneme == 0:
@@ -405,6 +426,33 @@ def pr_hazirlik_karari(pr):
     except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError):
         raise DevirHatasi("GitHub PR durumu okunamadı.")
     raise DevirHatasi("GitHub çakışma durumunu henüz belirlemedi.")
+
+
+def inceleme_reddi(pr, *, guncel_dal_gerekli=False):
+    karar = pr_hazirlik_karari(pr)
+    kural = karar["rule"]
+    sonraki = karar["action"]
+    denetimsiz_durum = karar.get("denetimsiz_durum")
+    if denetimsiz_durum and (guncel_dal_gerekli or denetimsiz_durum == "BLOCKED"):
+        if denetimsiz_durum == "BEHIND" or (denetimsiz_durum == "BLOCKED" and kural == "K-05"):
+            return "PR için denetim yok. Dal güncel değil.", sonraki
+        return "PR için denetim yok.", "GitHub denetim sonucunu gösterince yeniden deneyin."
+    nedenler = {
+        "K-01": "PR taslak.",
+        "K-02": "Dal hedef dalla çakışıyor.",
+        "K-03": "CI başarısız: " + ", ".join(karar.get("checks", [])[:CI_AD_SINIRI]),
+        "K-04": "Denetim sürüyor.",
+        "K-19": "PR kapalı veya birleşmiş.",
+        "K-21": "ProPR düzeltme döngüsü sürüyor.",
+    }
+    if guncel_dal_gerekli:
+        nedenler["K-05"] = "Dal güncel değil."
+    if kural == "K-04":
+        sonraki = "Denetim bitince yeniden deneyin."
+    if kural == "K-21":
+        sonraki = "ProPR düzeltmesi bitince yeniden deneyin."
+    if kural in nedenler:
+        return nedenler[kural], sonraki
 
 
 def is_listesi(veri):
@@ -421,7 +469,7 @@ def is_listesi(veri):
 
 
 def is_ac(args):
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*", args.pr):
+    if not re.fullmatch(PR_BICIMI, args.pr):
         raise DevirHatasi("PR için sahip/depo#numara biçimini kullanın.")
     args.pr = args.pr.lower()
     sirket = args.sirket or os.environ.get("PAPERCLIP_COMPANY_ID")
@@ -463,24 +511,10 @@ def is_ac(args):
                           "Tekrar işinde neden alanı zorunludur.",
                           "--neden ile şu değerlerden birini yazın: " + ", ".join(NEDENLER) + ".", mevcut)
 
-    if args.adim in {"qa", "secops", "committer"}:
-        karar = pr_hazirlik_karari(args.pr)
-        nedenler = {
-            "K-01": "PR taslak.",
-            "K-02": "Dal hedef dalla çakışıyor.",
-            "K-03": "CI başarısız: " + ", ".join(karar.get("checks", [])[:CI_AD_SINIRI]),
-            "K-04": "Denetim sürüyor.",
-            "K-19": "PR kapalı veya birleşmiş.",
-            "K-21": "ProPR düzeltme döngüsü sürüyor.",
-        }
-        if karar["rule"] in nedenler:
-            sonraki = karar["action"]
-            if karar["rule"] == "K-04":
-                sonraki = "Denetim bitince yeniden deneyin."
-            if karar["rule"] == "K-21":
-                sonraki = "ProPR düzeltmesi bitince yeniden deneyin."
-            return acma_reddi(args, "T-6", f"{args.pr} incelemeye hazır değil.",
-                              nedenler[karar["rule"]], sonraki)
+    if args.adim in INCELEME_ADIMLARI:
+        ret = inceleme_reddi(args.pr)
+        if ret:
+            return acma_reddi(args, "T-6", f"{args.pr} incelemeye hazır değil.", *ret)
 
     ust = api.oku("/api/issues/%s" % q(args.ust))
     if not isinstance(ust, dict) or not ust.get("id") or ust.get("companyId") != sirket:

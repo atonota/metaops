@@ -1,9 +1,11 @@
 # Devir aracı
 
-Bu araç bir işi başka bir ajana verir. Araç önce iki kuralı denetler. Kurallar [AJA-6250](/AJA/issues/AJA-6250) kaydındadır.
+Bu araç bir işi başka bir ajana verir. Araç önce devir kurallarını denetler. Kurallar [AJA-6250](/AJA/issues/AJA-6250) kaydındadır.
 
 - **K-3, geri dönüş freni:** Aynı iş son 24 saatte aynı iki ajan arasında ikinci kez dönecekse araç devri reddeder.
 - **K-4, devir tavanı:** İş son 24 saatte 5 ya da daha çok kez el değiştirdiyse araç devri reddeder.
+
+- **T-6, PR denetimi:** İş açıklamasında `pr-isi: sahip/depo#numara` satırı varsa araç GitHub durumunu okur. Bu denetim QA, SecOps ve Committer devirlerinde çalışır. Devir reddedilirse araç Paperclip'e yazmaz.
 
 Kural çiğnenmiyorsa araç tek bir `PATCH` isteği gönderir. İstekte yeni sahip ve devir yorumu birlikte gider. Yorumun son satırı `devir-araci: v1` olur.
 
