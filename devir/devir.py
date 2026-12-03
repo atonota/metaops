@@ -129,7 +129,7 @@ def ad(adlar, kimlik):
 
 
 def zaman_coz(metin):
-    if not metin:
+    if not isinstance(metin, str) or not metin:
         return None
     metin = metin.strip().replace("Z", "+00:00")
     if "." in metin:
@@ -147,8 +147,8 @@ def zaman_coz(metin):
     return an
 
 
-def devirler(olaylar, baslangic):
-    """Etkinlik kayıtlarından pencere içindeki sahip değişimlerini çıkarır."""
+def devirler(olaylar, baslangic=None):
+    """Sahip değişimlerini sıralar. Başlangıç verilirse eski kayıtları dışarıda bırakır."""
     sonuc = []
     for olay in olaylar or []:
         if not isinstance(olay, dict) or olay.get("action") != "issue.updated":
@@ -158,7 +158,7 @@ def devirler(olaylar, baslangic):
             continue
         kimden, kime = degisim.get("from"), degisim.get("to")
         an = zaman_coz(olay.get("createdAt"))
-        if kimden == kime or an is None or an < baslangic:
+        if kimden == kime or an is None or (baslangic is not None and an < baslangic):
             continue
         sonuc.append({
             "kimden": kimden,
@@ -215,12 +215,16 @@ def is_yorumlari(api, issue_id):
     return yorumlar if isinstance(yorumlar, list) else []
 
 
-def devir_notunu_denetle(yorumlar, kimden):
+def devir_notunu_denetle(yorumlar, kimden, son_devir=None):
     for yorum in yorumlar:
         if not isinstance(yorum, dict) or not kimden or yorum.get("authorAgentId") != kimden:
             continue
+        if son_devir is not None:
+            yorum_ani = zaman_coz(yorum.get("createdAt"))
+            if yorum_ani is None or yorum_ani <= son_devir:
+                continue
         metin = yorum.get("body")
-        if isinstance(metin, str) and metin.splitlines()[:1] == ["### Devir notu"]:
+        if isinstance(metin, str) and metin.partition("\n")[0].rstrip() == "### Devir notu":
             return []
     return [
         "D-1 uyarısı. İşi bırakan ajanın devir notu eksik.\n"
@@ -260,9 +264,14 @@ def devret(args, esik):
         raise DevirHatasi("İş zaten bu ajanda: %s" % args.kime)
     adlar = ajan_adlari(api, is_kaydi.get("companyId"))
     baslangic = datetime.now(timezone.utc) - timedelta(hours=esik["pencere_saat"])
-    gecmis = devirler(is_etkinligi(api, is_kaydi["id"]), baslangic)
+    tum_devirler = devirler(is_etkinligi(api, is_kaydi["id"]))
+    gecmis = [devir for devir in tum_devirler if devir["an"] >= baslangic]
+    son_devir = next(
+        (devir["an"] for devir in reversed(tum_devirler) if devir["kime"] == kimden),
+        None,
+    )
     retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
-    retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden))
+    retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden, son_devir))
     etiket = is_kaydi.get("identifier") or args.is_no
     if retler:
         print("Devir reddedildi: %s" % etiket)
