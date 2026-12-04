@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.6. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -353,6 +353,8 @@ Riskli yol listesini System Architect ve SecOps genişletir.
 - `.github/**`
 - `.propr/**`
 - `birlestirme/pr_karar.py`
+- `birlestirme/pr_kayit_uret.py`
+- `birlestirme/gecis-listesi.json`
 - `birlestirme/kurallar.json`
 
 #### Yalnız `atonota/corecore` deposunda riskli yollar
@@ -452,6 +454,30 @@ Bu kural şu koşulda çalışır:
 - ProPR 60 dakika içinde 3 kez birleştiremedi.
 
 Committer PR'ı `gh pr merge --merge` komutuyla birleştirir ve RTE'ye bildirir.
+
+### Birleşme adımı
+
+Bu bölüm K-13, K-14 ve K-15 kuralları için geçerlidir. Karar betiği bu kurallarda tek bir adım yazar. Adımın sahibi Committer olur. Adım karar çıktısında `steps` alanındadır.
+
+Committer beş işi tek çalışmada bu sırayla yapar:
+
+1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer durur. PR yazara döner (K-02).
+2. Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç yeşil olmalıdır. Sonuç kırmızıysa Committer durur. PR yazara döner (K-03).
+3. Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında Committer `gh pr merge` komutunu kullanır. Dal 1. işte güncellendiyse komuttaki commit kodu yeni son commit olur.
+4. Committer hedef dalın CI sonucunu denetler. Committer `python3 -I /Users/w6x/Documents/metaops/birlestirme/pr_karar.py ana-ci <sahip/depo> --pr <numara>` komutunu çalıştırır. Komut birleşme commit'ini okur. Komut bu commit'in bütün denetimleri bitene kadar bekler. Dalın son koşusuna bakılmaz. Son koşu birleşmeden önceki commit'e ait olabilir. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır.
+5. Committer sürüm notu satırını ekler. PR bir ürün deposundaysa Committer pano kaydını da yazar. Bu iş için ayrı iş açılmaz.
+
+Ürün depoları `atonota/corecore` ve `atonota/corecore-web` depolarıdır. Liste `kurallar.json` dosyasındaki `board_repositories` alanındadır. Pano kaydı şöyle yazılır:
+
+1. Karar betiği PR açıklamasındaki "Gereksinim:" satırını okur. Satırın biçimi ürün deposundaki denetimle aynıdır. Örnek: `Gereksinim: G-178`.
+2. Satırda gereksinim varsa Committer pano kaydını yazar. Pano frappesetup deposundaki `src/data/task-board.json` dosyasıdır.
+3. Kalem "Bitti" olacaksa kanıt gerekir. Kanıt birleşme commit'i ve depoda var olan test dosyasıdır. Kanıt yoksa kalem "Sürüyor" kalır.
+4. Satır `Gereksinim: yok, <neden>` ise pano kaydı yazılmaz. Neden adımda görünür.
+5. Geçerli satır yoksa pano kaydı yazılmaz. Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.
+
+Birleşmeden sonra ayrı iş açılmaz. Karar betiği birleşmiş PR için K-19 verir. K-19 kararında iş yoktur.
+
+Dal güncellemesi kabulü düşürmez (K-11). Committer dalı erken güncellemez. Dal birleşmeden hemen önce güncellenir.
 
 ### K-16
 
@@ -681,6 +707,47 @@ Diğer her şey aynı kalır:
 3. Yazar bulguyu elle düzeltir.
 4. PR yine ilerlemezse Committer işi RTE'ye verir.
 
+## Review tur kuralları
+
+`/review` yorumu ProPR'dan bir inceleme turu ister. Her tur proje sahibine bildirim gönderir. Tur Claude kotası ve CI koşusu da harcar.
+
+Business Owner bu kuralları 4 Aralık 2026 Cuma günü onayladı (AJA-7073). Kural sahibi Team SAFe RTE'dir. Bulgu AJA-7072 işindedir.
+
+Başlangıç sayısı şudur:
+
+- corecore-web PR 33'te 11 tur döndü.
+- corecore-web PR 101'de 10 tur döndü.
+- corecore PR 260'ta 8 tur döndü.
+
+Ölçüm 3 Aralık 2026 Perşembe saat 12.00 ile 4 Aralık 2026 Cuma saat 00.15 arasıdır.
+
+### R-1. `/review` tur tavanı
+
+- **Olay:** Bir ajan aynı PR'a `/review` yazmak üzeredir.
+- **Koşul:** O PR'da 3 `/review` turu geçmiştir. Son turun bulguları yalnız P3 düzeyindedir ya da bulgu yoktur.
+- **Eylem:** Ajan yeni tur başlatmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. PR kendi kabul ölçütüyle değerlendirilir.
+- **İstisna:** Son turda P0, P1 ya da P2 bulgu varsa 4. tura izin vardır. Ajan yorumda "Neden:" satırı yazar.
+- 4. turdan sonra yeni tur açılmaz. P1 ya da P2 bulgu hâlâ sürüyorsa PR RTE'ye gider.
+
+### R-2. Düzeltmeler toplanır
+
+- Geliştirici her küçük düzeltmeden sonra `/review` yazmaz.
+- Geliştirici bir turun bütün bulgularını düzeltir. Sonra tek bir `/review` yazar.
+- Son turun sonucu gelmeden yeni `/review` yazılmaz.
+
+### Betik bu kuralları nasıl denetler?
+
+Ajan PR'a `/review` yazmadan önce şu komutu çalıştırır:
+
+```bash
+python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
+```
+
+1. Betik PR'daki `/review` yorumlarını sayar. Her yorum bir turdur.
+2. Betik son `/review` yorumundan sonraki yanıtları okur. Yanıttaki `[P1]` gibi işaretler bulgu düzeyidir.
+3. Betik "yeni /review yazılmaz" derse ajan yazmaz.
+4. Betik "Neden:" satırı isterse ajan bu satırı yorumuna yazar.
+
 ## Sürüm geçmişi
 
 - Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
@@ -705,3 +772,6 @@ Diğer her şey aynı kalır:
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
 - 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
+- 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
+- 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
