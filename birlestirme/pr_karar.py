@@ -9,6 +9,7 @@ Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
   pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
   pr_karar.py ana-ci <owner/repo> --pr N
+  pr_karar.py review <owner/repo> --pr N [--json]
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -118,7 +119,8 @@ def commit_from_api(c):
     committer = commit.get("committer") or {}
     return {"oid": c.get("sha") or "", "message": commit.get("message") or "",
             "author_emails": [author.get("email")], "committer_email": committer.get("email"),
-            "committer_name": committer.get("name"), "committed_at": committer.get("date")}
+            "committer_name": committer.get("name"), "committed_at": committer.get("date"),
+            "parents": [parent.get("sha") for parent in c.get("parents") or []]}
 
 
 def read_commit_pages(path):
@@ -196,6 +198,17 @@ def ultrafix_label_expired(labelled_at, max_age_hours):
         return added.tzinfo is not None and time.time() - added.timestamp() >= max_age_hours * 3600
     except (ValueError, OverflowError, OSError):
         return False
+
+
+def base_update_pattern(base):
+    """The message of a commit that only takes the target branch into the pull request branch.
+
+    K-11 and the author record both use this one definition (AJA-3789, AJA-6639).
+    """
+    target = re.escape(base)
+    return re.compile(
+        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
+    )
 
 
 def decide(pr, settings, main_ci_red=False):
@@ -291,10 +304,7 @@ def decide(pr, settings, main_ci_red=False):
     if settings["approval_label"] not in labels:
         return decision("K-10", "QA PR'ı dener. QA geçerse Committer inceler ve `%s` etiketini koyar." % settings["approval_label"], "QA, sonra Committer")
     labelled_at = pr.get("approval_labelled_at") or ""
-    target = re.escape(base)
-    base_update = re.compile(
-        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
-    )
+    base_update = base_update_pattern(base)
     later = [
         commit for commit in commits
         if (commit.get("committed_at") or "") > labelled_at
@@ -327,6 +337,73 @@ def decide(pr, settings, main_ci_red=False):
                         "Committer", command=merge_command, steps=gh_merge)
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır." + one_step, "Committer", tool="ProPR",
                     steps=merge_steps(pr, base, "Committer PR'ı birleştirir. Birleştirmeyi ProPR yapar."))
+
+
+REVIEW_COMMAND = re.compile(r"^/review(?:\s|$)")
+REVIEW_FINDING = re.compile(r"\[(P\d)\]")
+
+
+def is_review_request(body):
+    return bool(REVIEW_COMMAND.match((body or "").strip()))
+
+
+def review_rounds(comments):
+    """R-1 counts every `/review` comment on the pull request as one round."""
+    return sum(1 for c in comments if is_review_request(c.get("body")))
+
+
+def last_round_levels(comments):
+    """Finding levels (P0..P3) written after the last `/review` comment.
+
+    Returns None when the last round has no answer yet, and an empty set when the
+    answer has no finding.
+    """
+    last = max((i for i, c in enumerate(comments) if is_review_request(c.get("body"))), default=None)
+    if last is None:
+        return set()
+    # Only ProPR answers a round. A QA note that quotes an old finding does not count.
+    answers = [c for c in comments[last + 1:] if "propr" in (c.get("author") or "").lower()]
+    if not answers:
+        return None
+    return {level for c in answers for level in REVIEW_FINDING.findall(c.get("body") or "")}
+
+
+def review_decision(comments, settings):
+    """R-1 and R-2: may an agent write a new `/review` comment on this pull request?"""
+    limit = settings["review_round_limit"]
+    ceiling = settings["review_round_max"]
+    extra = set(settings["review_extra_round_levels"])
+    count = review_rounds(comments)
+    levels = last_round_levels(comments)
+    shown = ", ".join(sorted(levels)) if levels else "yok"
+    found = {"rounds": count, "levels": sorted(levels or ())}
+    if levels is None:
+        return decision("R-2", "Son /review turunun sonucu henüz gelmedi. Bu PR'da %d tur var. "
+                        "Yeni /review yazılmaz. Geliştirici sonucu bekler. Sonra bütün bulguları birlikte düzeltir." % count,
+                        "Geliştirici", review_allowed=False, **found)
+    if count < limit:
+        return decision("R-2", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
+                        "Geliştirici önce turun bütün bulgularını düzeltir. Sonra tek bir /review yazar." % (count, shown),
+                        "Geliştirici", review_allowed=True, **found)
+    serious = levels & extra
+    if count >= ceiling:
+        if serious:
+            return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turda %s bulgusu sürüyor. "
+                            "Yeni /review yazılmaz. RTE PR'ın yolunu seçer." % (count, ceiling, shown),
+                            "Team SAFe RTE", review_allowed=False, **found)
+        return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turun bulguları: %s. "
+                        "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
+                        "PR kendi kabul ölçütüyle değerlendirilir." % (count, ceiling, shown),
+                        "Geliştirici", review_allowed=False, **found)
+    if serious:
+        return decision("R-1", "Bu PR'da %d /review turu var. Son turda %s bulgusu var. "
+                        "Geliştirici bütün bulguları düzeltir. Sonra son bir /review yazar. "
+                        "Yorumda \"Neden:\" satırı bulunur. Bu tur son turdur." % (count, shown),
+                        "Geliştirici", review_allowed=True, **found)
+    return decision("R-1", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
+                    "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
+                    "PR kendi kabul ölçütüyle değerlendirilir." % (count, shown),
+                    "Geliştirici", review_allowed=False, **found)
 
 
 def merge_steps(pr, base, merge_work):
@@ -780,9 +857,16 @@ def marker_repository_names(repo):
     return [current, *(old for old, new in REPOSITORY_RENAMES.items() if new == current)]
 
 
-def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
-    """Accept only an exact comment by an authenticated agent from the other team."""
-    if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
+def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None,
+                         author_head=None):
+    """Accept only an exact comment by an authenticated agent from the other team.
+
+    `author_head` is the commit the author line names. It differs from `head` only when every
+    later commit takes the target branch and changes nothing else (AJA-6639).
+    """
+    author_head = head if author_head is None else author_head
+    if (not SHA.fullmatch(head) or not SHA.fullmatch(author_head)
+            or not re.fullmatch(r"[a-zA-Z0-9-]+", issue)):
         return "unknown"
     request = urllib.request.Request(
         f"{api.rstrip('/')}/api/issues/{issue}/comments",
@@ -814,7 +898,7 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
-    authors = {agent for agent, action, sha in records if action == "PR-YAZAR" and sha == head}
+    authors = {agent for agent, action, sha in records if action == "PR-YAZAR" and sha == author_head}
     if len(authors) != 1 or (author is not None and authors != {author}):
         return "unknown"
     author = authors.pop()
@@ -870,17 +954,76 @@ def check_aliases(repo):
     return {}
 
 
+def comparison_entries(comparison, merge_base):
+    """Changed files of one GitHub comparison, keyed by path. A rename also lists its old path."""
+    files = comparison["files"]
+    # GitHub returns at most 300 files. At the limit, completeness is unknown.
+    if comparison["merge_base_commit"]["sha"] != merge_base or not isinstance(files, list) or len(files) >= 300:
+        raise ValueError("Dosya karşılaştırması eksik.")
+    entries = {}
+    for file in files:
+        entry = (file["status"], file["sha"], file.get("previous_filename"))
+        for path in {file["filename"], file.get("previous_filename") or file["filename"]}:
+            if entries.setdefault(path, entry) != entry:
+                raise ValueError("Dosya karşılaştırması tutarsız.")
+    return entries
+
+
+def takes_only_base(repo, base, previous, taken, merged):
+    """True when `merged` adds nothing but the target branch commit `taken` to `previous`.
+
+    The work of the branch must be the same before and after the merge, file by file. No file of
+    that work may also change on the target branch. A resolved conflict breaks one of the two.
+    """
+    root = f"repos/{repo}/compare"
+    if gh("api", f"{root}/{check_ref(base)}...{taken}")["ahead_by"] != 0:
+        return False  # The second parent is not on the target branch.
+    before = gh("api", f"{root}/{taken}...{previous}")
+    common = before["merge_base_commit"]["sha"]
+    own = comparison_entries(before, common)
+    kept = comparison_entries(gh("api", f"{root}/{taken}...{merged}"), taken)
+    arrived = comparison_entries(gh("api", f"{root}/{previous}...{taken}"), common)
+    return own == kept and not set(own) & set(arrived)
+
+
+def author_record_survives(pr, recorded):
+    """True when the recorded head is an ancestor of the pull request head and every commit
+    in between only takes the target branch (AJA-6639). Any doubt keeps K-18."""
+    try:
+        if not SHA.fullmatch(recorded) or not SHA.fullmatch(pr["head"]):
+            return False
+        base = pr.get("base", "main")
+        update = base_update_pattern(base)
+        commits = {commit["oid"]: commit for commit in pr.get("commits") or []}
+        merges, tip = [], pr["head"]
+        # Walk the first parents back to the recorded head. Nothing is read from GitHub here.
+        while tip != recorded:
+            commit = commits.pop(tip)
+            previous, taken = commit["parents"]
+            if not update.match(commit.get("message") or "") or not SHA.fullmatch(taken):
+                return False
+            merges.append((previous, taken, tip))
+            tip = previous
+        return all(takes_only_base(pr["repo"], base, *merge) for merge in merges)
+    except READ_ERRORS:
+        return False
+
+
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
         record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
-        if not isinstance(author, str) or not author or record["head"] != pr["head"]:
+        if not isinstance(author, str) or not author:
+            return "unknown"
+        # A branch update moves the head. The record stays valid when nothing else changed.
+        if record["head"] != pr["head"] and not author_record_survives(pr, record["head"]):
             return "unknown"
         return committer_acceptance(
             os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
             os.environ["PAPERCLIP_COMPANY_ID"], record["issue_id"],
             pr["repo"], pr["number"], pr["head"], settings["committer_teams"], author,
+            author_head=record["head"],
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "unknown"
@@ -1128,6 +1271,13 @@ def main(argv=None):
         ci_parser.add_argument("--pr", type=int, required=True, help="birleşmiş PR")
         ci_args = ci_parser.parse_args(argv[1:])
         return main_ci_after_merge(ci_args.repo, ci_args.pr)
+    if argv[:1] == ["review"]:
+        review_parser = argparse.ArgumentParser(prog="pr_karar.py review", description="R-1 ve R-2: PR'a yeni /review yazılır mı?")
+        review_parser.add_argument("repo", help="owner/repo")
+        review_parser.add_argument("--pr", type=int, required=True, help="PR numarası")
+        review_parser.add_argument("--json", action="store_true", help="çıktıyı JSON yaz")
+        review_args = review_parser.parse_args(argv[1:])
+        return review_main(review_args.repo, review_args.pr, review_args.json)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
@@ -1205,6 +1355,20 @@ def main(argv=None):
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
     report(results, args.json)
+
+
+def review_main(repo, number, as_json):
+    # K-20 comes first here too: a stale copy decides nothing.
+    copy = copy_status()
+    stale = stale_copy_decision(copy)
+    if stale:
+        return report([{**stale, "copy": copy, "repo": repo, "number": number, "title": ""}], as_json)
+    pages = gh("api", "repos/%s/issues/%s/comments" % (repo, number), "--paginate", "--slurp")
+    comments = [{"author": (c.get("user") or {}).get("login"), "body": c.get("body") or ""}
+                for page in pages or () for c in page]
+    result = review_decision(comments, load_settings())
+    result.update({"repo": repo, "number": number, "title": ""})
+    return report([result], as_json)
 
 
 def report(results, as_json):

@@ -28,7 +28,9 @@ Ajanların ortamında hesap sırası `CLAUDE_HAVUZ_HESAPLAR="06 02 03 04 05 01"`
 4. Hiçbir ajan `sinirlar.json` dosyasındaki `acik_son` alanını kendi kararıyla değiştirmez.
 5. Hesap yalnız proje sahibinin kararıyla açılır.
    Karar `acik_son` alanını değiştiren bir PR ile depoya girer.
-6. Hesap açıkken haftalık kota yüzde 58'e gelince hesap ajanlara kapanır.
+6. Hesap açıkken haftalık kota `haftalik_sinir` değerine gelince hesap ajanlara kapanır.
+   Bu değer `sinirlar.json` dosyasındaki `hesaplar.01.haftalik_sinir` alanından gelir.
+   Bugünkü değer yüzde 30'dur.
 7. Hesabı kapatmak her zaman serbesttir. Örneğin nöbet komutu hesabı kapatabilir.
 8. Proje sahibinin kendi Codex hesabı da ajanlara kapalıdır. Codex işleri yalnız Codex 02 hesabıyla yapılır.
 

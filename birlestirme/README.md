@@ -236,6 +236,24 @@ Betik Paperclip bağlantısını çalışma ortamından alır.
 Gerekli değişkenler `PAPERCLIP_API_URL`, `PAPERCLIP_API_KEY` ve `PAPERCLIP_COMPANY_ID` olur.
 Betik yazar kaydı eksikse K-18 kararı verir.
 Team SAFe RTE kaydı inceler.
+
+Kayıttaki `head` alanı PR'ın son commit'i olmalıdır.
+Tek istisna dal güncellemesidir.
+Sonraki commit'ler yalnız hedef dalı PR dalına alıyorsa kayıt geçerli kalır.
+Örneğin yazar `git merge origin/main` çalıştırır ve çakışma çıkmaz.
+Betik bu durumu dört koşulla doğrular:
+
+- Kayıttaki `head`, PR'ın son commit'inin atasıdır.
+- Aradaki her commit'in mesajı K-11 kuralındaki dal güncellemesi kalıbına uyar.
+- Alınan commit hedef dalın üzerindedir.
+- Birleşme, dalın kendi işini dosya dosya aynı bırakır. Hedef dal bu dosyalara dokunmamıştır.
+
+Bir koşul tutmazsa karar K-18 kalır.
+Örneğin çakışma çözümü kod değiştirir ve kaydı düşürür.
+Betik GitHub'ı okuyamazsa da karar K-18 kalır.
+Bu durumda yazar yeni `PR-YAZAR` satırı yazmaz. RTE kaydı yeniden üretmez.
+`pr_kayit_uret.py` eski `head` değerli kaydı dosyada tutar.
+Committer takımından bir yazarın kabulü yine son commit için aranır.
 Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
 
 ### Yazar kaydını üretin
@@ -264,6 +282,49 @@ Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
 RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
 Betik bağlantı hatasında mevcut dosyayı korur.
 RTE bu hatayı giderip kaydı yeniden üretir.
+
+### Kayıt satırını araç yazar
+
+Bu bölüm AJA-6317 işiyle eklendi.
+Ajan kayıt satırı için yeni iş açmaz.
+Araç satırı PR'dan üretir ve yazar.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-YAZAR
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-KABUL
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir K-18
+```
+
+1. Yazar ajan `PR-YAZAR` satırını kendi çalışmasında yazdırır.
+2. Araç PR'ın son commit kodunu GitHub'dan okur.
+3. Araç iş numarasını PR açıklamasından veya dal adından okur.
+4. Araç, çalışan ajanı Paperclip'in `agents/me` yanıtından bulur.
+5. Ajan bağlı tek bir işe atanmış olmalıdır. Ajan o işte çalışmış da olmalıdır.
+6. Araç satırı o işe tek başına duran bir yorum olarak yazar.
+
+Commit yazarı her zaman `karacaismail` olur.
+Bu yüzden araç yazarı Git kimliğinden bulmaz.
+Araç yazarı işin atama ve çalışma kaydından bulur.
+
+Diğer takımın Committer'ı `PR-KABUL` satırını yazdırır.
+Araç önce doğrulanmış yazar satırını arar.
+Yazar satırı yoksa araç kabul satırını yazmaz.
+Araç şu durumlarda da kabul satırını yazmaz:
+
+- Çalışan ajan yazarın kendisidir.
+- Çalışan ajan Committer değildir.
+- Yazar Committer'dır ve çalışan ajan aynı takımdadır.
+
+Kabul satırı yazan ajan aynı PR için yazar satırı yazdıramaz.
+
+`K-18` seçeneği yazar kaydını kayıt dosyasına ekler.
+Araç yalnız bu PR'ın anahtarını yazar. Diğer anahtarlar korunur.
+Araç yazar kaydını `PR-YAZAR` yorumundan doğrular.
+
+Araç aynı satırı ikinci kez yazmaz.
+Aynı ajanın aynı satırı varsa araç "zaten yazılmış" der.
+Kayıt dosyasında aynı kayıt varsa araç dosyaya dokunmaz.
+Araç satırı yazamazsa nedenini yazar ve 1 koduyla çıkar.
 
 ### Geçiş listesini bir kez üretin
 
