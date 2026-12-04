@@ -49,6 +49,36 @@ and the current time is before its "acik_son". After "olcumsuz_kapat" runs in a
 row without a measurement it is closed until "acik_son". The pool never removes
 or shortens any .dolu marker. Design AJA-4267, owner decision 30 Nov 2026.
 
+Same-run switch (AJA-6248): when the CLI ends with a usage limit before any
+real work reached the caller, the pool marks the account full and starts the
+same command with the next free Claude account in the same run. The prompt on
+stdin is kept and sent again. Paperclip sees one result and takes the session
+id from the last init event, so it records no quota wait. Only the CLI's
+synthetic limit message is held back until the switch decision. A limit after
+real output is not replayed; it is only marked.
+
+Rejected limit events (AJA-6266): a rate_limit_event line whose status is
+"rejected" never reaches Paperclip, because Paperclip's reader takes it as a rate
+limit error. The pool records it in NN.olcum and writes one "RED OLAYI" line to
+havuz.log. Only the final limit result line tells Paperclip that all is full.
+
+All accounts full output (AJA-6248, "Bütün hesaplar dolu çıkışı"). When no
+Claude account and model is free, before the start or when the last free
+account fills during the run, the pool:
+  1. exits with code 75 (EX_TEMPFAIL in sysexits.h). Other errors keep 1.
+     With CLAUDE_HAVUZ_GEMINI=1 the pool still switches to Gemini and the exit
+     code is the Gemini run's code;
+  2. writes one stderr line: "CLAUDE_HAVUZ_HEPSI_DOLU en_erken=<epoch>", where
+     <epoch> is the earliest reopening time. Readers only match the first word;
+  3. writes the same epoch to durum/hepsi-dolu with yaz() under the lock. The
+     file holds one number; a value later than now means every account is full.
+     The pool never shortens or removes this file; readers do not run the pool.
+Per-account details stay in NN.dolu and NN-<model>.dolu, and havuz.log keeps
+its "HEPSI DOLU" line. The Claude-style "You've hit your limit" result reaches
+Paperclip only with Gemini off and every account full. One exception: a limit
+after real output cannot be replayed on another account, so that run keeps the
+earlier one-minute quota result (AJA-4435).
+
 Markers in <dir>/durum:
   NN.dolu            account-wide limit until <epoch>
   NN-<model>.dolu    model-specific limit until <epoch>
@@ -137,6 +167,7 @@ TAMPON = 120                     # seconds added after a reset time
 L5_TAMPON = 300                  # L-5: seconds added after the weekly reset time
 L5_VARSAYILAN = 3 * 86400        # L-5: used when a closing measurement has no reset time
 KULLANIM_PENCERE = 3 * 3600      # selections counted for load spreading
+HEPSI_DOLU_KODU = 75             # every Claude account is full (see the header)
 DENEME_AJANLAR = os.environ.get("CLAUDE_HAVUZ_DENEME_AJANLAR", "232b482e-7230-42fd-b36a-f2c762c2eb70").split()
 DENEME_KLASOR = os.environ.get("CLAUDE_HAVUZ_DENEME_KLASOR", os.path.join(HOME, "Developer/ajan-calisma/koordinasyon"))
 EK_ISTEM = "--append-system-prompt-file"
@@ -778,6 +809,118 @@ def sinir_kaydi_ac():
         return None
 
 
+def on_bilgi(o, s):
+    """Lines that pass through before real work: blank, init and rate limit events.
+
+    Paperclip takes the session id from the last init event, so a second account's
+    init after a switch replaces the first one.
+    """
+    return not s or (isinstance(o, dict) and o.get("type") in ("system", "rate_limit_event"))
+
+
+def reddedilen_olay(o):
+    """A rate_limit_event whose status is "rejected" (AJA-6266).
+
+    Paperclip's reader takes such a line as a rate limit error, so the pool keeps
+    it out of stdout and writes it only to its own log and NN.olcum file.
+    """
+    if not isinstance(o, dict) or o.get("type") != "rate_limit_event":
+        return False
+    info = o.get("rate_limit_info")
+    if not isinstance(info, dict):
+        return False
+    pencereler = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
+    return info.get("status") == "rejected" or any(
+        isinstance(p, dict) and p.get("status") == "rejected" for p in pencereler.values())
+
+
+def sinir_mesaji(o):
+    """The CLI's synthetic assistant message that only repeats a usage limit."""
+    if not isinstance(o, dict) or o.get("type") != "assistant":
+        return False
+    mesaj = o.get("message") if isinstance(o.get("message"), dict) else {}
+    parcalar = mesaj.get("content") if isinstance(mesaj.get("content"), list) else []
+    metinler = [str(c.get("text") or "") for c in parcalar if isinstance(c, dict) and c.get("type") == "text"]
+    return bool(metinler) and len(metinler) == len(parcalar) and all(LIMIT_RE.search(m) for m in metinler)
+
+
+class Istem:
+    """Forward the prompt Paperclip writes on stdin and keep a copy for the next account.
+
+    A reader thread copies stdin to the current child as it arrives, so a caller
+    that never closes stdin cannot block the pool.
+    """
+
+    def __init__(self):
+        self.veri = bytearray()
+        self.bitti = False
+        self.hedef = None
+        self.kilit = threading.Lock()
+        try:
+            self.fd = None if sys.stdin is None or sys.stdin.isatty() else sys.stdin.fileno()
+        except (OSError, ValueError, AttributeError):
+            self.fd = None
+        if self.fd is not None:
+            threading.Thread(target=self._oku, daemon=True).start()
+
+    def _oku(self):
+        while True:
+            try:
+                parca = os.read(self.fd, 65536)
+            except OSError:
+                parca = b""
+            with self.kilit:
+                if not parca:
+                    self.bitti = True
+                    self._kapat()
+                    return
+                self.veri += parca
+                self._yaz(parca)
+
+    def _yaz(self, veri):
+        if self.hedef is None or not veri:
+            return
+        try:
+            self.hedef.write(veri)
+            self.hedef.flush()
+        except (OSError, ValueError):
+            self.hedef = None
+
+    def _kapat(self):
+        if self.hedef is not None:
+            try:
+                self.hedef.close()
+            except (OSError, ValueError):
+                pass
+            self.hedef = None
+
+    def stdin(self):
+        return None if self.fd is None else subprocess.PIPE
+
+    def bagla(self, boru):
+        if self.fd is None or boru is None:
+            return
+        with self.kilit:
+            self.hedef = boru.buffer
+            self._yaz(bytes(self.veri))
+            if self.bitti:
+                self._kapat()
+
+
+def hepsi_dolu_bildir(model_sirasi, l5):
+    """Every Claude account is full: log, write durum/hepsi-dolu and the stderr line."""
+    acilis = en_erken_acilis(model_sirasi, l5)
+    log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar(l5)),
+        time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
+    try:
+        dolu_yaz("hepsi-dolu", acilis)
+    except OSError as e:
+        log("HEPSI DOLU dosyasi yazilamadi: %s" % e)
+    sys.stderr.write("CLAUDE_HAVUZ_HEPSI_DOLU en_erken=%d\n" % int(acilis))
+    sys.stderr.flush()
+    return acilis
+
+
 def sonuc_satiri(metin):
     return json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": metin})
 
@@ -1075,14 +1218,24 @@ def calis():
         return 1
 
     if n is None:
-        acilis = en_erken_acilis(model_sirasi, l5)
+        acilis = hepsi_dolu_bildir(model_sirasi, l5)
         if GEMINI:
             return gemini_calistir(args, acilis, gemini_session)
-        log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar(l5)),
-            time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
         kota_satiri(acilis)
-        sys.stderr.write("Claude havuzu: butun hesaplar ve modeller kullanim sinirinda\n")
-        return 1
+        return HEPSI_DOLU_KODU
+
+    temel_args = args
+    istem = Istem()
+    while True:
+        kod = calistir(n, model, istenen, temel_args, istem, model_sirasi, l5)
+        if not isinstance(kod, tuple):
+            return kod
+        n, model = kod
+
+
+def calistir(n, model, istenen, args, istem, model_sirasi, l5):
+    """Run the CLI with one account. Returns the exit code, or (account, model) to switch."""
+    sid = arg_degeri(args[:args.index("--") if "--" in args else len(args)], "--resume", "-r")
 
     if istenen and model != istenen:
         args = [("--model=" + model) if a.startswith("--model=") else a for a in args]
@@ -1129,6 +1282,9 @@ def calis():
     bekleyen_kota = None  # quota result held back to be rewritten with the earliest reopening time
     json_cikti = False
     kod = None
+    tutulan = []           # lines held until the switch decision (AJA-6248)
+    akis = False           # True once a line that is real work reached stdout
+    gecis_adayi = False    # the CLI ended with a limit before real work
 
     sigterm_kodu = -signal.SIGTERM
 
@@ -1141,6 +1297,12 @@ def calis():
         if cocuk and cocuk_kodu is None:
             try:
                 cocuk.send_signal(signum)
+            except OSError:
+                pass
+        if tutulan and not akis:
+            try:
+                sys.stdout.write("".join(tutulan))
+                sys.stdout.flush()
             except OSError:
                 pass
         if bekleyen_kota is not None:
@@ -1186,13 +1348,15 @@ def calis():
         signal.signal(s, durdur)
 
     try:
-        cocuk = subprocess.Popen([GERCEK] + args, env=env, stdout=subprocess.PIPE, bufsize=1,
+        cocuk = subprocess.Popen([GERCEK] + args, env=env, stdin=istem.stdin(), stdout=subprocess.PIPE, bufsize=1,
                                  universal_newlines=True, errors="replace", cwd=calisma_klasoru)
+        istem.bagla(cocuk.stdin)
         if GEMINI:
             gecis("claude", "hesap %s açıldı" % n)
         for satir in cocuk.stdout:
             s = satir.strip()
             terminal = False
+            o = None
             if s:
                 son_satir = s
                 try:
@@ -1202,11 +1366,31 @@ def calis():
                 if isinstance(o, dict):
                     json_cikti = True
                     hs.satir(o)
+                    if reddedilen_olay(o):
+                        info = o.get("rate_limit_info") or {}
+                        log("hesap=%s RED OLAYI tur=%s acilis=%s; Paperclip'e gecirilmedi" % (
+                            n, info.get("rateLimitType"), info.get("resetsAt")))
+                        if sk:
+                            sk.cikti()
+                        continue
                     terminal = o.get("type") == "result"
                     basarili_sonuc_yazildi = False
                     basarili_sonuc = terminal and o.get("subtype") == "success" and o.get("is_error") is False
                     if terminal:
                         son_sonuc = o
+            if not akis:
+                if sinir_mesaji(o):
+                    tutulan.append(satir)
+                    if sk:
+                        sk.cikti()
+                    continue
+                if terminal and o.get("is_error") and LIMIT_RE.search(str(o.get("result") or "")):
+                    gecis_adayi = True
+                elif not on_bilgi(o, s):
+                    sys.stdout.write("".join(tutulan))
+                    sys.stdout.flush()
+                    tutulan = []
+                    akis = True
             if terminal and not GEMINI and bekleyen_kota is not None:
                 sys.stdout.write(bekleyen_kota)
                 sys.stdout.flush()
@@ -1267,9 +1451,22 @@ def calis():
 
         if kod == 0:
             kod = 1
+        if kod != 128 + signal.SIGTERM:
+            yeni_n, yeni_model = sec(model_sirasi, sid, kullanim_kaydet=gecis_adayi, l5=l5)
+            if yeni_n is None:
+                hepsi_dolu_bildir(model_sirasi, l5)
+                if not GEMINI:
+                    kod = HEPSI_DOLU_KODU
+            elif gecis_adayi:
+                log("hesap=%s SINIRDA; ayni calismada hesap=%s model=%s ile devam" % (
+                    n, yeni_n, yeni_model or "varsayilan"))
+                return yeni_n, yeni_model
     elif hata and AUTH_RE.search(metin):
         yaz(n + ".giris", simdi() + GIRIS_SURE)
         log("hesap=%s GIRIS BOZUK; 24 saat atlanacak, elle giris gerekiyor" % n)
+    if tutulan and not akis:
+        sys.stdout.write("".join(tutulan))
+        sys.stdout.flush()
     if normalize_quota:
         kota_satiri(en_erken_acilis(model_sirasi, l5))
     elif bekleyen_kota is not None:

@@ -252,6 +252,13 @@ class BoardRecordInMergeStep(unittest.TestCase):
             self.assertIn(marker, section)
         self.assertIn("1.2.8 (AJA-6318)", text)
 
+    def test_reason_rule_is_in_the_version_history(self):
+        """AJA-6450: the quoted reason rule has its own version entry in both rule files."""
+        text = open(os.path.join(RULES_DIR, "kurallar.md"), encoding="utf-8").read()
+        rules = json.loads(open(os.path.join(RULES_DIR, "kurallar.json"), encoding="utf-8").read())
+        self.assertIn("- 1.2.10 (AJA-6450)", text.split("## Sürüm geçmişi", 1)[1])
+        self.assertTrue(any(c.startswith("1.2.10 (AJA-6450)") for c in rules["meta"]["changes"]))
+
 
 def run(conclusion, status="completed"):
     return {"name": "build-and-test", "status": status, "conclusion": conclusion}
