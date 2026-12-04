@@ -9,6 +9,7 @@ Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
   pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
   pr_karar.py ana-ci <owner/repo> --pr N
+  pr_karar.py review <owner/repo> --pr N [--json]
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -354,6 +355,73 @@ def decide(pr, settings, main_ci_red=False):
                         "Committer", command=merge_command, steps=gh_merge)
     return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır." + one_step, "Committer", tool="ProPR",
                     steps=merge_steps(pr, base, "Committer PR'ı birleştirir. Birleştirmeyi ProPR yapar."))
+
+
+REVIEW_COMMAND = re.compile(r"^/review(?:\s|$)")
+REVIEW_FINDING = re.compile(r"\[(P\d)\]")
+
+
+def is_review_request(body):
+    return bool(REVIEW_COMMAND.match((body or "").strip()))
+
+
+def review_rounds(comments):
+    """R-1 counts every `/review` comment on the pull request as one round."""
+    return sum(1 for c in comments if is_review_request(c.get("body")))
+
+
+def last_round_levels(comments):
+    """Finding levels (P0..P3) written after the last `/review` comment.
+
+    Returns None when the last round has no answer yet, and an empty set when the
+    answer has no finding.
+    """
+    last = max((i for i, c in enumerate(comments) if is_review_request(c.get("body"))), default=None)
+    if last is None:
+        return set()
+    # Only ProPR answers a round. A QA note that quotes an old finding does not count.
+    answers = [c for c in comments[last + 1:] if "propr" in (c.get("author") or "").lower()]
+    if not answers:
+        return None
+    return {level for c in answers for level in REVIEW_FINDING.findall(c.get("body") or "")}
+
+
+def review_decision(comments, settings):
+    """R-1 and R-2: may an agent write a new `/review` comment on this pull request?"""
+    limit = settings["review_round_limit"]
+    ceiling = settings["review_round_max"]
+    extra = set(settings["review_extra_round_levels"])
+    count = review_rounds(comments)
+    levels = last_round_levels(comments)
+    shown = ", ".join(sorted(levels)) if levels else "yok"
+    found = {"rounds": count, "levels": sorted(levels or ())}
+    if levels is None:
+        return decision("R-2", "Son /review turunun sonucu henüz gelmedi. Bu PR'da %d tur var. "
+                        "Yeni /review yazılmaz. Geliştirici sonucu bekler. Sonra bütün bulguları birlikte düzeltir." % count,
+                        "Geliştirici", review_allowed=False, **found)
+    if count < limit:
+        return decision("R-2", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
+                        "Geliştirici önce turun bütün bulgularını düzeltir. Sonra tek bir /review yazar." % (count, shown),
+                        "Geliştirici", review_allowed=True, **found)
+    serious = levels & extra
+    if count >= ceiling:
+        if serious:
+            return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turda %s bulgusu sürüyor. "
+                            "Yeni /review yazılmaz. RTE PR'ın yolunu seçer." % (count, ceiling, shown),
+                            "Team SAFe RTE", review_allowed=False, **found)
+        return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turun bulguları: %s. "
+                        "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
+                        "PR kendi kabul ölçütüyle değerlendirilir." % (count, ceiling, shown),
+                        "Geliştirici", review_allowed=False, **found)
+    if serious:
+        return decision("R-1", "Bu PR'da %d /review turu var. Son turda %s bulgusu var. "
+                        "Geliştirici bütün bulguları düzeltir. Sonra son bir /review yazar. "
+                        "Yorumda \"Neden:\" satırı bulunur. Bu tur son turdur." % (count, shown),
+                        "Geliştirici", review_allowed=True, **found)
+    return decision("R-1", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
+                    "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
+                    "PR kendi kabul ölçütüyle değerlendirilir." % (count, shown),
+                    "Geliştirici", review_allowed=False, **found)
 
 
 def merge_steps(pr, base, merge_work):
@@ -1221,6 +1289,13 @@ def main(argv=None):
         ci_parser.add_argument("--pr", type=int, required=True, help="birleşmiş PR")
         ci_args = ci_parser.parse_args(argv[1:])
         return main_ci_after_merge(ci_args.repo, ci_args.pr)
+    if argv[:1] == ["review"]:
+        review_parser = argparse.ArgumentParser(prog="pr_karar.py review", description="R-1 ve R-2: PR'a yeni /review yazılır mı?")
+        review_parser.add_argument("repo", help="owner/repo")
+        review_parser.add_argument("--pr", type=int, required=True, help="PR numarası")
+        review_parser.add_argument("--json", action="store_true", help="çıktıyı JSON yaz")
+        review_args = review_parser.parse_args(argv[1:])
+        return review_main(review_args.repo, review_args.pr, review_args.json)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
@@ -1298,6 +1373,20 @@ def main(argv=None):
         result.update({"repo": args.repo, "number": pr["number"], "title": pr["title"][:70]})
         results.append(result)
     report(results, args.json)
+
+
+def review_main(repo, number, as_json):
+    # K-20 comes first here too: a stale copy decides nothing.
+    copy = copy_status()
+    stale = stale_copy_decision(copy)
+    if stale:
+        return report([{**stale, "copy": copy, "repo": repo, "number": number, "title": ""}], as_json)
+    pages = gh("api", "repos/%s/issues/%s/comments" % (repo, number), "--paginate", "--slurp")
+    comments = [{"author": (c.get("user") or {}).get("login"), "body": c.get("body") or ""}
+                for page in pages or () for c in page]
+    result = review_decision(comments, load_settings())
+    result.update({"repo": repo, "number": number, "title": ""})
+    return report([result], as_json)
 
 
 def report(results, as_json):

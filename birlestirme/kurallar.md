@@ -727,6 +727,47 @@ Diğer her şey aynı kalır:
 3. Yazar bulguyu elle düzeltir.
 4. PR yine ilerlemezse Committer işi RTE'ye verir.
 
+## Review tur kuralları
+
+`/review` yorumu ProPR'dan bir inceleme turu ister. Her tur proje sahibine bildirim gönderir. Tur Claude kotası ve CI koşusu da harcar.
+
+Business Owner bu kuralları 4 Aralık 2026 Cuma günü onayladı (AJA-7073). Kural sahibi Team SAFe RTE'dir. Bulgu AJA-7072 işindedir.
+
+Başlangıç sayısı şudur:
+
+- corecore-web PR 33'te 11 tur döndü.
+- corecore-web PR 101'de 10 tur döndü.
+- corecore PR 260'ta 8 tur döndü.
+
+Ölçüm 3 Aralık 2026 Perşembe saat 12.00 ile 4 Aralık 2026 Cuma saat 00.15 arasıdır.
+
+### R-1. `/review` tur tavanı
+
+- **Olay:** Bir ajan aynı PR'a `/review` yazmak üzeredir.
+- **Koşul:** O PR'da 3 `/review` turu geçmiştir. Son turun bulguları yalnız P3 düzeyindedir ya da bulgu yoktur.
+- **Eylem:** Ajan yeni tur başlatmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. PR kendi kabul ölçütüyle değerlendirilir.
+- **İstisna:** Son turda P0, P1 ya da P2 bulgu varsa 4. tura izin vardır. Ajan yorumda "Neden:" satırı yazar.
+- 4. turdan sonra yeni tur açılmaz. P1 ya da P2 bulgu hâlâ sürüyorsa PR RTE'ye gider.
+
+### R-2. Düzeltmeler toplanır
+
+- Geliştirici her küçük düzeltmeden sonra `/review` yazmaz.
+- Geliştirici bir turun bütün bulgularını düzeltir. Sonra tek bir `/review` yazar.
+- Son turun sonucu gelmeden yeni `/review` yazılmaz.
+
+### Betik bu kuralları nasıl denetler?
+
+Ajan PR'a `/review` yazmadan önce şu komutu çalıştırır:
+
+```bash
+python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
+```
+
+1. Betik PR'daki `/review` yorumlarını sayar. Her yorum bir turdur.
+2. Betik son `/review` yorumundan sonraki yanıtları okur. Yanıttaki `[P1]` gibi işaretler bulgu düzeyidir.
+3. Betik "yeni /review yazılmaz" derse ajan yazmaz.
+4. Betik "Neden:" satırı isterse ajan bu satırı yorumuna yazar.
+
 ## Sürüm geçmişi
 
 - Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
@@ -754,3 +795,4 @@ Diğer her şey aynı kalır:
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
 - 1.2.9 (AJA-6801): K-09 depoya özel riskli yol listesi genişledi. `atonota/corecore` listesine `deploy/jenkins/` ve `deploy/opsbot/` klasörleri eklendi. `karacaismail/metaops` listesine `**/outbox_pull.py` eklendi. Sonu `/` ile biten satır klasördür. Başı `**/` ile başlayan satır her klasördeki dosya adıdır. Kaynak AJA-6767 planındaki SB-40 bulgusudur.
+- 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
