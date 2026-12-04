@@ -429,6 +429,16 @@ def merge_steps(pr, base, merge_work):
 TOOL_PATH = "/Users/w6x/Documents/metaops/birlestirme/pr_karar.py"
 # Same line as the product check (atonota/corecore PR #227, AJA-6306).
 REQUIREMENT_LINE = re.compile(r"Gereksinim:[ \t]+(?:(G-[0-9]+)|yok,[ \t]+(\S.*))")
+# The PR author writes the reason. It goes into the decision text, so it stays short and quoted (AJA-6450).
+REASON_LIMIT = 120
+
+
+def shown_reason(reason):
+    """The "yok" reason as it appears in a step: no backticks, no double quotes, at most REASON_LIMIT characters."""
+    text = " ".join((reason or "").replace("`", "").replace('"', "'").split())
+    if len(text) > REASON_LIMIT:
+        text = text[:REASON_LIMIT - 1].rstrip() + "…"
+    return text
 
 
 def requirement_line(body):
@@ -439,7 +449,7 @@ def requirement_line(body):
         if match and match.group(1):
             ids.append(match.group(1))
         elif match and reason is None:
-            reason = match.group(2).strip()
+            reason = shown_reason(match.group(2)) or None
     return ids, (None if ids else reason)
 
 
@@ -459,7 +469,7 @@ def board_record(pr):
                 "`src/data/task-board.json` dosyasıdır. Gereksinim: %s. Kalem \"Bitti\" olursa kanıt birleşme commit'i "
                 "ve depoda var olan test dosyasıdır. Kanıt yoksa kalem \"Sürüyor\" kalır." % ", ".join(ids))
     if reason:
-        return " Pano kaydı yazılmaz. PR gereksinim bağı taşımaz. Neden: %s." % reason
+        return " Pano kaydı yazılmaz. PR gereksinim bağı taşımaz. Neden: \"%s\"." % reason
     return (" PR açıklamasında geçerli \"Gereksinim:\" satırı yok. Pano kaydı yazılmaz. "
             "Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.")
 

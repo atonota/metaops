@@ -188,9 +188,9 @@ class RuleText(unittest.TestCase):
 
     def test_version_and_history(self):
         rules, text = rule_file(), rule_text()
-        self.assertEqual(rules["meta"]["version"], VERSION)
-        self.assertIn("Belgenin sürümü %s." % VERSION, text)
-        self.assertTrue(rules["meta"]["changes"][-1].startswith(VERSION + " (AJA-7073)"))
+        self.assertEqual(rules["meta"]["changes"][-1].split(" ", 1)[0], rules["meta"]["version"])
+        self.assertIn("Belgenin sürümü %s." % rules["meta"]["version"], text)
+        self.assertTrue(any(c.startswith(VERSION + " (AJA-7073)") for c in rules["meta"]["changes"]))
         history = text.split("## Sürüm geçmişi", 1)[1]
         self.assertIn("- %s (AJA-7073)" % VERSION, history)
 
