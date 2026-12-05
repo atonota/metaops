@@ -253,7 +253,8 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-21", "Ultrafix sürüyor, beklenir. Dala yalnız ProPR commit atar. "
                         "Committer döngüyü durdurmak için `%s` etiketini kaldırır." % ultrafix_label, "Kimse")
     if pr.get("mergeable") == "CONFLICTING" or pr.get("merge_state") == "DIRTY":
-        return decision("K-02", "Yazar çakışmayı yerelde `git merge origin/%s` ile çözer ve gönderir. ProPR çakışma çözmez." % base, "Geliştirici")
+        return decision("K-02", "Çakışmayı yalnız ProPR çözer. ProPR çözemezse Committer engeli kaydeder. "
+                        "Team SAFe RTE engeli izler.", "ProPR")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
     if red:
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
@@ -262,7 +263,7 @@ def decide(pr, settings, main_ci_red=False):
     forward = pr.get("forward_fix") or {}
     strict = {"strict": forward["strict"]} if "strict" in forward else {}
     if main_ci_red and not pr.get("restores_green_main") and forward.get("behind"):
-        return decision("K-05", "Geliştirici dalı yerelde günceller ve GitHub'a gönderir.",
+        return decision("K-05", "Geliştirici dalı yerelde günceller ve gönderir. Çakışma çıkarsa işlemi iptal eder (K-02).",
                         "Geliştirici", command="git merge origin/%s" % base, **strict)
     if main_ci_red and not pr.get("restores_green_main"):
         if forward.get("unreadable"):
@@ -272,8 +273,9 @@ def decide(pr, settings, main_ci_red=False):
             return {**blocked_main(base), **strict}
     # BLOCKED without checks updates the branch only when it is really behind. Otherwise K-06 retries.
     if is_stale(pr) or (not checks and pr.get("merge_state") != "BLOCKED"):
-        return decision("K-05", "Dal yerelde `git merge origin/%s` ile güncel %s dalıyla birleştirilir ve GitHub'a gönderilir." % (base, base),
-                        "Geliştirici ya da Committer",
+        return decision("K-05", "Dal yerelde `git merge origin/%s` ile güncel %s dalıyla birleştirilir ve GitHub'a gönderilir. "
+                        "Çakışma çıkarsa işlem iptal edilir (K-02)." % (base, base),
+                        "Geliştirici",
                         limit="Bir depoda aynı anda en çok %d dal güncellenir." % settings["max_branch_updates_per_repository"])
     if (pr.get("merge_state") == "UNKNOWN" or pr.get("mergeable") == "UNKNOWN"
             or (pr.get("merge_state") == "BLOCKED" and (pr.get("behind") is None or not checks))):
@@ -391,41 +393,31 @@ def last_round_levels(comments, settings=None):
 
 
 def review_decision(comments, settings):
-    """R-1 and R-2: may an agent write a new `/review` comment on this pull request?"""
+    """Report review history without authorizing a manual review request."""
     limit = settings["review_round_limit"]
     ceiling = settings["review_round_max"]
-    extra = set(settings["review_extra_round_levels"])
     count = review_rounds(comments, settings)
     levels = last_round_levels(comments, settings)
     shown = ", ".join(sorted(levels)) if levels else "yok"
-    found = {"rounds": count, "levels": sorted(levels or ())}
+    found = {"rounds": count, "levels": sorted(levels or ()), "review_allowed": False}
     if levels is None:
-        return decision("R-2", "Son /review turunun sonucu henüz gelmedi. Bu PR'da %d tur var. "
-                        "Yeni /review yazılmaz. Geliştirici sonucu bekler. Sonra bütün bulguları birlikte düzeltir." % count,
-                        "Geliştirici", review_allowed=False, **found)
-    if count < limit:
-        return decision("R-2", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
-                        "Geliştirici önce turun bütün bulgularını düzeltir. Sonra tek bir /review yazar." % (count, shown),
-                        "Geliştirici", review_allowed=True, **found)
-    serious = levels & extra
-    if count >= ceiling:
-        if serious:
-            return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turda %s bulgusu sürüyor. "
-                            "Yeni /review yazılmaz. RTE PR'ın yolunu seçer." % (count, ceiling, shown),
-                            "Team SAFe RTE", review_allowed=False, **found)
-        return decision("R-1", "Bu PR'da %d /review turu var. Tavan %d turdur. Son turun bulguları: %s. "
-                        "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
-                        "PR kendi kabul ölçütüyle değerlendirilir." % (count, ceiling, shown),
-                        "Geliştirici", review_allowed=False, **found)
-    if serious:
-        return decision("R-1", "Bu PR'da %d /review turu var. Son turda %s bulgusu var. "
-                        "Geliştirici bütün bulguları düzeltir. Sonra son bir /review yazar. "
-                        "Yorumda \"Neden:\" satırı bulunur. Bu tur son turdur." % (count, shown),
-                        "Geliştirici", review_allowed=True, **found)
-    return decision("R-1", "Bu PR'da %d /review turu var. Son turun bulguları: %s. "
-                    "Bu yüzden yeni /review yazılmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. "
-                    "PR kendi kabul ölçütüyle değerlendirilir." % (count, shown),
-                    "Geliştirici", review_allowed=False, **found)
+        return decision("R-2", "Son turun sonucu henüz gelmedi. Committer ProPR sonucunu bekler.",
+                        "Committer", **found)
+    if count >= limit:
+        serious = levels.intersection(settings["review_extra_round_levels"])
+        if serious and count >= ceiling:
+            return decision("R-1", "Tur sınırına ulaşıldı. Ciddi bulgu sürüyor. Team SAFe RTE engeli inceler.",
+                            "Team SAFe RTE", **found)
+        if levels and not serious:
+            return decision("R-1", "Geliştirici P3 bulgularını ayrı işe yazar. PR kabul ölçütüne göre değerlendirilir.",
+                            "Geliştirici", **found)
+        rule = "R-1"
+    else:
+        rule = "R-2"
+    action = "İncelemeyi ProPR yürütür. Son turun bulguları %s." % shown
+    if levels:
+        return decision(rule, action + " Geliştirici bulguları birlikte düzeltir.", "Geliştirici", **found)
+    return decision(rule, action + " Committer güncel inceleme sonucunu denetler.", "Committer", **found)
 
 
 def merge_steps(pr, base, merge_work):
@@ -436,7 +428,7 @@ def merge_steps(pr, base, merge_work):
     repo, number = pr["repo"], pr["number"]
     return [
         "Committer dalı `git merge origin/%s` ile günceller ve gönderir. Dal güncelse bu iş atlanır. "
-        "Çakışma çıkarsa Committer durur ve PR yazara döner (K-02)." % base,
+        "Çakışma çıkarsa Committer yerel birleştirmeyi iptal eder. Yalnız ProPR çakışmayı çözer (K-02)." % base,
         "Committer birleşmiş hâlin CI sonucunun yeşil olduğunu denetler: "
         "`gh pr checks %s --repo %s --watch --fail-fast`. Sonuç kırmızıysa Committer durur ve PR yazara döner (K-03)."
         % (number, repo),
@@ -1294,7 +1286,7 @@ def main(argv=None):
         ci_args = ci_parser.parse_args(argv[1:])
         return main_ci_after_merge(ci_args.repo, ci_args.pr)
     if argv[:1] == ["review"]:
-        review_parser = argparse.ArgumentParser(prog="pr_karar.py review", description="R-1 ve R-2: PR'a yeni /review yazılır mı?")
+        review_parser = argparse.ArgumentParser(prog="pr_karar.py review", description="R-1 ve R-2: İnceleme geçmişini gösterir.")
         review_parser.add_argument("repo", help="owner/repo")
         review_parser.add_argument("--pr", type=int, required=True, help="PR numarası")
         review_parser.add_argument("--json", action="store_true", help="çıktıyı JSON yaz")

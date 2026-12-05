@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import pr_karar  # noqa: E402
 
-VERSION = "1.2.9"
+VERSION = "1.2.10"
 
 
 def rule_file():
@@ -108,7 +108,7 @@ class Counting(unittest.TestCase):
         custom_bot = dict(answer("P2"), author="ozel-inceleme[bot]")
         self.assertEqual(pr_karar.last_round_levels([ask(), custom_bot], cfg), {"P2"})
         result = pr_karar.review_decision(rounds(["P2"], ["P2"]) + [ask(), custom_bot], cfg)
-        self.assertTrue(result["review_allowed"])
+        self.assertFalse(result["review_allowed"])
         bad_cfg = settings()
         bad_cfg["review_propr_bots"] = "atonota-propr-gate[bot]"
         with self.assertRaises(ValueError):
@@ -133,7 +133,7 @@ class Counting(unittest.TestCase):
         result = decide(mixed)
         self.assertEqual(result["rule"], "R-2")
         self.assertEqual(result["rounds"], 2)
-        self.assertTrue(result["review_allowed"])
+        self.assertFalse(result["review_allowed"])
 
     def test_team_accounts_come_from_settings(self):
         cfg = settings()
@@ -153,7 +153,7 @@ class RoundCeiling(unittest.TestCase):
         result = decide(rounds(["P2"], ["P2"], ["P3", "P3"]))
         self.assertEqual(result["rule"], "R-1")
         self.assertFalse(result["review_allowed"])
-        self.assertIn("yeni /review yazılmaz", result["action"])
+        self.assertNotIn("/review", result["action"])
         self.assertIn("ayrı", result["action"])
         self.assertEqual(result["rounds"], 3)
 
@@ -163,11 +163,12 @@ class RoundCeiling(unittest.TestCase):
         self.assertFalse(result["review_allowed"])
 
     def test_fourth_round_allowed_for_p2_with_reason(self):
+        """Keep the historical test ID. AJA-7082 forbids manual review requests."""
         for level in ("P0", "P1", "P2"):
             result = decide(rounds(["P2"], ["P2"], ["P3", level]))
             self.assertEqual(result["rule"], "R-1", level)
-            self.assertTrue(result["review_allowed"], level)
-            self.assertIn("Neden:", result["action"])
+            self.assertFalse(result["review_allowed"], level)
+            self.assertIn("ProPR", result["action"])
 
     def test_fifth_round_refused_even_for_p1(self):
         result = decide(rounds(["P1"], ["P1"], ["P1"], ["P1"]))
@@ -188,15 +189,17 @@ class RoundCeiling(unittest.TestCase):
 
 class BatchedFixes(unittest.TestCase):
     def test_first_round_allowed(self):
+        """Keep the historical test ID. AJA-7082 forbids manual review requests."""
         result = decide([])
         self.assertEqual(result["rule"], "R-2")
-        self.assertTrue(result["review_allowed"])
-        self.assertIn("bütün bulgularını", result["action"])
+        self.assertFalse(result["review_allowed"])
+        self.assertIn("ProPR", result["action"])
 
     def test_second_round_allowed_after_answer(self):
+        """Keep the historical test ID. AJA-7082 forbids manual review requests."""
         result = decide(rounds(["P3"]))
         self.assertEqual(result["rule"], "R-2")
-        self.assertTrue(result["review_allowed"])
+        self.assertFalse(result["review_allowed"])
 
     def test_waiting_round_refused(self):
         result = decide(rounds(["P2"]) + [ask()])
@@ -261,9 +264,9 @@ class RuleText(unittest.TestCase):
         rules, text = rule_file(), rule_text()
         self.assertEqual(rules["meta"]["version"], VERSION)
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
-        self.assertTrue(rules["meta"]["changes"][-1].startswith(VERSION + " (AJA-7073)"))
+        self.assertTrue(rules["meta"]["changes"][-1].startswith(VERSION + " (AJA-7082)"))
         history = text.split("## Sürüm geçmişi", 1)[1]
-        self.assertIn("- %s (AJA-7073)" % VERSION, history)
+        self.assertIn("- %s (AJA-7082)" % VERSION, history)
 
 
 if __name__ == "__main__":
