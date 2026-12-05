@@ -347,22 +347,44 @@ def is_review_request(body):
     return bool(REVIEW_COMMAND.match((body or "").strip()))
 
 
-def review_rounds(comments):
-    """R-1 counts every `/review` comment on the pull request as one round."""
-    return sum(1 for c in comments if is_review_request(c.get("body")))
+def exact_account_set(values):
+    if (not isinstance(values, (list, tuple, set))
+            or not all(isinstance(name, str) and name and name.strip() == name for name in values)):
+        raise ValueError("Hesap listesi boş olmayan dizgelerden oluşan bir liste olmalı.")
+    return set(values)
 
 
-def last_round_levels(comments):
-    """Finding levels (P0..P3) written after the last `/review` comment.
+def is_team_review_request(comment, team_accounts):
+    author = comment.get("author")
+    return isinstance(author, str) and author in team_accounts and is_review_request(comment.get("body"))
+
+
+def review_rounds(comments, settings=None):
+    """R-1 counts only `/review` comments written by configured team accounts."""
+    if settings is None:
+        settings = load_settings()
+    team_accounts = exact_account_set(settings["review_team_accounts"])
+    return sum(1 for c in comments if is_team_review_request(c, team_accounts))
+
+
+def last_round_levels(comments, settings=None):
+    """Finding levels (P0..P3) written by an allowed ProPR bot after the last team `/review`.
 
     Returns None when the last round has no answer yet, and an empty set when the
     answer has no finding.
     """
-    last = max((i for i, c in enumerate(comments) if is_review_request(c.get("body"))), default=None)
+    if settings is None:
+        settings = load_settings()
+    team_accounts = exact_account_set(settings["review_team_accounts"])
+    propr_bots = exact_account_set(settings["review_propr_bots"])
+    last = max((i for i, c in enumerate(comments) if is_team_review_request(c, team_accounts)), default=None)
     if last is None:
         return set()
-    # Only ProPR answers a round. A QA note that quotes an old finding does not count.
-    answers = [c for c in comments[last + 1:] if "propr" in (c.get("author") or "").lower()]
+    # Only an exact-match allowed ProPR bot answers a round. A foreign account or QA note does not count.
+    answers = [
+        c for c in comments[last + 1:]
+        if isinstance(c.get("author"), str) and c.get("author") in propr_bots
+    ]
     if not answers:
         return None
     return {level for c in answers for level in REVIEW_FINDING.findall(c.get("body") or "")}
@@ -373,8 +395,8 @@ def review_decision(comments, settings):
     limit = settings["review_round_limit"]
     ceiling = settings["review_round_max"]
     extra = set(settings["review_extra_round_levels"])
-    count = review_rounds(comments)
-    levels = last_round_levels(comments)
+    count = review_rounds(comments, settings)
+    levels = last_round_levels(comments, settings)
     shown = ", ".join(sorted(levels)) if levels else "yok"
     found = {"rounds": count, "levels": sorted(levels or ())}
     if levels is None:

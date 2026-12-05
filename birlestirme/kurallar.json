@@ -1059,6 +1059,12 @@
       "P1",
       "P2"
     ],
+    "review_propr_bots": [
+      "atonota-propr-gate[bot]"
+    ],
+    "review_team_accounts": [
+      "karacaismail"
+    ],
     "review_round_note": "R-1 ve R-2 (AJA-7073). Üç turdan sonra yeni tur yalnız P0, P1 ya da P2 bulgusu için açılır. Dördüncü turdan sonra yeni tur açılmaz. Eşikleri RTE Business Owner onayıyla değiştirir."
   }
 }
