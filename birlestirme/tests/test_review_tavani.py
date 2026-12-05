@@ -44,7 +44,7 @@ def ask(body="/review"):
 def answer(*levels):
     lines = ["<!-- propr-followup-handoff:atonota/corecore-web:33:x -->", "## Analysis Summary"]
     lines += ["**[%s] Bulgu %d.** Açıklama." % (level, n) for n, level in enumerate(levels, 1)]
-    return {"author": "atonota-propr-gate", "body": "\n".join(lines)}
+    return {"author": "atonota-propr-gate[bot]", "body": "\n".join(lines)}
 
 
 def rounds(*results):
@@ -77,6 +77,75 @@ class Counting(unittest.TestCase):
 
     def test_no_answer_yet_means_none(self):
         self.assertIsNone(pr_karar.last_round_levels(rounds(["P1"]) + [ask()]))
+
+    def test_foreign_account_with_propr_in_name_does_not_answer_round(self):
+        spoofed_authors = (
+            "sahte-propr-hesabi",
+            "propr",
+            "atonota-propr-gate",
+            "atonota-propr-gate[bot]-sahte",
+            "ATONOTA-PROPR-GATE[BOT]",
+            None,
+            "",
+        )
+        for spoof in spoofed_authors:
+            with self.subTest(author=spoof):
+                fake_p3 = dict(answer("P3"), author=spoof)
+                self.assertIsNone(pr_karar.last_round_levels([ask(), fake_p3]))
+                waiting = decide(rounds(["P2"], ["P2"]) + [ask(), fake_p3])
+                self.assertEqual(waiting["rule"], "R-2")
+                self.assertFalse(waiting["review_allowed"])
+                fake_p0 = dict(answer("P0"), author=spoof)
+                self.assertEqual(pr_karar.last_round_levels([ask(), answer("P3"), fake_p0]), {"P3"})
+                capped = decide(rounds(["P2"], ["P2"]) + [ask(), answer("P3"), fake_p0])
+                self.assertEqual(capped["rule"], "R-1")
+                self.assertFalse(capped["review_allowed"])
+
+    def test_allowed_propr_bots_come_from_settings(self):
+        cfg = settings()
+        cfg["review_propr_bots"] = ["ozel-inceleme[bot]"]
+        self.assertIsNone(pr_karar.last_round_levels([ask(), answer("P2")], cfg))
+        custom_bot = dict(answer("P2"), author="ozel-inceleme[bot]")
+        self.assertEqual(pr_karar.last_round_levels([ask(), custom_bot], cfg), {"P2"})
+        result = pr_karar.review_decision(rounds(["P2"], ["P2"]) + [ask(), custom_bot], cfg)
+        self.assertTrue(result["review_allowed"])
+        bad_cfg = settings()
+        bad_cfg["review_propr_bots"] = "atonota-propr-gate[bot]"
+        with self.assertRaises(ValueError):
+            pr_karar.last_round_levels([ask(), answer("P2")], bad_cfg)
+
+    def test_foreign_review_comment_is_not_counted_as_round(self):
+        foreign_authors = (
+            "yabanci-hesap",
+            "sahte-propr",
+            "karacaismail-2",
+            "KARACAISMAIL",
+            "atonota-propr-gate[bot]",
+            None,
+            "",
+        )
+        foreign_reviews = [{"author": author, "body": "/review"} for author in foreign_authors]
+        self.assertEqual(pr_karar.review_rounds(foreign_reviews), 0)
+        self.assertEqual(pr_karar.last_round_levels(foreign_reviews), set())
+        mixed = rounds(["P2"], ["P2"]) + [{"author": "yabanci-hesap", "body": "/review"}] * 4
+        self.assertEqual(pr_karar.review_rounds(mixed), 2)
+        self.assertEqual(pr_karar.last_round_levels(mixed), {"P2"})
+        result = decide(mixed)
+        self.assertEqual(result["rule"], "R-2")
+        self.assertEqual(result["rounds"], 2)
+        self.assertTrue(result["review_allowed"])
+
+    def test_team_accounts_come_from_settings(self):
+        cfg = settings()
+        cfg["review_team_accounts"] = ["ekip-iki"]
+        self.assertEqual(pr_karar.review_rounds([ask()], cfg), 0)
+        team_ask = {"author": "ekip-iki", "body": "/review"}
+        self.assertEqual(pr_karar.review_rounds([team_ask], cfg), 1)
+        self.assertEqual(pr_karar.last_round_levels([team_ask, answer("P1")], cfg), {"P1"})
+        bad_cfg = settings()
+        bad_cfg["review_team_accounts"] = "karacaismail"
+        with self.assertRaises(ValueError):
+            pr_karar.review_rounds([ask()], bad_cfg)
 
 
 class RoundCeiling(unittest.TestCase):
@@ -144,7 +213,7 @@ class BatchedFixes(unittest.TestCase):
 class Command(unittest.TestCase):
     def test_review_command_reads_issue_comments(self):
         pages = [[{"user": {"login": "karacaismail"}, "body": "/review"},
-                  {"user": {"login": "atonota-propr-gate"}, "body": "**[P3] Bulgu.**"}]] * 3
+                  {"user": {"login": "atonota-propr-gate[bot]"}, "body": "**[P3] Bulgu.**"}]] * 3
         with patch.object(pr_karar, "copy_status", return_value={"state": "current"}), \
              patch.object(pr_karar, "stale_copy_decision", return_value=None), \
              patch.object(pr_karar, "gh", return_value=pages) as gh, \
@@ -175,6 +244,8 @@ class RuleText(unittest.TestCase):
         self.assertEqual(s["review_round_limit"], 3)
         self.assertEqual(s["review_round_max"], 4)
         self.assertEqual(s["review_extra_round_levels"], ["P0", "P1", "P2"])
+        self.assertEqual(s["review_propr_bots"], ["atonota-propr-gate[bot]"])
+        self.assertEqual(s["review_team_accounts"], ["karacaismail"])
 
     def test_rules_in_both_files(self):
         items = {item["id"]: item for item in rule_file()["review_rules"]["items"]}
