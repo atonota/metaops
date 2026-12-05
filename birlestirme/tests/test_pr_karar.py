@@ -116,19 +116,21 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(is_draft=True)), "K-01")
 
     def test_02_conflict_goes_to_the_author_not_to_propr(self):
+        """Keep the historical test ID. AJA-7082 reverses the old ownership rule."""
         result = pr_karar.decide(pull(mergeable="CONFLICTING", merge_state="DIRTY"), settings())
         self.assertEqual(result["rule"], "K-02")
-        self.assertEqual(result["owner"], "Geliştirici")
-        self.assertIn("git merge origin/main", result["action"])
-        self.assertIn("ProPR çakışma çözmez", result["action"])
+        self.assertEqual(result["owner"], "ProPR")
+        self.assertNotIn("command", result)
+        self.assertNotIn("git merge", result["action"])
+        self.assertIn("RTE", result["action"])
 
     def test_02b_rule_file_and_script_agree_on_conflict_owner(self):
         with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
             rules = json.load(fh)
         k02 = next(r for r in rules["decision_table"]["rules"] if r["id"] == "K-02")
-        self.assertEqual(k02["owner"], "developer")
+        self.assertEqual(k02["owner"], "propr")
         propr = next(r for r in rules["roles"] if r["id"] == "propr")
-        self.assertFalse(any("çözmeyi dener" in line for line in propr["does"]))
+        self.assertIn("Çakışmayı çözer.", propr["does"])
         self.assertIn("T-11", [r["id"] for r in rules["derived_rules"]["items"]])
 
     def test_03_red_check_goes_to_author_and_names_the_check(self):
@@ -366,9 +368,11 @@ class TargetBranch(unittest.TestCase):
         self.assertEqual(pr["base"], "backend")
 
     def test_t2_backend_conflict_and_update_name_origin_backend(self):
+        """Only the ordinary update names the target in a merge command."""
         conflict = pr_karar.decide(pull(base="backend", mergeable="CONFLICTING", merge_state="DIRTY"), settings())
         self.assertEqual(conflict["rule"], "K-02")
-        self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/backend"])
+        self.assertEqual(conflict["owner"], "ProPR")
+        self.assertEqual(git_merge_target(conflict["action"]), [])
         behind = pr_karar.decide(pull(base="backend", merge_state="BEHIND"), settings())
         self.assertEqual(behind["rule"], "K-05")
         self.assertEqual(git_merge_target(behind["action"]), ["git merge origin/backend"])
@@ -376,7 +380,10 @@ class TargetBranch(unittest.TestCase):
 
     def test_t3_main_conflict_and_update_still_name_origin_main(self):
         for pr in (pull(base="main", mergeable="CONFLICTING", merge_state="DIRTY"), pull(merge_state="DIRTY")):
-            self.assertEqual(git_merge_target(pr_karar.decide(pr, settings())["action"]), ["git merge origin/main"])
+            result = pr_karar.decide(pr, settings())
+            self.assertEqual(result["rule"], "K-02")
+            self.assertEqual(result["owner"], "ProPR")
+            self.assertEqual(git_merge_target(result["action"]), [])
         for pr in (pull(base="main", merge_state="BEHIND"), pull(merge_state="BEHIND")):
             result = pr_karar.decide(pr, settings())
             self.assertEqual(result["rule"], "K-05")
@@ -497,7 +504,7 @@ class UnsafeTargetName(unittest.TestCase):
         for good in ("main", "backend"):
             conflict = pr_karar.decide(pull(base=good, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
             self.assertEqual(conflict["rule"], "K-02")
-            self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/%s" % good])
+            self.assertEqual(git_merge_target(conflict["action"]), [])
             stale = pr_karar.decide(pull(base=good, merge_state="BEHIND"), settings())
             self.assertEqual(stale["rule"], "K-05")
             self.assertEqual(git_merge_target(stale["action"]), ["git merge origin/%s" % good])

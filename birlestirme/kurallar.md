@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.10. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -45,12 +45,19 @@ Bu ilkeleri yalnız kullanıcı değiştirir.
 
 ## Kim ne yapar?
 
+### Business Owner
+
+- Ürün hedefini ve önceliği belirler.
+
+### PM
+
+- Ürün kapsamını ve kapsam değişikliklerini yönetir.
+
 ### Geliştirici (Scrum takımı)
 
 - Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.
 - Kırmızı denetimi aynı dalda düzeltir.
 - ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.
-- PR'da çakışma olursa çakışmayı yerelde çözer.
 - Yasak satır taşıyan commit mesajını düzeltir.
 
 Bu rol şunları yapmaz:
@@ -83,10 +90,10 @@ Bu rol şunları yapmaz:
 
 ### Committer
 
-- QA geçince PR'ın son hâlini inceler.
+- Son commit'in Git kimliğini, hedef dalı, QA sonucunu ve zorunlu denetimleri doğrular.
 - Uygunsa PR'a `auto-merge` etiketini koyar.
 - Karar betiğini çalıştırır ve betiğin dediğini uygular.
-- Betik "dalı güncelle" derse dalı yerelde güncel main ile birleştirir ya da yazara verir.
+- Birleşme adımında dalı gerekiyorsa günceller. Çakışma çıkarsa yerel işlemi iptal eder (K-02).
 - Betik "ProPR ile birleştir" derse birleştirmeyi ProPR'a yaptırır.
 - Betik "gh ile birleştir" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.
 - Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).
@@ -102,22 +109,22 @@ Bu rol şunları yapmaz:
 
 ### ProPR
 
-- Her PR'ı kendiliğinden inceler ve bulgularını yazar.
+- Bağlı depoda PR'ı kendiliğinden inceler ve bulgularını yazar.
+- Çakışmayı çözer.
 - Committer tetikleyince PR'ı main dalına birleştirir.
 - Committer `/ultrafix` yazınca Ultrafix döngüsünü çalıştırır ve bulduğu hatayı düzeltir (U-7).
 
 Bu rol şunları yapmaz:
 
 - Özellik geliştirmez.
-- Çakışma çözmez.
 - PR yorumuyla istenen kod değişikliğini yapmaz. Tek istisna Committer'ın başlattığı Ultrafix döngüsüdür (U-7).
 - `.propr` klasörünü değiştiren PR'ı birleştirmez.
 - Kabul almamış PR'ı birleştirmez.
 
 ### RTE
 
-- Betiğin karar veremediği PR'ı çözer.
-- Üç denemede ilerlemeyen PR'ı çözer.
+- Betiğin karar veremediği PR için engeli inceler.
+- Değişmeyen engel için mevcut iş kaydını izler.
 - Depolar arası birleşme sırasını belirler.
 - Biten ama kapanmayan engelleri kapatır.
 
@@ -127,7 +134,7 @@ Bu rol şunları yapmaz:
 
 ### PO
 
-- Takımın PR önceliğini belirler.
+- Takım işinin kabul ölçütünü belirler.
 - Eskimiş PR için "kapat" ya da "sürdür" kararını verir.
 
 Bu rol şunları yapmaz:
@@ -146,7 +153,7 @@ Bu rol şunları yapmaz:
 ### RM
 
 - Sürüm notunu git kaydından yazar.
-- Sürüm etiketini hazırlar.
+- Sürüm etiketini hazırlar. `main` dalına birleşen metaops çalışan kopyalarını kurar. Kapsamı `kurulum/canli-kurulum-kurali.md` belirler. RM ek onay istemez ve kuraldaki istisnayı uygular.
 
 Bu rol şunları yapmaz:
 
@@ -163,7 +170,7 @@ Bu rol şunları yapmaz:
 
 ### Orkestratör
 
-- İzler ve raporlar.
+- Sonucu ölçer ve yetkili işlemi yürütür.
 - Karar betiğini ve erişimleri çalışır tutar.
 - Engel kaldırır ve kapasite açar.
 
@@ -257,9 +264,9 @@ Bu kural şu koşulda çalışır:
 
 - PR'da çakışma var.
 
-Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir.
+Çakışmayı yalnız ProPR çözer.
 
-ProPR çakışma çözmez. Çakışan PR'a `/merge` yorumu yazılmaz.
+ProPR çözemezse Committer engeli kaydeder. Team SAFe RTE engeli izler.
 
 ### K-03
 
@@ -288,7 +295,7 @@ Bu kural şu koşulda çalışır:
 - Dal eski.
 - Ya da PR'da CI sonucu yok.
 
-Yazar ya da Committer dalı yerelde güncel main ile birleştirir ve GitHub'a gönderir.
+Geliştirici hedef dalı yerelde alır ve dalını gönderir. Çakışma çıkarsa işlemi iptal eder (K-02).
 
 GitHub'ın dal güncelleme düğmesi kullanılmaz. O düğme commit'in committer alanına GitHub yazar. Bu durum I-2 ilkesine aykırıdır.
 
@@ -461,7 +468,7 @@ Bu bölüm K-13, K-14 ve K-15 kuralları için geçerlidir. Karar betiği bu kur
 
 Committer beş işi tek çalışmada bu sırayla yapar:
 
-1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer durur. PR yazara döner (K-02).
+1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer yerel birleştirmeyi iptal eder ve ProPR'ı bekler (K-02).
 2. Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç yeşil olmalıdır. Sonuç kırmızıysa Committer durur. PR yazara döner (K-03).
 3. Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında Committer `gh pr merge` komutunu kullanır. Dal 1. işte güncellendiyse komuttaki commit kodu yeni son commit olur.
 4. Committer hedef dalın CI sonucunu denetler. Committer `python3 -I /Users/w6x/Documents/metaops/birlestirme/pr_karar.py ana-ci <sahip/depo> --pr <numara>` komutunu çalıştırır. Komut birleşme commit'ini okur. Komut bu commit'in bütün denetimleri bitene kadar bekler. Dalın son koşusuna bakılmaz. Son koşu birleşmeden önceki commit'e ait olabilir. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır.
@@ -513,7 +520,7 @@ Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
 
 İleri düzeltme, hatayı yeni bir değişiklikle gideren PR'dır.
 Betik PR dalını güncel main ile karşılaştırır.
-Dal gerideyse geliştirici `git merge origin/main` komutunu çalıştırır.
+Dal gerideyse geliştirici hedef dalı yerelde alır. Çakışma çıkarsa işlemi iptal eder (K-02).
 Geliştirici güncellenen dalı GitHub'a gönderir.
 
 Betik otomatik denetimleri PR'ın son commit'inde kontrol eder.
@@ -606,7 +613,7 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
   Bu araçlar commit'in committer alanına GitHub yazar. Kullanıcının kimlik kuralı yalnız son birleşme commit'i için bu istisnayı kabul eder.
 - **T-10.** Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez. Bu kural K-07 kuralına bağlıdır.
   Kod değişmediği için QA denemesini yinelemek gerekmez.
-- **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR çakışma çözmez ve dal güncellemez. Bu kural K-02 kuralına bağlıdır.
+- **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-7 koşullarıyla `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Paperclip ajanları `/review` veya `/merge` yorumu yazmaz. Bu kural K-02 kuralına bağlıdır.
   ProPR kendi attığı commit'e "Model:" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144).
 
 ## Ultrafix kuralları
@@ -641,7 +648,7 @@ Committer şu PR'larda Ultrafix başlatmaz:
 - `.github` ya da `.propr` klasörünü değiştiren PR.
 - Riskli yol değiştiren PR. Örneğin güvenlik, kimlik, yetki ve CI dosyaları riskli yoldur.
 - K-16 kapsamındaki geri alma PR'ı.
-- Çakışması olan PR. Çakışmayı yazar yerelde çözer (K-02).
+- Çakışması olan PR. Committer ProPR sonucunu bekler (K-02).
 - Taslak PR.
 - Hatası test eksikliği olan PR. Testi yazar yazar.
 - Canlı sunucu, dağıtım ya da veri taşıma içeren PR.
@@ -694,10 +701,8 @@ T-11 kuralına göre kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Bu
 
 Diğer her şey aynı kalır:
 
-- `/fix` yorumu yazılmaz.
-- Çakışan PR'a `/merge` yorumu yazılmaz.
-- ProPR çakışma çözmez.
-- ProPR dal güncellemez (T-9).
+- Paperclip ajanları `/review`, `/merge` veya `/fix` yorumu yazmaz.
+- Olağan dal güncellemesi T-9 kuralına uyar.
 - Yazar ve QA hiçbir koşulda ProPR'dan kod değişikliği istemez.
 
 ### U-8. Ultrafix sonuç vermezse
@@ -709,7 +714,7 @@ Diğer her şey aynı kalır:
 
 ## Review tur kuralları
 
-`/review` yorumu ProPR'dan bir inceleme turu ister. Her tur proje sahibine bildirim gönderir. Tur Claude kotası ve CI koşusu da harcar.
+ProPR incelemeyi yürütür. Paperclip ajanları PR'a `/review` yorumu yazmaz.
 
 Business Owner bu kuralları 4 Aralık 2026 Cuma günü onayladı (AJA-7073). Kural sahibi Team SAFe RTE'dir. Bulgu AJA-7072 işindedir.
 
@@ -721,32 +726,26 @@ Başlangıç sayısı şudur:
 
 Ölçüm 3 Aralık 2026 Perşembe saat 12.00 ile 4 Aralık 2026 Cuma saat 00.15 arasıdır.
 
-### R-1. `/review` tur tavanı
+### R-1. İnceleme turu sınırı
 
-- **Olay:** Bir ajan aynı PR'a `/review` yazmak üzeredir.
-- **Koşul:** O PR'da 3 `/review` turu geçmiştir. Son turun bulguları yalnız P3 düzeyindedir ya da bulgu yoktur.
-- **Eylem:** Ajan yeni tur başlatmaz. Geliştirici P3 bulgularını ayrı bir işe yazar. PR kendi kabul ölçütüyle değerlendirilir.
-- **İstisna:** Son turda P0, P1 ya da P2 bulgu varsa 4. tura izin vardır. Ajan yorumda "Neden:" satırı yazar.
-- 4. turdan sonra yeni tur açılmaz. P1 ya da P2 bulgu hâlâ sürüyorsa PR RTE'ye gider.
+- Betik geçmiş turları sayar. Üçüncü turda yalnız P3 bulgusu kalırsa geliştirici bu bulguları ayrı işe yazar.
+- Dördüncü turda ciddi bulgu sürerse Team SAFe RTE engeli inceler.
 
 ### R-2. Düzeltmeler toplanır
 
-- Geliştirici her küçük düzeltmeden sonra `/review` yazmaz.
-- Geliştirici bir turun bütün bulgularını düzeltir. Sonra tek bir `/review` yazar.
-- Son turun sonucu gelmeden yeni `/review` yazılmaz.
+- Geliştirici bir turun bulgularını birlikte düzeltir.
+- Aynı commit için yeniden inceleme başlatılmaz.
+- Aynı engel sürüyorsa ekip mevcut kaydı kullanır.
 
-### Betik bu kuralları nasıl denetler?
-
-Ajan PR'a `/review` yazmadan önce şu komutu çalıştırır:
+### Geçmiş turları denetleme
 
 ```bash
 python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
 ```
 
-1. Betik PR'daki `/review` yorumlarını sayar. Her yorum bir turdur.
-2. Betik son `/review` yorumundan sonraki yanıtları okur. Yanıttaki `[P1]` gibi işaretler bulgu düzeyidir.
-3. Betik "yeni /review yazılmaz" derse ajan yazmaz.
-4. Betik "Neden:" satırı isterse ajan bu satırı yorumuna yazar.
+Betik yalnız izinli ekip hesaplarının `/review` yorumlarını sayar.
+Son turun yanıtını yalnız izinli ProPR hesabından okur.
+Komut inceleme başlatmaz.
 
 ## Sürüm geçmişi
 
@@ -775,3 +774,4 @@ python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
+- 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
