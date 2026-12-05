@@ -1,0 +1,15 @@
+--- runtime-mergeConflictHelpers.js
++++ backport-mergeConflictHelpers.js
+@@ -62 +62 @@
+-    const { baseBranch, headBranch, pullRequestNumber, conflictedFiles, model, wasCleanMerge } = options;
++    const { pullRequestNumber, conflictedFiles, wasCleanMerge } = options;
+@@ -64 +64 @@
+-        return `merge: merge ${baseBranch} into ${headBranch}
++        return `merge: merge target branch into PR branch
+@@ -73 +73 @@
+-    return `merge: resolve conflicts from ${baseBranch} into ${headBranch}
++    return `merge: resolve merge conflicts
+@@ -77,2 +77 @@
+-PR: #${pullRequestNumber}
+-Model: ${model ? getModelName(model) : 'unknown'}`;
++PR: #${pullRequestNumber}`;

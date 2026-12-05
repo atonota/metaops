@@ -1,0 +1,3 @@
+FROM propr/aja7165-base:293724886c04
+LABEL org.atonota.aja7165.base-image="sha256:293724886c04ca95801b44b62a61e59e781426207d1420ce08adc5a03999c63d"
+COPY backport-mergeConflictHelpers.js /usr/src/app/dist/src/jobs/mergeConflictHelpers.js

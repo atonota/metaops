@@ -1,0 +1,26 @@
+{
+  "version": "0.9.3",
+  "git_sha": "f9a13635e9d8ffee068e4530ca22f63e965f4087",
+  "registry": "propr",
+  "images": {
+    "app": "propr/app:f9a13635e9d8ffee068e4530ca22f63e965f4087@sha256:293724886c04ca95801b44b62a61e59e781426207d1420ce08adc5a03999c63d",
+    "ui": "propr/ui:f9a13635e9d8ffee068e4530ca22f63e965f4087@sha256:fba33d1a24ad0a23b45e8268588d2c5b8f998121e93edd51b27a0725e50c976e",
+    "docs": "propr/docs:0.9.3",
+    "agent": "propr/agent:f9a13635e9d8ffee068e4530ca22f63e965f4087@sha256:e5000ef4607f84a038a6b22cb5f0d9f8274d710eff3705e4024b3b3103a16beb",
+    "redis": "redis:7-alpine",
+    "cloudflared": "cloudflare/cloudflared:2024.12.2"
+  },
+  "desktopRuntime": {
+    "schemaVersion": 1,
+    "distribution": "published",
+    "sourceRevision": "f9a13635e9d8ffee068e4530ca22f63e965f4087",
+    "apiCompatibility": "2026-06-27",
+    "desktopAuthenticationProtocol": 2,
+    "managedAgent": {
+      "image": "propr/agent:f9a13635e9d8ffee068e4530ca22f63e965f4087@sha256:e5000ef4607f84a038a6b22cb5f0d9f8274d710eff3705e4024b3b3103a16beb",
+      "platforms": [
+        "linux/amd64"
+      ]
+    }
+  }
+}
