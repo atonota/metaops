@@ -57,7 +57,7 @@ class FindingRules(unittest.TestCase):
 
     def test_version_note_names_the_issue(self):
         changes = rule_file()["meta"]["changes"]
-        self.assertTrue(any(note.startswith("1.2.9") and "AJA-6505" in note for note in changes))
+        self.assertTrue(any(note.startswith("1.2.11") and "AJA-6505" in note for note in changes))
 
 
 if __name__ == "__main__":

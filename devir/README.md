@@ -82,3 +82,14 @@ python3 -I -B -m unittest discover -s devir/tests
 ```
 
 Testler sahte bir Paperclip sunucusu kullanır. Testler gerçek sunucuya istek göndermez.
+
+## Kapalı PR işine devam
+
+`ac` aracı, yeni işe GitHub'dan okuduğu son commit kodunu yazar.
+Aynı PR ve adımda kapalı iş varsa araç bu kodu karşılaştırır.
+Yeni iş için farklı bir commit ve `--neden` gerekir.
+Eski kayıtta commit kanıtı eksikse araç yeni iş açmaz.
+
+Engel kalktıysa aynı commit için mevcut işte devam edin.
+İş kapalıysa yetkili kişi mevcut kaydı yeniden açar.
+Araç yeni bir iş açmadan önce inceleme koşullarını yine denetler.
