@@ -36,6 +36,7 @@ CI_AD_SINIRI = 5
 ADIMLAR = ("gelistirme", "qa", "secops", "committer", "rm")
 NEDENLER = ("cakisma", "qa-tekrari", "kayit-eksik", "ci-kirmizi")
 KAPALI_DURUMLAR = {"done", "cancelled"}
+PR_HEAD = re.compile(r"pr-head: ([0-9a-f]{40})")
 ISARET = "devir-araci: v1"
 VARSAYILAN_ESIKLER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "esikler.json")
 ESIK_ALANLARI = ("pencere_saat", "devir_tavani", "geri_donus_siniri")
@@ -399,7 +400,7 @@ def pr_hazirlik_karari(pr):
             # K-05 can take precedence over K-06 when GitHub has no checks yet.
             belirsiz = "UNKNOWN" in (ham["mergeable"], ham["mergeStateStatus"])
             if kural != "K-06" and not (kural == "K-05" and belirsiz):
-                return karar
+                return {**karar, "head": pr_durumu["head"]}
             if deneme == 0:
                 time.sleep(4)
     except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -434,7 +435,7 @@ def is_ac(args):
         raise DevirHatasi("İş açıklaması okunamadı.")
     if not all(deger.strip() for deger in (args.baslik, args.kime, args.ust, aciklama)):
         raise DevirHatasi("Başlık, sahip, üst iş ve açıklama boş bırakılamaz.")
-    if any(satir.startswith(("pr-isi:", "adim:", "devir-araci:", "neden:"))
+    if any(satir.startswith(("pr-isi:", "adim:", "devir-araci:", "neden:", "pr-head:"))
            for satir in aciklama.splitlines()):
         raise DevirHatasi("İş açıklamasındaki kayıt satırlarını araç ekler.")
 
@@ -463,8 +464,27 @@ def is_ac(args):
                           "Tekrar işinde neden alanı zorunludur.",
                           "--neden ile şu değerlerden birini yazın: " + ", ".join(NEDENLER) + ".", mevcut)
 
+    karar = pr_hazirlik_karari(args.pr)
+    head = karar.get("head")
+    if not isinstance(head, str) or not PR_HEAD.fullmatch(f"pr-head: {head}"):
+        raise DevirHatasi("GitHub PR'ın son commit kodunu vermedi.")
+
+    for onceki in eslesen:
+        satirlar = onceki["description"].splitlines()
+        if adim_satiri not in satirlar:
+            continue
+        kayitli_head = [satir for satir in satirlar if satir.startswith("pr-head:")]
+        if len(kayitli_head) == 1 and PR_HEAD.fullmatch(kayitli_head[0]):
+            if kayitli_head[0] != f"pr-head: {head}":
+                continue
+        mevcut = onceki.get("identifier")
+        if not mevcut:
+            raise DevirHatasi("Paperclip önceki işin numarasını vermedi.")
+        return acma_reddi(args, "T-8", f"{args.pr} için önceki iş: {mevcut}.",
+                          "Bu adım için yeni commit kanıtı yok.",
+                          f"Engel değişirse {mevcut} kaydında devam edin.", mevcut)
+
     if args.adim in {"qa", "secops", "committer"}:
-        karar = pr_hazirlik_karari(args.pr)
         nedenler = {
             "K-01": "PR taslak.",
             "K-02": "Dal hedef dalla çakışıyor.",
@@ -475,6 +495,8 @@ def is_ac(args):
         }
         if karar["rule"] in nedenler:
             sonraki = karar["action"]
+            if karar["rule"] == "K-02":
+                sonraki = "ProPR sonucunu bekleyin. ProPR çözemezse engeli kaydedin."
             if karar["rule"] == "K-04":
                 sonraki = "Denetim bitince yeniden deneyin."
             if karar["rule"] == "K-21":
@@ -485,7 +507,7 @@ def is_ac(args):
     ust = api.oku("/api/issues/%s" % q(args.ust))
     if not isinstance(ust, dict) or not ust.get("id") or ust.get("companyId") != sirket:
         raise DevirHatasi("Üst iş bu şirkette bulunamadı.")
-    satirlar = [pr_satiri, adim_satiri, ISARET]
+    satirlar = [pr_satiri, adim_satiri, f"pr-head: {head}", ISARET]
     if args.neden:
         satirlar.append(f"neden: {args.neden}")
     kayit = api.istek("POST", yol, {
