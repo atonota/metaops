@@ -262,7 +262,8 @@ class RuleText(unittest.TestCase):
 
     def test_version_and_history(self):
         rules, text = rule_file(), rule_text()
-        self.assertIn("Belgenin sürümü %s." % rules["meta"]["version"], text)
+        version = rules["meta"]["version"]
+        self.assertIn("Belgenin sürümü %s." % version, text)
         self.assertTrue(any(note.startswith(VERSION + " (AJA-7082)") for note in rules["meta"]["changes"]))
         history = text.split("## Sürüm geçmişi", 1)[1]
         self.assertIn("- %s (AJA-7082)" % VERSION, history)
