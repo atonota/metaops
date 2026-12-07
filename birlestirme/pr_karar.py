@@ -53,17 +53,70 @@ def path_matches(path, globs):
     return False
 
 
+def scoped_path_matches(path, entries):
+    """Match one changed path against the risky entries of a single repository.
+
+    `dir/` covers every file under that folder. `**/name` covers a file with that name in
+    any folder. Any other entry is one exact path. No other wildcard is read.
+    """
+    for entry in entries:
+        if entry.endswith("/"):
+            if path.startswith(entry):
+                return True
+        elif entry.startswith("**/"):
+            if path.rsplit("/", 1)[-1] == entry[3:]:
+                return True
+        elif path == entry:
+            return True
+    return False
+
+
 def is_propr_repository(repo, settings):
     return (repo or "").lower() in {name.lower() for name in settings["propr_repositories"]}
 
 
+def repository_names(repo, settings):
+    """Every lowercase name of one repository (AJA-7286).
+
+    The names come from the GitHub moves in `REPOSITORY_RENAMES` and from the rule
+    aliases in `repository_aliases`. Both directions count.
+    """
+    pairs = [*REPOSITORY_RENAMES.items(), *settings.get("repository_aliases", {}).items()]
+    names = {(repo or "").lower()}
+    grown = True
+    while grown:
+        grown = False
+        for old, new in pairs:
+            pair = {old.lower(), new.lower()}
+            if pair & names and not pair <= names:
+                names |= pair
+                grown = True
+    return names
+
+
+def scoped_repository(repo, settings):
+    """The lowercase name of `repo` under which its own risky path list is found.
+
+    The next step maps the name through `repository_aliases`. So a list keyed by the
+    alias target is read under every old and new name of the repository (AJA-7286).
+    Without such a list the lowercase name is returned.
+    """
+    lowered = (repo or "").lower()
+    scoped = settings.get("risky_paths_by_repository", {})
+    aliases = settings.get("repository_aliases", {})
+    for name in [lowered, *sorted(repository_names(repo, settings))]:
+        if aliases.get(name, name) in scoped:
+            return name
+    return lowered
+
+
 def risky_changed_paths(paths, repo, settings):
-    repo = (repo or "").lower()
+    repo = scoped_repository(repo, settings)
     repo = settings.get("repository_aliases", {}).get(repo, repo)
-    exact_paths = set(settings.get("risky_paths_by_repository", {}).get(repo, ()))
+    scoped = settings.get("risky_paths_by_repository", {}).get(repo, ())
     return {
         path for path in paths
-        if path in exact_paths or path_matches(path, settings["risky_paths"])
+        if scoped_path_matches(path, scoped) or path_matches(path, settings["risky_paths"])
     }
 
 
@@ -845,6 +898,7 @@ REPOSITORY_RENAMES = {
     "metafrappe/backend": "atonota/corecore",
     "metafrappe/frontend": "atonota/corecore-web",
     "metafrappe/safeboard": "atonota/safeboard",
+    "karacaismail/metaops": "atonota/metaops",
 }
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",

@@ -1070,7 +1070,8 @@
       ]
     },
     "repository_aliases": {
-      "metafrappe/backend": "atonota/corecore"
+      "metafrappe/backend": "atonota/corecore",
+      "atonota/metaops": "karacaismail/metaops"
     },
     "propr_protected_paths": [
       ".github/**",
