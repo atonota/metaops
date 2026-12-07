@@ -1,0 +1,70 @@
+# Onay kapısı (AJA-7239).
+# K-09 dosyası değişen PR'da son commit'in SecOps onayını denetler.
+# K-09 dosya listesi burada yazılmaz. Liste birlestirme/kurallar.json içindedir.
+# SecOps onayı yazınca `secops-onay` etiketi konur. Etiket olayı denetimi yeniden koşturur.
+# PR'a yeni commit gelince eski onay geçmez. İş akışı `secops-onay` etiketini kaldırır.
+name: Onay kapısı
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# İptal edilen koşu karar betiğinde kırmızı sayılır.
+# Bu yüzden eşzamanlılık grubu yoktur. Grup bekleyen koşuyu iptal ederdi.
+
+jobs:
+  onay-kapisi:
+    name: onay-kapisi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: SecOps onayını denetle
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -o pipefail
+          python3 -I birlestirme/onay_kapisi.py "$REPO" --pr "$PR" --head "$HEAD" --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: PR dışı olay
+        if: github.event_name != 'pull_request'
+        run: echo "Bu olay bir PR değil. Onay kapısı yalnız PR'da denetler." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  secops-etiketi:
+    name: secops-etiketi
+    if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Yeni commit gelince secops-onay etiketini kaldır
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          labels=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" --jq '.[].name')
+          if printf '%s\n' "$labels" | grep -qx 'secops-onay'; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/secops-onay" > /dev/null
+            echo "PR'a yeni commit geldi. \`secops-onay\` etiketi kaldırıldı." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "PR'da \`secops-onay\` etiketi yok." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
