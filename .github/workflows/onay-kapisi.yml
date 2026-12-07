@@ -68,3 +68,4 @@ jobs:
           else
             echo "PR'da \`secops-onay\` etiketi yok." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+# Deneme satırı (AJA-7238). Bu PR birleşmez.
