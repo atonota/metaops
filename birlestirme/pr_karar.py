@@ -740,17 +740,25 @@ def secops_at_head(pr, label):
     """
     if label not in pr["labels"]:
         return False
+    return secops_status_at_head(pr["repo"], pr["number"], pr["head"], pr.get("base", "main"))
+
+
+def secops_status_at_head(repo, number, head, base="main"):
+    """True only when the newest commit carries a success `secops/approval` status for this pull request.
+
+    The label is not read. The onay-kapisi CI check uses this alone (AJA-7239).
+    """
     try:
-        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (repo, head))
         statuses = status["statuses"]
         # The combined status lists the newest status of each name. A cut list proves nothing.
-        if status["sha"] != pr["head"] or type(statuses) is not list:
+        if status["sha"] != head or type(statuses) is not list:
             return False
         if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
             return False
         approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
         return (len(approvals) == 1 and approvals[0]["state"] == "success"
-                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+                and approvals[0]["description"] == secops_description(number, base))
     except READ_ERRORS:
         return False
 
