@@ -37,7 +37,16 @@
       "ortak": "commit-pr"
     },
     {
+      "ortak": "propr-review"
+    },
+    {
+      "ortak": "review-tavani"
+    },
+    {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

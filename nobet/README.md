@@ -10,6 +10,8 @@ Tasarım AJA-4267 işindedir. Yetki kararı AJA-4268 işindedir.
 - `baglanti_karti_reddet.py` gereksiz "Connect Anthropic" kartını reddeder.
 - `kota_beklemesi_ac.py` Paperclip'in beklettiği ajanları açar.
 - `paperclip_baglanti.py` ortak bağlantı kodunu tutar.
+- `engel_onceligi.py` kök engelin önceliğini yükseltir ve engeli bitmiş işi açar.
+- `engel_onceligi_ayar.json` bu aracın iki sayısını tutar.
 - `tests/` klasöründe testler ve sahte Paperclip vardır.
 
 ## Çalıştırma
@@ -20,11 +22,35 @@ RTE nöbeti ön planda çalıştırır:
 python3 -I nobet/nobet.py
 ```
 
-Betik on dakikada en çok bir kez iş yapar. Daha erken çağrı hemen döner. `--zorla` bu beklemeyi atlar.
+Betik on dakikada en çok bir kez iş yapar. Daha erken çağrı yalnız havuz durumunu yazar. `--zorla` bu beklemeyi atlar.
 
 Betik zamanlanmış iş kurmaz. Betik arka planda süreç bırakmaz.
 
 "DİKKAT" ile başlayan satır bir iş bildirir. Bu satırı nöbet işine yazın.
+
+## Süre sınırları
+
+Nöbet varsayılan olarak en çok 450 saniye ayırır. Her adımın ayrı sınırı vardır.
+
+| Adım | Üst sınır |
+| --- | --- |
+| Hesap sınırı | 10 saniye |
+| Kart | 90 saniye |
+| Ajan açma | 210 saniye |
+| Ölü çalışma | 120 saniye |
+| Hesap havuzu | 30 saniye |
+
+Nöbet, hesap havuzu için kalan sürenin dörtte birini ayırır.
+Ayrılan süre en çok 30 saniyedir.
+Yük sınırına ulaşınca nöbet ajan açma adımını hemen atlar.
+Nöbet atlama nedenini yazar.
+
+
+Toplam süre azalırsa nöbet adımlara daha az süre verir.
+Süre dolarsa nöbet adımı kapatır ve bir uyarı yazar.
+Nöbet sonraki adımlara geçer ve havuz durumunu yazar.
+Havuz durumunu okuyamazsa durumun bilinmediğini yazar.
+Nöbet sonunda “Nöbet bitti.” yazar.
 
 ## Ortam değişkenleri
 
@@ -32,18 +58,19 @@ Bütün yollar ortam değişkeniyle verilir. Depoda şifre ve anahtar yoktur.
 
 | Değişken | Anlamı | Varsayılan |
 | --- | --- | --- |
-| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Okuma için zorunludur. | yok |
-| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. | Paperclip'in npx önbelleğinde aranır. |
+| `PAPERCLIP_DB_URL` | Veritabanı bağlantı adresi. Nöbet için gerekmez. Bu adresi ajan ortamına koymayın. | yok |
+| `PAPERCLIP_PG_MODULE` | Node `pg` modülünün yolu. Yalnız veritabanı adresi varsa gerekir. | yok |
+| `OLU_CALISMA_MIN_SANIYE` | Ölü çalışma adımı yalnız bu kadar saniyeden eski kayıtlara bakar. | `180` |
+| `OLU_CALISMA_SURE` | Ölü çalışma adımının süre sınırı (saniye). | `120` |
 | `PAPERCLIP_API` | Paperclip API adresi. | `http://127.0.0.1:3100/api` |
-| `PAPERCLIP_COMPANY_ID` | Bu şirketin kimliği. Kart betiği yalnız bu şirketin kartına bakar. | yok |
+| `PAPERCLIP_COMPANY_ID` | Bu şirketin kimliği. Nöbet yalnız bu şirketin kayıtlarına bakar. | yok |
+| `NOBET_TOPLAM_SURE` | Toplam süre sınırı. 10 ile 450 arasında saniye girin. | `450` |
 | `NOBET_DURUM_DIR` | Durum, kilit ve günlük dosyalarının klasörü. | `~/.config/claude-denetim/nobet` |
 | `CLAUDE_HAVUZ_DIR` | Havuz klasörü. İşaret dosyaları bunun `durum/` klasöründedir. | `~/.config/claude-denetim/paperclip/claude-havuz` |
 | `NOBET_SINIR` | 01 hesabı için raporda gösterilen sınır. | `0.58` |
 | `NOBET_HESAPLAR` | Raporlanan hesaplar. | `01 02 03 04 05 06` |
 | `NOBET_YUK_SINIR` | Bu yükte hiçbir istek gönderilmez. | `36` |
 | `KOTA_AC_DENEME`, `KOTA_AC_SURE` | Elle çalıştırma deneme sayısı ve bekleme saniyesi. | nöbette 1 ve 330 |
-
-`PAPERCLIP_DB_URL` adresini günlüğe ve komut satırına yazmayın. Betik adresi alt sürece ortam değişkeniyle verir.
 
 ## Sınır adımı
 
@@ -62,11 +89,47 @@ Nöbet yalnız havuzun iki dosyasını okur:
 
 Oran sınırdaysa ve hesap açıksa nöbet "DİKKAT" yazar.
 
+## Ölü çalışma adımı
+
+Ölü çalışma kaydı şudur: Paperclip kaydı "running" der. Ama kaydın süreci artık yoktur.
+
+Bu adım veritabanı adresi istemez. Adım Paperclip API ile yalnız okur. Adım hiçbir kaydı iptal etmez ve değiştirmez.
+
+1. Nöbet canlı çalışma listesini okur. Adres `/companies/<şirket>/live-runs` adresidir.
+2. Canlı liste dolarsa nöbet her ajanın çalışma listesini de okur.
+3. Nöbet yalnız "running" durumundaki kayıtlara bakar.
+4. Nöbet yalnız `OLU_CALISMA_MIN_SANIYE` kadar eski kayıtlara bakar.
+5. Nöbet her kaydın süreç numarasını okur. Adres `/heartbeat-runs/<çalışma>` adresidir.
+6. Nöbet sürecin bu makinede çalışıp çalışmadığına bakar.
+7. Süreç yoksa nöbet "DİKKAT" yazar. Satırda ajanın adı ve çalışmanın kimliği yazar.
+8. Ölü kayıt yoksa nöbet "Ölü çalışma kaydı yok." yazar.
+
+Adımın süre sınırı vardır. Adım hata verirse nöbetin diğer adımları yine çalışır.
+
+### Nöbet neden iptal etmez?
+
+Paperclip'in iptal çağrısı sürecin öldüğünü iptal anında doğrulamaz. Okuma ile iptal arasında kayıt değişebilir. O zaman iptal canlı bir çalışmayı durdurabilir. Bu yüzden nöbet yalnız uyarır.
+
+### Nöbet başka ne zaman "DİKKAT" yazar?
+
+- Bir ajanın listesi 1.000 kayıtla dolarsa nöbet "DİKKAT" yazar. Bu liste eksik olabilir. Nöbet diğer ajanları da denetler.
+- Eski bir "running" kaydında süreç numarası yoksa nöbet "DİKKAT" yazar. Nöbet bu kaydı denetleyemez.
+- Paperclip başka bir makinedeyse nöbet "DİKKAT" yazar. Süreç numarası yalnız aynı makinede anlam taşır.
+- Nöbet listenin tamamını okuyamazsa "DİKKAT" yazar.
+
+### Ölü kaydı kim, nasıl kapatır?
+
+1. RTE "DİKKAT" satırını nöbet işine yazar. Satırdaki ajan adını ve çalışma kimliğini de yazar.
+2. Kaydı yönetim operatörü kapatır. Nöbeti çalıştıran ajan kaydı kapatmaz.
+3. Yönetim operatörü önce sürecin gerçekten öldüğüne bakar. Örneğin `ps -p <süreç numarası>` komutu boş dönmelidir.
+4. Yönetim operatörü sonra Paperclip'te o çalışmanın sayfasını açar ve çalışmayı iptal eder.
+5. Paperclip sunucusu yeniden açılırsa `paperclip/run.sh` ölü kayıtları kendisi kapatır. Bu kuralın adı L-1'dir. Ayrıntı `../paperclip/README.md` dosyasındadır.
+
 ## Yetki ve güvenlik
 
 Betikler Paperclip'e kimlik göndermez. Yerel Paperclip bu çağrıları yönetim kurulu sayar. Bu durum SecOps kararıyla kabul edildi.
 
-Veritabanı yalnız okunur:
+Nöbetin beş adımı da veritabanı adresi olmadan çalışır. Veritabanı adresi verilirse veritabanı yalnız okunur:
 
 1. Betik yalnız tek bir `SELECT` sorgusu çalıştırır.
 2. Değerler parametreyle verilir. Örneğin `$1` kullanılır.
@@ -74,14 +137,127 @@ Veritabanı yalnız okunur:
 
 Yazma işleri yalnız Paperclip API ile yapılır.
 
+Kart adımı (`cards_step`), şirketin işlerini Paperclip API üzerinden sayfa sayfa okur.
+Betik her işin kartlarını ve her uygun kartın kaynak çalışmasını API ile okur.
+Bu adım `PAPERCLIP_DB_URL` ve `PAPERCLIP_PG_MODULE` istemez.
+
+Kota beklemesi adımı (`release_step`), her ajanın çalışmalarını Paperclip API üzerinden okur.
+Bu adım veritabanı ayarı istemez.
+Paperclip her ajan için en çok 1.000 çalışma gösterir.
+Liste doluysa nöbet, listenin son 24 saati kapsayıp kapsamadığına bakar.
+Bu süre, bir günlük çalışma yoğunluğunda yakın kayıtların listede kalmasını ölçer.
+Liste 24 saati kapsamıyorsa bazı yakın beklemeler dışarıda kalabilir.
+Nöbet bu durumda “DİKKAT” yazar.
+Bekleyen iş listede görünüyorsa nöbet liste doluyken de işleme devam eder.
+Nöbet, var olan bir elle çalıştırmayı önce kullanır.
+
 Kart betiği bir kartı reddetmeden önce şunlara bakar:
 
-1. Kartın `source_run_id` alanındaki çalışma bulunmalıdır.
+1. Kartın `sourceRunId` alanındaki çalışma bulunmalıdır.
 2. O çalışmanın hata kodu `claude_auth_required` olmalıdır. Hata metni sınır hatası olmalıdır.
 3. Kartın `payload.serviceSlug` değeri `anthropic` olmalıdır.
-4. Kart bu şirketin kartı olmalıdır.
+4. Kart ve kaynak çalışma aynı işe ve bu şirkete ait olmalıdır.
+5. API, çalışmanın hata kodunu göstermelidir.
 
 Koşullardan biri tutmazsa betik kartı reddetmez. Betik "INCELE" yazar. Betik reddettiği her kartın kimliğini günlüğe yazar.
+
+## Engel önceliği aracı
+
+Proje sahibinin kuralı şudur: başka bir işi bekleten iş önceliklidir. Kural AJA-6804 işindedir. Aracın tanımı AJA-6806 işindedir.
+
+Aracı yalnız RTE nöbeti çalıştırır. Araç zamanlanmış iş kurmaz. Nöbet betiği bu aracı kendiliğinden çağırmaz.
+
+### Komut
+
+Bu komut yalnız rapor yazar:
+
+```bash
+python3 -I nobet/engel_onceligi.py
+```
+
+Bu komut değişiklikleri Paperclip'e gönderir:
+
+```bash
+python3 -I nobet/engel_onceligi.py --uygula
+```
+
+`--uygula` seçeneği yoksa araç hiçbir değişiklik yapmaz. Rapordaki her "Öneri" satırı yapılacak bir değişikliği gösterir.
+
+### Kök engel nedir?
+
+Kök engel, kendisi açık bir işi beklemeyen ama başka işi bekleten açık iştir. Örneğin A işi B işini bekler. B işi C işini bekler. C işi hiçbir işi beklemez. Bu durumda kök engel C işidir. C işi iki işi bekletir.
+
+Araç "blocked" durumundaki işleri ve bu işlerin engel bağlarını okur.
+
+### Kural 1: kök engelin önceliği yükselir
+
+1. Araç her kök engelin beklettiği işleri sayar.
+2. Araç bekletilen işlerin en yüksek önceliğini bulur.
+3. Kök engelin önceliği bu değerden düşükse araç önceliği bu değere çıkarır.
+4. Kök engelin önceliği en az "high" olur.
+5. Kök engel 10 ya da daha çok işi bekletiyorsa önceliği "critical" olur.
+
+Araç önceliği hiç düşürmez. Örneğin önceliği "critical" olan kök engel "critical" kalır.
+
+### Kural 2: engeli bitmiş iş açılır
+
+Araç bir işi üç koşul birlikte tutarsa açar:
+
+- İş "blocked" durumundadır.
+- İşin en az bir engel bağı vardır. Bütün engeller "done" ya da "cancelled" olmuştur.
+- İşte yanıt bekleyen soru kartı ya da onay kartı yoktur.
+
+Araç bu işi "todo" yapar ve işe kısa bir yorum yazar. Paperclip işin sahibini uyandırır.
+
+Paperclip "cancelled" engeli bitmiş saymaz. Bu yüzden araç iki ayrı istek gönderir:
+
+1. Araç önce "cancelled" engelin bağını kaldırır.
+2. Araç sonra işin durumunu "todo" yapar.
+
+Engel bağı olmayan "blocked" iş açılmaz. Bu iş Paperclip dışındaki bir şeyi bekliyor olabilir.
+
+Araç bir işin kartlarını okuyamazsa o işi açmaz ve "DİKKAT" yazar.
+
+### Ayar dosyası
+
+Ayar dosyası `nobet/engel_onceligi_ayar.json` dosyasıdır. `ENGEL_ONCELIGI_AYAR` değişkeni başka bir dosya gösterebilir.
+
+| Ad | Anlamı | Değer |
+| --- | --- | --- |
+| `kritik_esik` | Kök engel bu kadar işi bekletiyorsa "critical" olur. | `10` |
+| `acma_tavani` | Araç bir çalışmada en çok bu kadar işi "todo" yapar. | `10` |
+
+İki sayı deneme değeridir. Sayıları Business Owner onayladı. Ayar dosyası bozuksa araç çalışmaz.
+
+Tavanın bir nedeni var. 29 Kasım 2026 Pazar günü 348 iş aynı anda açıldı. Paperclip o gün çöktü. Araç önce yüksek öncelikli işi açar. Araç bu sırada kök engelin yeni önceliğini sayar. Kalan işler sonraki çalışmada açılır.
+
+### Güvenlik sınırları
+
+- Yük `NOBET_YUK_SINIR` değerine ulaşırsa araç değişiklik göndermez. Araç yükü her değişiklikten önce yeniden ölçer.
+- Araç yalnız `PAPERCLIP_COMPANY_ID` şirketinin işlerine bakar.
+- Araç her değişikliği kayıt dosyasına yazar. Dosya `NOBET_DURUM_DIR` klasöründeki `engel-onceligi-kayit.jsonl` dosyasıdır.
+- Kayıtta iş numarası (`is`), değişen alan (`alan`), eski değer (`eski`) ve yeni değer (`yeni`) bulunur.
+- Araç ikinci kez çalışınca aynı değişikliği yinelemez. Değişiklik kayıtta varsa ve Paperclip eski değeri gösteriyorsa araç "DİKKAT" yazar.
+- Bağ kalkar ama durum değişmezse araç sonraki çalışmada işi tamamlar.
+
+Kayıt satırı örneği:
+
+```json
+{"zaman": "2026-12-03T17:05:00+0300", "is": "AJA-1", "id": "…", "alan": "priority", "eski": "low", "yeni": "high"}
+```
+
+### Ölçüm
+
+Araç her çalışmada iki sayı yazar:
+
+1. "Ölçüm 1" önceliği "low" ya da "medium" olan kök engel sayısıdır.
+2. "Ölçüm 2" engelleri bitmiş ama "blocked" duran iş sayısıdır.
+
+Sayılar değişiklikten önceki durumu gösterir. İki sayının hedefi 0 değeridir.
+
+### Çıkış kodu
+
+Çıkış kodu 0 ise sorun yoktur. Çıkış kodu 1 ise bir hata ya da "DİKKAT" satırı vardır. RTE "DİKKAT" satırını nöbet işine yazar.
 
 ## Testler
 

@@ -26,13 +26,13 @@ Betik yalnız okur. Betik hiçbir PR'ı değiştirmez ve birleştirmez.
 Bir deponun bütün açık PR'ları için:
 
 ```bash
-python3 -I birlestirme/pr_karar.py metafrappe/backend
+python3 -I birlestirme/pr_karar.py atonota/corecore
 ```
 
 Tek bir PR için:
 
 ```bash
-python3 -I birlestirme/pr_karar.py metafrappe/backend --pr 49
+python3 -I birlestirme/pr_karar.py atonota/corecore --pr 49
 ```
 
 Betik `gh` aracını kullanır. `gh` aracında oturum açık olmalıdır.
@@ -83,7 +83,7 @@ Araç `qa/acceptance` adlı commit durumunu yazar. Commit durumu tek bir commit 
 QA denediği commit kodunu ve kanıt bağlantısını verir.
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --commit <commit-kodu> --sonuc kabul --kanit <https-bağlantısı>
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --commit <commit-kodu> --sonuc kabul --kanit <https-bağlantısı>
 ```
 
 Araç `qa/acceptance` durumunu `success` yazar. Kanıt bağlantısı durumun `target_url` alanına yazılır. Kanıt bağlantısı örneğin QA'nın Paperclip yorumu ya da PR yorumu olabilir.
@@ -91,7 +91,7 @@ Araç `qa/acceptance` durumunu `success` yazar. Kanıt bağlantısı durumun `ta
 ### QA reddettiyse
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --commit <commit-kodu> --sonuc ret --kanit <https-bağlantısı>
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --commit <commit-kodu> --sonuc ret --kanit <https-bağlantısı>
 ```
 
 Araç durumu `failure` yazar.
@@ -107,7 +107,7 @@ Araç durum yazmazsa çıkış kodu 2 olur ve hata nedeni yazılır.
 ### Durumu okumak: `--denetle`
 
 ```bash
-python3 -I birlestirme/qa_kabul.py metafrappe/backend --pr 49 --denetle
+python3 -I birlestirme/qa_kabul.py atonota/corecore --pr 49 --denetle
 ```
 
 Bu kip PR'ın son commit'ini bulur. Sonra o commit'teki `qa/acceptance` durumunu yazar. Durum yoksa `qa/acceptance: yok` yazar. Belirli bir commit için `--pr` yerine `--commit <commit-kodu>` verin. `--json` makine için JSON çıktı verir.
@@ -129,7 +129,7 @@ Aracı yalnız SecOps kullanır.
 ### SecOps onayladıysa
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --commit <40-haneli-commit-kodu> --sonuc onay --kanit <https-bağlantısı>
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --commit <40-haneli-commit-kodu> --sonuc onay --kanit <https-bağlantısı>
 ```
 
 Araç iki iş yapar:
@@ -142,7 +142,7 @@ Araç durumun açıklamasına PR numarasını ve hedef dalı yazar. Örneğin `S
 ### SecOps reddettiyse
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --commit <40-haneli-commit-kodu> --sonuc ret --kanit <https-bağlantısı>
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --commit <40-haneli-commit-kodu> --sonuc ret --kanit <https-bağlantısı>
 ```
 
 Araç iki iş yapar:
@@ -165,7 +165,7 @@ Araç yazmazsa çıkış kodu 2 olur ve hata nedeni yazılır.
 ### Durumu okumak: `--denetle`
 
 ```bash
-python3 -I birlestirme/secops_onay.py metafrappe/backend --pr 49 --denetle
+python3 -I birlestirme/secops_onay.py atonota/corecore --pr 49 --denetle
 ```
 
 Bu kip PR'ın son commit'ini bulur. Sonra o commit'teki `secops/approval` durumunu yazar. Bu kip hiçbir şey değiştirmez. `--json` makine için JSON çıktı verir.
@@ -209,7 +209,9 @@ python3 -I -m unittest discover -s birlestirme/tests
 
 RTE, sürümü devreye almadan önce açık PR'ların yazar kayıtlarını hazırlar.
 PR, bir dalı ana dala alma isteğidir.
-RTE kayıt dosyasının yolunu `BIRLESTIRME_PR_KAYITLARI` değişkenine verir.
+Betik varsayılan olarak `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur.
+RTE başka bir yol için `BIRLESTIRME_PR_KAYITLARI` değişkenini ayarlar.
+Başka bir yol verilirse bu yol kökten başlamalıdır.
 RTE dosyayı çalışma dalının dışında tutar.
 RTE dosyayı PR yazarının değiştiremeyeceği bir yerde tutar.
 Kayıt dosyası şu biçimi kullanır:
@@ -218,7 +220,8 @@ Kayıt dosyası şu biçimi kullanır:
 {
   "sahip/depo#123": {
     "issue_id": "Paperclip iş kimliği",
-    "author_agent_id": "Yazar ajanın kimliği"
+    "author_agent_id": "Yazar ajanın kimliği",
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   },
   "ci_inputs": {
     "sahip/depo": ["scripts/ci/**", "checks/runner.py"]
@@ -233,7 +236,126 @@ Betik Paperclip bağlantısını çalışma ortamından alır.
 Gerekli değişkenler `PAPERCLIP_API_URL`, `PAPERCLIP_API_KEY` ve `PAPERCLIP_COMPANY_ID` olur.
 Betik yazar kaydı eksikse K-18 kararı verir.
 Team SAFe RTE kaydı inceler.
+
+Kayıttaki `head` alanı PR'ın son commit'i olmalıdır.
+Tek istisna dal güncellemesidir.
+Sonraki commit'ler yalnız hedef dalı PR dalına alıyorsa kayıt geçerli kalır.
+Örneğin yazar `git merge origin/main` çalıştırır ve çakışma çıkmaz.
+Betik bu durumu dört koşulla doğrular:
+
+- Kayıttaki `head`, PR'ın son commit'inin atasıdır.
+- Aradaki her commit'in mesajı K-11 kuralındaki dal güncellemesi kalıbına uyar.
+- Alınan commit hedef dalın üzerindedir.
+- Birleşme, dalın kendi işini dosya dosya aynı bırakır. Hedef dal bu dosyalara dokunmamıştır.
+
+Bir koşul tutmazsa karar K-18 kalır.
+Örneğin çakışma çözümü kod değiştirir ve kaydı düşürür.
+Betik GitHub'ı okuyamazsa da karar K-18 kalır.
+Bu durumda yazar yeni `PR-YAZAR` satırı yazmaz. RTE kaydı yeniden üretmez.
+`pr_kayit_uret.py` eski `head` değerli kaydı dosyada tutar.
+Committer takımından bir yazarın kabulü yine son commit için aranır.
 Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
+
+### Yazar kaydını üretin
+
+RTE, Paperclip için salt okunur bir erişim kullanır.
+Betik bu erişimi `PAPERCLIP_READ_ONLY_API_KEY` değişkeninden alır.
+Salt okunur erişim yoksa RTE en dar yetkiyi belirler.
+
+RTE, var olan kayıt dosyasını betiğe verir.
+İlk kullanımda RTE dosyayı `{}` ile başlatabilir.
+RTE, her çalıştırmada kapsamdaki bütün depoları verir.
+Betik açık PR'ların yazar kayıtlarını günceller.
+Son commit için geçerli yazar yorumu yoksa betik geçerli biçimdeki eski kaydı korur.
+Bağlı iş bilgisi eksikse betik yine eski kaydı korur.
+Eski commit için bulunan yazar yorumu kayıtla çelişirse betik kaydı siler.
+Betik açık PR'ın kaydını silerse PR numarasını ve nedeni ekrana yazar.
+Karar betiği korunan kaydı kullanmadan önce denetler.
+Betik `ci_inputs` ve `check_aliases` bölümlerini korur.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo
+```
+
+Betik iş numarasını PR açıklamasından veya dal adından okur.
+Betik geçerli yazar yorumunu işin şu anki atanmış ajanından kabul eder.
+Yazar işi devrettiyse betik iş geçmişindeki atamalara bakar.
+Betik, yazarın yorum anında veya daha önce işe atandığını doğrular.
+Betik yalnız aynı şirkete ait iş açma ve güncelleme olaylarını sayar.
+Betik gerekli iş geçmişini okuyamazsa PR için yazar kaydı üretmez.
+Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
+RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
+Betik bağlantı hatasında mevcut dosyayı korur.
+RTE bu hatayı giderip kaydı yeniden üretir.
+
+### Kayıt satırını araç yazar
+
+Bu bölüm AJA-6317 işiyle eklendi.
+Ajan kayıt satırı için yeni iş açmaz.
+Araç satırı PR'dan üretir ve yazar.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-YAZAR
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-KABUL
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir K-18
+```
+
+1. Yazar ajan `PR-YAZAR` satırını kendi çalışmasında yazdırır.
+2. Araç PR'ın son commit kodunu GitHub'dan okur.
+3. Araç iş numarasını PR açıklamasından veya dal adından okur.
+4. Araç, çalışan ajanı Paperclip'in `agents/me` yanıtından bulur.
+5. Ajan bağlı tek bir işe atanmış olmalıdır. Ajan o işte çalışmış da olmalıdır.
+6. Araç satırı o işe tek başına duran bir yorum olarak yazar.
+
+Commit yazarı her zaman `karacaismail` olur.
+Bu yüzden araç yazarı Git kimliğinden bulmaz.
+Araç yazarı işin atama ve çalışma kaydından bulur.
+
+Diğer takımın Committer'ı `PR-KABUL` satırını yazdırır.
+Araç önce doğrulanmış yazar satırını arar.
+Yazar satırı yoksa araç kabul satırını yazmaz.
+Araç şu durumlarda da kabul satırını yazmaz:
+
+- Çalışan ajan yazarın kendisidir.
+- Çalışan ajan Committer değildir.
+- Yazar Committer'dır ve çalışan ajan aynı takımdadır.
+
+Kabul satırı yazan ajan aynı PR için yazar satırı yazdıramaz.
+
+`K-18` seçeneği yazar kaydını kayıt dosyasına ekler.
+Araç yalnız bu PR'ın anahtarını yazar. Diğer anahtarlar korunur.
+Araç yazar kaydını `PR-YAZAR` yorumundan doğrular.
+
+Araç aynı satırı ikinci kez yazmaz.
+Aynı ajanın aynı satırı varsa araç "zaten yazılmış" der.
+Kayıt dosyasında aynı kayıt varsa araç dosyaya dokunmaz.
+Araç satırı yazamazsa nedenini yazar ve 1 koduyla çıkar.
+
+### Geçiş listesini bir kez üretin
+
+RTE ayrı bir komutla geçiş listesini üretir.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --transition
+```
+
+Betik açık PR'ları GitHub'dan alır.
+Betik yazar kaydını ve Paperclip'teki iş geçmişini doğrular.
+Yazar Committer ise betik PR'ı listeye almaz.
+Bir Committer bağlı işte çalıştıysa betik PR'ı listeye almaz.
+Betik geçmişi doğrulayamazsa PR'ı listeye almaz.
+Betik var olan geçiş listesinin üzerine yazmaz.
+SecOps veya diğer takımın Committer'ı listeyi denetler.
+Liste değişikliği bir Paperclip işi ister. SecOps önce o işi inceler.
+
+Betik varsayılan olarak `~/.config/metaops/birlestirme/gecis-listesi.json` dosyasını okur.
+RTE başka bir yol için `BIRLESTIRME_GECIS_LISTESI` değişkenini ayarlar.
+RTE geçiş listesini yazarken `--transition` seçeneğini kullanır.
+RTE bu seçeneğe yol vermezse üretim betiği de aynı yolu kullanır.
+RTE listeyi Git deposunun dışında tutar.
+PR'ın tam commit kodu listedeki kodla eşleşirse betik 1.0.4 karar yolunu kullanır.
+Bu yolda SecOps kapısı ve ana dal denetimi için mevcut korumalar sürer.
+Liste eksikse, okunamazsa, bozuksa veya commit kodu değişirse betik 1.1.0 yolunu kullanır.
 
 ### Ajan talimatlarına eklenecek metin
 

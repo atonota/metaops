@@ -81,8 +81,9 @@ class DecideK09(unittest.TestCase):
         self.assertNotEqual(stale, missing)
 
     def test_path_that_is_not_risky_does_not_need_the_approval(self):
-        result = self.decide(paths=["apps/x/y.py"], labels=["auto-merge"], repo="metafrappe/safeboard")
-        self.assertEqual(result["rule"], "K-14")
+        pr = pull(paths=["apps/x/y.py"], labels=["auto-merge"], repo="atonota/safeboard")
+        result = pr_karar.decide(pr, {**settings(), "propr_merge_access": "pending"})
+        self.assertEqual(result["rule"], "K-15")
 
     def test_deleted_sensitive_file_needs_the_approval_of_the_head_commit(self):
         forward = {"deleted_sensitive": ["tests/test_app.py"]}

@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.4. Kullanıcı 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.11. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -45,12 +45,19 @@ Bu ilkeleri yalnız kullanıcı değiştirir.
 
 ## Kim ne yapar?
 
+### Business Owner
+
+- Ürün hedefini ve önceliği belirler.
+
+### PM
+
+- Ürün kapsamını ve kapsam değişikliklerini yönetir.
+
 ### Geliştirici (Scrum takımı)
 
 - Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.
 - Kırmızı denetimi aynı dalda düzeltir.
 - ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.
-- PR'da çakışma olursa çakışmayı yerelde çözer.
 - Yasak satır taşıyan commit mesajını düzeltir.
 
 Bu rol şunları yapmaz:
@@ -83,14 +90,15 @@ Bu rol şunları yapmaz:
 
 ### Committer
 
-- QA geçince PR'ın son hâlini inceler.
+- Son commit'in Git kimliğini, hedef dalı, QA sonucunu ve zorunlu denetimleri doğrular.
 - Uygunsa PR'a `auto-merge` etiketini koyar.
 - Karar betiğini çalıştırır ve betiğin dediğini uygular.
-- Betik "dalı güncelle" derse dalı yerelde güncel main ile birleştirir ya da yazara verir.
+- Birleşme adımında dalı gerekiyorsa günceller. Çakışma çıkarsa yerel işlemi iptal eder (K-02).
 - Betik "ProPR ile birleştir" derse birleştirmeyi ProPR'a yaptırır.
 - Betik "gh ile birleştir" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.
 - Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).
 - Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).
+- ProPR bulgularını tek yorumda toplar ve B-1 ile B-5 kurallarına uyar.
 - Birleşen işi Team SAFe RM ajanına bildirir.
 
 Bu rol şunları yapmaz:
@@ -99,25 +107,26 @@ Bu rol şunları yapmaz:
 - Dalı yerelde birleştirip main dalına göndermez.
 - Kullanıcıya birleştirme sorusu sormaz.
 - Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8).
+- Yalnız P3 bulgusu için işi geliştiriciye geri vermez (B-3).
 
 ### ProPR
 
-- Her PR'ı kendiliğinden inceler ve bulgularını yazar.
+- Bağlı depoda PR'ı kendiliğinden inceler ve bulgularını yazar.
+- Çakışmayı çözer.
 - Committer tetikleyince PR'ı main dalına birleştirir.
 - Committer `/ultrafix` yazınca Ultrafix döngüsünü çalıştırır ve bulduğu hatayı düzeltir (U-7).
 
 Bu rol şunları yapmaz:
 
 - Özellik geliştirmez.
-- Çakışma çözmez.
 - PR yorumuyla istenen kod değişikliğini yapmaz. Tek istisna Committer'ın başlattığı Ultrafix döngüsüdür (U-7).
 - `.propr` klasörünü değiştiren PR'ı birleştirmez.
 - Kabul almamış PR'ı birleştirmez.
 
 ### RTE
 
-- Betiğin karar veremediği PR'ı çözer.
-- Üç denemede ilerlemeyen PR'ı çözer.
+- Betiğin karar veremediği PR için engeli inceler.
+- Değişmeyen engel için mevcut iş kaydını izler.
 - Depolar arası birleşme sırasını belirler.
 - Biten ama kapanmayan engelleri kapatır.
 
@@ -127,7 +136,7 @@ Bu rol şunları yapmaz:
 
 ### PO
 
-- Takımın PR önceliğini belirler.
+- Takım işinin kabul ölçütünü belirler.
 - Eskimiş PR için "kapat" ya da "sürdür" kararını verir.
 
 Bu rol şunları yapmaz:
@@ -146,7 +155,7 @@ Bu rol şunları yapmaz:
 ### RM
 
 - Sürüm notunu git kaydından yazar.
-- Sürüm etiketini hazırlar.
+- Sürüm etiketini hazırlar. `main` dalına birleşen metaops çalışan kopyalarını kurar. Kapsamı `kurulum/canli-kurulum-kurali.md` belirler. RM ek onay istemez ve kuraldaki istisnayı uygular.
 
 Bu rol şunları yapmaz:
 
@@ -163,7 +172,7 @@ Bu rol şunları yapmaz:
 
 ### Orkestratör
 
-- İzler ve raporlar.
+- Sonucu ölçer ve yetkili işlemi yürütür.
 - Karar betiğini ve erişimleri çalışır tutar.
 - Engel kaldırır ve kapasite açar.
 
@@ -257,9 +266,9 @@ Bu kural şu koşulda çalışır:
 
 - PR'da çakışma var.
 
-Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir.
+Çakışmayı yalnız ProPR çözer.
 
-ProPR çakışma çözmez. Çakışan PR'a `/merge` yorumu yazılmaz.
+ProPR çözemezse Committer engeli kaydeder. Team SAFe RTE engeli izler.
 
 ### K-03
 
@@ -288,7 +297,7 @@ Bu kural şu koşulda çalışır:
 - Dal eski.
 - Ya da PR'da CI sonucu yok.
 
-Yazar ya da Committer dalı yerelde güncel main ile birleştirir ve GitHub'a gönderir.
+Geliştirici hedef dalı yerelde alır ve dalını gönderir. Çakışma çıkarsa işlemi iptal eder (K-02).
 
 GitHub'ın dal güncelleme düğmesi kullanılmaz. O düğme commit'in committer alanına GitHub yazar. Bu durum I-2 ilkesine aykırıdır.
 
@@ -343,7 +352,49 @@ SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla 
 
 Örneğin SecOps onay verir, sonra yazar yeni commit gönderir. Etiket durur ama karar yine K-09 olur. SecOps yeni commit'i inceler.
 
+Betik, adı değişen dosyanın eski ve yeni yolunu denetler.
+Bu denetim K-09 ve K-21 için geçerlidir.
+
 Riskli yol listesini System Architect ve SecOps genişletir.
+
+#### Bütün depolarda riskli yollar
+
+- `.github/**`
+- `.propr/**`
+- `birlestirme/pr_karar.py`
+- `birlestirme/pr_kayit_uret.py`
+- `birlestirme/gecis-listesi.json`
+- `birlestirme/kurallar.json`
+
+#### Yalnız `atonota/corecore` deposunda riskli yollar
+
+Betik eski `metafrappe/backend` adını da aynı depo sayar.
+Betik depo adında büyük ve küçük harf ayrımı yapmaz.
+Bu yollar ortak listeye ek olarak geçerlidir.
+K-09 ve K-21 aynı yolları denetler.
+
+- `dev/ai_readiness/scheduler_allow_list.py`
+- `dev/ai_readiness/gate.py`
+- `dev/ai_readiness/hook_validation.py`
+- `dev/ai_readiness/source.py`
+- `apps/platform_core/platform_core/access/reports.py`
+- `apps/platform_core/platform_core/hooks.py`
+- `apps/platform_core/platform_core/ai/policy.py`
+- `apps/platform_core/platform_core/access/tests/test_auto_email_report.py`
+- `apps/platform_core/platform_core/access/tests/test_report_rules.py`
+- `apps/platform_core/platform_core/access/test_link_search.py`
+- `apps/platform_core/platform_core/identity/tests/mobile_stub.py`
+
+SecOps, izin listesi değişen dalın yerel kopyasını denetler.
+`CORECORE_KOPYA` değişkenine o kopyanın yolunu yazın.
+
+```sh
+CORECORE_KOPYA=/yerel/corecore python3 -I -B -m unittest discover -s birlestirme/tests -p test_k09_scheduler_paths.py
+```
+
+Yeni bir izinli dosya eksikse SecOps onay vermez.
+Yazar önce bu depodaki riskli yol listesini günceller.
+Yazar izin listesi değişikliğini ilk PR birleşince incelemeye sunar.
 
 ### K-10
 
@@ -413,6 +464,30 @@ Bu kural şu koşulda çalışır:
 
 Committer PR'ı `gh pr merge --merge` komutuyla birleştirir ve RTE'ye bildirir.
 
+### Birleşme adımı
+
+Bu bölüm K-13, K-14 ve K-15 kuralları için geçerlidir. Karar betiği bu kurallarda tek bir adım yazar. Adımın sahibi Committer olur. Adım karar çıktısında `steps` alanındadır.
+
+Committer beş işi tek çalışmada bu sırayla yapar:
+
+1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer yerel birleştirmeyi iptal eder ve ProPR'ı bekler (K-02).
+2. Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç yeşil olmalıdır. Sonuç kırmızıysa Committer durur. PR yazara döner (K-03).
+3. Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında Committer `gh pr merge` komutunu kullanır. Dal 1. işte güncellendiyse komuttaki commit kodu yeni son commit olur.
+4. Committer hedef dalın CI sonucunu denetler. Committer `python3 -I /Users/w6x/Documents/metaops/birlestirme/pr_karar.py ana-ci <sahip/depo> --pr <numara>` komutunu çalıştırır. Komut birleşme commit'ini okur. Komut bu commit'in bütün denetimleri bitene kadar bekler. Dalın son koşusuna bakılmaz. Son koşu birleşmeden önceki commit'e ait olabilir. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır.
+5. Committer sürüm notu satırını ekler. PR bir ürün deposundaysa Committer pano kaydını da yazar. Bu iş için ayrı iş açılmaz.
+
+Ürün depoları `atonota/corecore` ve `atonota/corecore-web` depolarıdır. Liste `kurallar.json` dosyasındaki `board_repositories` alanındadır. Pano kaydı şöyle yazılır:
+
+1. Karar betiği PR açıklamasındaki "Gereksinim:" satırını okur. Satırın biçimi ürün deposundaki denetimle aynıdır. Örnek: `Gereksinim: G-178`.
+2. Satırda gereksinim varsa Committer pano kaydını yazar. Pano frappesetup deposundaki `src/data/task-board.json` dosyasıdır.
+3. Kalem "Bitti" olacaksa kanıt gerekir. Kanıt birleşme commit'i ve depoda var olan test dosyasıdır. Kanıt yoksa kalem "Sürüyor" kalır.
+4. Satır `Gereksinim: yok, <neden>` ise pano kaydı yazılmaz. Neden adımda görünür.
+5. Geçerli satır yoksa pano kaydı yazılmaz. Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.
+
+Birleşmeden sonra ayrı iş açılmaz. Karar betiği birleşmiş PR için K-19 verir. K-19 kararında iş yoktur.
+
+Dal güncellemesi kabulü düşürmez (K-11). Committer dalı erken güncellemez. Dal birleşmeden hemen önce güncellenir.
+
 ### K-16
 
 Bu kural şu koşulda çalışır:
@@ -447,7 +522,7 @@ Diğer birleştirme kuralları bu PR'lar için de geçerlidir.
 
 İleri düzeltme, hatayı yeni bir değişiklikle gideren PR'dır.
 Betik PR dalını güncel main ile karşılaştırır.
-Dal gerideyse geliştirici `git merge origin/main` komutunu çalıştırır.
+Dal gerideyse geliştirici hedef dalı yerelde alır. Çakışma çıkarsa işlemi iptal eder (K-02).
 Geliştirici güncellenen dalı GitHub'a gönderir.
 
 Betik otomatik denetimleri PR'ın son commit'inde kontrol eder.
@@ -540,7 +615,7 @@ Bu kuralları kullanıcı tek tek söylemedi. Orkestratör bu kuralları kullan�
   Bu araçlar commit'in committer alanına GitHub yazar. Kullanıcının kimlik kuralı yalnız son birleşme commit'i için bu istisnayı kabul eder.
 - **T-10.** Yalnız commit mesajını değiştiren yeniden yazım kabulü düşürmez. Bu kural K-07 kuralına bağlıdır.
   Kod değişmediği için QA denemesini yinelemek gerekmez.
-- **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR çakışma çözmez ve dal güncellemez. Bu kural K-02 kuralına bağlıdır.
+- **T-11.** Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-7 koşullarıyla `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Paperclip ajanları `/review` veya `/merge` yorumu yazmaz. Bu kural K-02 kuralına bağlıdır.
   ProPR kendi attığı commit'e "Model:" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144).
 
 ## Ultrafix kuralları
@@ -575,7 +650,7 @@ Committer şu PR'larda Ultrafix başlatmaz:
 - `.github` ya da `.propr` klasörünü değiştiren PR.
 - Riskli yol değiştiren PR. Örneğin güvenlik, kimlik, yetki ve CI dosyaları riskli yoldur.
 - K-16 kapsamındaki geri alma PR'ı.
-- Çakışması olan PR. Çakışmayı yazar yerelde çözer (K-02).
+- Çakışması olan PR. Committer ProPR sonucunu bekler (K-02).
 - Taslak PR.
 - Hatası test eksikliği olan PR. Testi yazar yazar.
 - Canlı sunucu, dağıtım ya da veri taşıma içeren PR.
@@ -628,10 +703,8 @@ T-11 kuralına göre kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Bu
 
 Diğer her şey aynı kalır:
 
-- `/fix` yorumu yazılmaz.
-- Çakışan PR'a `/merge` yorumu yazılmaz.
-- ProPR çakışma çözmez.
-- ProPR dal güncellemez (T-9).
+- Paperclip ajanları `/review`, `/merge` veya `/fix` yorumu yazmaz.
+- Olağan dal güncellemesi T-9 kuralına uyar.
 - Yazar ve QA hiçbir koşulda ProPR'dan kod değişikliği istemez.
 
 ### U-8. Ultrafix sonuç vermezse
@@ -641,7 +714,74 @@ Diğer her şey aynı kalır:
 3. Yazar bulguyu elle düzeltir.
 4. PR yine ilerlemezse Committer işi RTE'ye verir.
 
+## Review tur kuralları
+
+ProPR incelemeyi yürütür. Paperclip ajanları PR'a `/review` yorumu yazmaz.
+
+Business Owner bu kuralları 4 Aralık 2026 Cuma günü onayladı (AJA-7073). Kural sahibi Team SAFe RTE'dir. Bulgu AJA-7072 işindedir.
+
+Başlangıç sayısı şudur:
+
+- corecore-web PR 33'te 11 tur döndü.
+- corecore-web PR 101'de 10 tur döndü.
+- corecore PR 260'ta 8 tur döndü.
+
+Ölçüm 3 Aralık 2026 Perşembe saat 12.00 ile 4 Aralık 2026 Cuma saat 00.15 arasıdır.
+
+### R-1. İnceleme turu sınırı
+
+- Betik geçmiş turları sayar. Üçüncü turda yalnız P3 bulgusu kalırsa geliştirici bu bulguları ayrı işe yazar.
+- Dördüncü turda ciddi bulgu sürerse Team SAFe RTE engeli inceler.
+
+### R-2. Düzeltmeler toplanır
+
+- Geliştirici bir turun bulgularını birlikte düzeltir.
+- Aynı commit için yeniden inceleme başlatılmaz.
+- Aynı engel sürüyorsa ekip mevcut kaydı kullanır.
+
+### Geçmiş turları denetleme
+
+```bash
+python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
+```
+
+Betik yalnız izinli ekip hesaplarının `/review` yorumlarını sayar.
+Son turun yanıtını yalnız izinli ProPR hesabından okur.
+Komut inceleme başlatmaz.
+
+## ProPR bulgu kuralları
+
+ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağır düzeydir. P3 en hafif düzeydir. Karar Team SAFe RTE'nindir (AJA-6221). Gerekçe AJA-5333 işidir. O işte 24 devir oldu, çünkü Committer P3 bulgusu için de işi geri verdi. Kuralı System Architect yazdı (AJA-6505).
+
+### B-1. Bulgular tek yorumda toplanır
+
+1. Committer bütün ProPR bulgularını tek yorumda toplar.
+2. Committer her bulgunun önem düzeyini yoruma yazar.
+
+### B-2. P0, P1 veya P2 bulgusu varsa iş bir kez döner
+
+1. Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.
+2. Geliştirici bütün bulguları tek turda düzeltir.
+
+### B-3. Yalnız P3 bulgusu varsa akış sürer
+
+1. Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.
+2. Committer P3 bulgularını PR'a not olarak yazar.
+3. PR'ın akışı karar betiğinin dediği gibi sürer.
+
+### B-4. P3 bulgusu için izleme işi
+
+1. P3 bulgusu düzeltilmeye değerse Committer takımın PO ajanına tek bir izleme işi açar.
+2. Committer bütün P3 bulgularını bu tek işe yazar.
+
+### B-5. Düzeltme turundan sonraki bulgular
+
+1. Düzeltme turundan sonra yeni çıkan P3 bulgusu da işi geri göndermez.
+2. Committer bu bulguyu da B-3 ve B-4 kurallarına göre ele alır.
+
 ## Sürüm geçmişi
+
+- Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
 
 - 1.0.1: K-05 kuralı I-2 ilkesine uyduruldu. Dal artık yerelde güncellenir. K-07 kuralına kabulün korunması notu eklendi.
 - 1.0.2: K-08 kuralı committer alanını da denetler. Karar Team SAFe RTE'nindir (AJA-2986).
@@ -661,3 +801,10 @@ Diğer her şey aynı kalır:
 - 1.2.2 (AJA-4045): K-21 riskli yolda ve süre sınırında işi Committer'a verir.
 - 1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
+- 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
+- 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
+- 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
+- 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
+- 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
+- 1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).

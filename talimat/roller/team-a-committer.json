@@ -31,6 +31,9 @@
       "ortak": "propr-review"
     },
     {
+      "ortak": "review-tavani"
+    },
+    {
       "ortak": "is-devri",
       "bicim": "committer-a"
     },
@@ -42,6 +45,9 @@
     },
     {
       "ortak": "ortak-bellek"
+    },
+    {
+      "ortak": "urun-adlari"
     }
   ]
 }

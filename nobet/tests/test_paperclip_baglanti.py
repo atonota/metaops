@@ -98,20 +98,25 @@ class PgModuleTests(unittest.TestCase):
     def test_env_wins(self):
         os.environ["PAPERCLIP_PG_MODULE"] = "/x/pg"
         try:
-            self.assertEqual(self.mod.find_pg_module(self.home), "/x/pg")
+            self.assertEqual(self.mod.find_pg_module(), "/x/pg")
         finally:
             os.environ.pop("PAPERCLIP_PG_MODULE")
 
-    def test_npx_cache_with_paperclip_is_found(self):
+    def test_npx_cache_is_not_searched(self):
         modules = os.path.join(self.home, ".npm", "_npx", "abc123", "node_modules")
         os.makedirs(os.path.join(modules, "@paperclipai"))
         os.makedirs(os.path.join(modules, "pg"))
-        os.makedirs(os.path.join(self.home, ".npm", "_npx", "000other", "node_modules", "pg"))
-        self.assertEqual(self.mod.find_pg_module(self.home), os.path.join(modules, "pg"))
+        saved = os.environ.get("HOME")
+        os.environ["HOME"] = self.home
+        try:
+            with self.assertRaises(RuntimeError):
+                self.mod.find_pg_module()
+        finally:
+            os.environ["HOME"] = saved
 
     def test_missing_module_names_the_variable(self):
         with self.assertRaises(RuntimeError) as ctx:
-            self.mod.find_pg_module(self.home)
+            self.mod.find_pg_module()
         self.assertIn("PAPERCLIP_PG_MODULE", str(ctx.exception))
 
 
@@ -132,7 +137,7 @@ class SourceTests(unittest.TestCase):
 
     def test_no_secret_and_no_fixed_npx_path(self):
         for name, text in self.sources():
-            self.assertNotRegex(text, r"_npx/[0-9a-f]{8,}", name)
+            self.assertNotIn("_npx", text, name)
             self.assertNotRegex(text, r"password\s*[:=]\s*['\"]", name)
             self.assertNotRegex(text, r"postgres(ql)?://[^\s'\"]*:[^\s'\"]*@", name)
             self.assertNotIn("/Users/", text, name)

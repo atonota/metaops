@@ -29,7 +29,7 @@ def settings(**override):
 
 def pull(**override):
     pr = {
-        "repo": "metafrappe/backend", "number": 7, "head": "abc123", "is_draft": False,
+        "repo": "atonota/corecore", "number": 7, "head": "abc123", "is_draft": False,
         "mergeable": "MERGEABLE", "merge_state": "CLEAN", "labels": ["auto-merge"], "checks": GREEN,
         "paths": ["apps/x/y.py"],
         "commits": [{"oid": "1111111122", "message": "Bir iş", "author_emails": [ME], "committed_at": "2026-11-28T10:00:00Z"}],
@@ -37,6 +37,75 @@ def pull(**override):
     }
     pr.update(override)
     return pr
+
+
+class RiskyPullFiles(unittest.TestCase):
+    def decide_from_files(self, repo, pages, *, ultrafix=False, current_head="abc123"):
+        config = settings(ultrafix_max_age_hours=None)
+        raw = {
+            "number": 7, "title": "Bir iş", "headRefOid": "abc123", "isDraft": False,
+            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "labels": [{"name": "ultrafix"}] if ultrafix else [],
+            "statusCheckRollup": GREEN,
+            "files": [{"path": item["filename"]} for page in pages for item in page],
+        }
+
+        def github(*args):
+            if args[1] == f"repos/{repo}/pulls/7/files?per_page=100":
+                return pages
+            if args[:2] == ("pr", "view"):
+                return {"headRefOid": current_head}
+            return []
+
+        with patch.object(pr_karar, "gh", side_effect=github):
+            pr = pr_karar.normalize(repo, raw, config, None)
+        return pr_karar.decide(pr, config)
+
+    def test_corecore_source_change_requires_secops(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": path, "status": "modified"}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+        self.assertNotEqual(self.decide_from_files("karacaismail/metaops", pages)["rule"], "K-09")
+
+    def test_old_risky_path_on_later_page_requires_secops(self):
+        path = ".github/workflows/ci.yml"
+        pages = [[{"filename": "README.md", "status": "modified"}],
+                 [{"filename": "docs/ci.yml", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_risky_file_stops_ultrafix(self):
+        path = "dev/ai_readiness/source.py"
+        pages = [[{"filename": "dev/source.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("atonota/corecore", pages, ultrafix=True)
+        self.assertEqual(result["rule"], "K-21")
+        self.assertEqual(result["owner"], "Committer")
+        self.assertEqual(result["paths"], [path])
+
+    def test_renamed_exact_shared_path_requires_secops(self):
+        path = "birlestirme/pr_karar.py"
+        pages = [[{"filename": "birlestirme/karar.py", "status": "renamed", "previous_filename": path}]]
+        result = self.decide_from_files("karacaismail/metaops", pages)
+        self.assertEqual(result["rule"], "K-09")
+        self.assertEqual(result["paths"], [path])
+
+    def test_changed_head_stops_the_decision(self):
+        pages = [[{"filename": "README.md", "status": "modified"}]]
+        with self.assertRaisesRegex(SystemExit, "son commit'i değişti"):
+            self.decide_from_files("atonota/corecore", pages, current_head="def456")
+
+    def test_missing_old_path_stops_the_decision(self):
+        pages = [[{"filename": "README.md", "status": "renamed"}]]
+        with self.assertRaisesRegex(SystemExit, "eski yolunu vermedi"):
+            self.decide_from_files("atonota/corecore", pages)
+
+    def test_github_file_limit_stops_the_decision(self):
+        page = [{"filename": f"docs/{index}.md", "status": "modified"} for index in range(100)]
+        with self.assertRaisesRegex(SystemExit, "GitHub sınırına ulaştı"):
+            self.decide_from_files("atonota/corecore", [page] * 30)
 
 
 class Decide(unittest.TestCase):
@@ -47,19 +116,21 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.rule(pull(is_draft=True)), "K-01")
 
     def test_02_conflict_goes_to_the_author_not_to_propr(self):
+        """Keep the historical test ID. AJA-7082 reverses the old ownership rule."""
         result = pr_karar.decide(pull(mergeable="CONFLICTING", merge_state="DIRTY"), settings())
         self.assertEqual(result["rule"], "K-02")
-        self.assertEqual(result["owner"], "Geliştirici")
-        self.assertIn("git merge origin/main", result["action"])
-        self.assertIn("ProPR çakışma çözmez", result["action"])
+        self.assertEqual(result["owner"], "ProPR")
+        self.assertNotIn("command", result)
+        self.assertNotIn("git merge", result["action"])
+        self.assertIn("RTE", result["action"])
 
     def test_02b_rule_file_and_script_agree_on_conflict_owner(self):
         with open(os.path.join(os.path.dirname(HERE), "kurallar.json"), encoding="utf-8") as fh:
             rules = json.load(fh)
         k02 = next(r for r in rules["decision_table"]["rules"] if r["id"] == "K-02")
-        self.assertEqual(k02["owner"], "developer")
+        self.assertEqual(k02["owner"], "propr")
         propr = next(r for r in rules["roles"] if r["id"] == "propr")
-        self.assertFalse(any("çözmeyi dener" in line for line in propr["does"]))
+        self.assertIn("Çakışmayı çözer.", propr["does"])
         self.assertIn("T-11", [r["id"] for r in rules["derived_rules"]["items"]])
 
     def test_03_red_check_goes_to_author_and_names_the_check(self):
@@ -160,6 +231,20 @@ class Decide(unittest.TestCase):
         self.assertEqual(result["rule"], "K-14")
         self.assertEqual(result["command"], "gh pr merge 7 -R metafrappe/safeboard --merge --match-head-commit abc123")
 
+    def test_old_and_new_repository_names_during_transfer(self):
+        config = settings()
+        for repo in ("metafrappe/backend", "metafrappe/frontend",
+                     "atonota/corecore", "atonota/corecore-web", "atonota/safeboard"):
+            with self.subTest(repo=repo):
+                self.assertEqual(self.rule(pull(repo=repo, propr_verdict="blocked"), settings=config), "K-12")
+
+    def test_safeboard_continues_when_propr_readiness_is_unavailable(self):
+        repo = "atonota/safeboard"
+        pr = pull(repo=repo, propr_verdict="unavailable")
+        result = pr_karar.decide(pr, settings(propr_merge_access="pending"))
+        self.assertEqual(result["rule"], "K-15")
+        self.assertEqual(result["command"], "gh pr merge 7 -R atonota/safeboard --merge --match-head-commit abc123")
+
     def test_14b_propr_policy_file_is_merged_with_gh_after_security_label(self):
         pr = pull(paths=[".propr/workflow.yml"], labels=["auto-merge", "secops-onay"], secops_at_head=True)
         self.assertEqual(self.rule(pr, settings=settings(propr_merge_access="ready")), "K-14")
@@ -179,7 +264,9 @@ class Decide(unittest.TestCase):
 
     def test_16_red_main_stops_every_merge(self):
         self.assertEqual(self.rule(pull(), main_ci_red=True), "K-16")
-        self.assertEqual(self.rule(pull(repo="metafrappe/safeboard", propr_verdict=None), main_ci_red=True), "K-16")
+        for repo in ("metafrappe/safeboard", "atonota/safeboard"):
+            with self.subTest(repo=repo):
+                self.assertEqual(self.rule(pull(repo=repo, propr_verdict=None), main_ci_red=True), "K-16")
 
     def test_16b_revert_that_restores_last_green_main_is_not_stopped(self):
         restoring = pull(restores_green_main=True)
@@ -190,6 +277,8 @@ class Decide(unittest.TestCase):
         outside = pr_karar.decide(pull(repo="metafrappe/safeboard", propr_verdict=None, restores_green_main=True),
                                   settings(), main_ci_red=True)
         self.assertEqual(outside["rule"], "K-14")
+        migrated = pull(repo="atonota/safeboard", propr_verdict=None, restores_green_main=True)
+        self.assertEqual(self.rule(migrated, settings=settings(propr_merge_access="pending"), main_ci_red=True), "K-15")
 
     def test_16c_restoring_pull_request_still_needs_every_earlier_gate(self):
         unlabelled = pull(labels=[], approval_labelled_at=None, propr_verdict=None, restores_green_main=True)
@@ -274,14 +363,16 @@ class TargetBranch(unittest.TestCase):
         raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
                "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
                "baseRefName": "backend"}
-        with patch.object(pr_karar, "gh", return_value=[]):
-            pr = pr_karar.normalize("metafrappe/backend", raw, settings(), "fixture")
+        with patch.object(pr_karar, "gh", side_effect=[[], [], raw]):
+            pr = pr_karar.normalize("atonota/corecore", raw, settings(), "fixture")
         self.assertEqual(pr["base"], "backend")
 
     def test_t2_backend_conflict_and_update_name_origin_backend(self):
+        """Only the ordinary update names the target in a merge command."""
         conflict = pr_karar.decide(pull(base="backend", mergeable="CONFLICTING", merge_state="DIRTY"), settings())
         self.assertEqual(conflict["rule"], "K-02")
-        self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/backend"])
+        self.assertEqual(conflict["owner"], "ProPR")
+        self.assertEqual(git_merge_target(conflict["action"]), [])
         behind = pr_karar.decide(pull(base="backend", merge_state="BEHIND"), settings())
         self.assertEqual(behind["rule"], "K-05")
         self.assertEqual(git_merge_target(behind["action"]), ["git merge origin/backend"])
@@ -289,7 +380,10 @@ class TargetBranch(unittest.TestCase):
 
     def test_t3_main_conflict_and_update_still_name_origin_main(self):
         for pr in (pull(base="main", mergeable="CONFLICTING", merge_state="DIRTY"), pull(merge_state="DIRTY")):
-            self.assertEqual(git_merge_target(pr_karar.decide(pr, settings())["action"]), ["git merge origin/main"])
+            result = pr_karar.decide(pr, settings())
+            self.assertEqual(result["rule"], "K-02")
+            self.assertEqual(result["owner"], "ProPR")
+            self.assertEqual(git_merge_target(result["action"]), [])
         for pr in (pull(base="main", merge_state="BEHIND"), pull(merge_state="BEHIND")):
             result = pr_karar.decide(pr, settings())
             self.assertEqual(result["rule"], "K-05")
@@ -305,8 +399,8 @@ class TargetBranch(unittest.TestCase):
         green = [{"status": "completed", "conclusion": "success"}]
         with patch.object(pr_karar, "gh", side_effect=fake_gh), \
                 patch.object(pr_karar, "commit_checks", return_value=green):
-            self.assertIs(pr_karar.base_is_red("metafrappe/backend", "backend"), False)
-        self.assertEqual(calls, ["repos/metafrappe/backend/branches/backend"])
+            self.assertIs(pr_karar.base_is_red("atonota/corecore", "backend"), False)
+        self.assertEqual(calls, ["repos/atonota/corecore/branches/backend"])
 
     def test_t4b_red_target_branch_stops_merge_and_names_the_branch(self):
         result = pr_karar.decide(pull(base="backend"), settings(), main_ci_red=True)
@@ -410,7 +504,7 @@ class UnsafeTargetName(unittest.TestCase):
         for good in ("main", "backend"):
             conflict = pr_karar.decide(pull(base=good, mergeable="CONFLICTING", merge_state="DIRTY"), settings())
             self.assertEqual(conflict["rule"], "K-02")
-            self.assertEqual(git_merge_target(conflict["action"]), ["git merge origin/%s" % good])
+            self.assertEqual(git_merge_target(conflict["action"]), [])
             stale = pr_karar.decide(pull(base=good, merge_state="BEHIND"), settings())
             self.assertEqual(stale["rule"], "K-05")
             self.assertEqual(git_merge_target(stale["action"]), ["git merge origin/%s" % good])
@@ -546,7 +640,7 @@ class ThirdReviewFindings(unittest.TestCase):
         raw = {"number": 7, "title": "x", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE",
                "mergeStateStatus": "CLEAN", "labels": [], "statusCheckRollup": [], "files": [],
                "baseRefName": ""}
-        with patch.object(pr_karar, "gh", return_value=[]):
+        with patch.object(pr_karar, "gh", side_effect=[[], [], raw]):
             self.assertEqual(pr_karar.normalize("r/x", raw, settings(), "fixture")["base"], "")
 
     def test_v2b_empty_target_name_asks_github_nothing_about_a_branch(self):
@@ -559,7 +653,7 @@ class ThirdReviewFindings(unittest.TestCase):
             asked.append(" ".join(args))
             if args[0] == "pr":
                 return raw
-            if args[1].endswith("/commits"):
+            if args[1].endswith(("/commits", "/files?per_page=100")):
                 return []
             raise AssertionError("dal sorulmamalı: %s" % args[1])
 
@@ -602,7 +696,7 @@ class CorrectedRevert(unittest.TestCase):
                      matching_commit=True, exact=False, pr_checks=GREEN, forward_fix=None, path="apps/model/renamed.py",
                      ci_inputs=("scripts/ci/**",), status=None, labelled=False,
                      committed_at="2026-11-30T10:00:00Z", risky_paths=(), acceptance="accepted"):
-        repo = "metafrappe/backend"
+        repo = "atonota/corecore"
         main, green, revert, head = (digit * 40 for digit in "1234")
         green_tree, corrected_tree = (digit * 40 for digit in "56")
         root = f"repos/{repo}"
@@ -789,7 +883,7 @@ class CorrectedRevert(unittest.TestCase):
     def test_security_approval_never_reads_the_label_time(self):
         for status in (None, approval()):
             self.protected(status=status)
-            self.assertIn("repos/metafrappe/backend/commits/%s/status?per_page=100" % HEAD, self.calls)
+            self.assertIn("repos/atonota/corecore/commits/%s/status?per_page=100" % HEAD, self.calls)
             self.assertEqual([call for call in self.calls if "/events" in call], [])
         self.assertFalse(hasattr(pr_karar, "fresh_revert_security_label"))
 
