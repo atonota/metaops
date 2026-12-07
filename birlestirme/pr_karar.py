@@ -845,6 +845,7 @@ REPOSITORY_RENAMES = {
     "metafrappe/backend": "atonota/corecore",
     "metafrappe/frontend": "atonota/corecore-web",
     "metafrappe/safeboard": "atonota/safeboard",
+    "karacaismail/metaops": "atonota/metaops",
 }
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
@@ -971,9 +972,17 @@ def trusted_registry():
         return json.load(source)
 
 
+def registry_entry(mapping, repo, suffix=""):
+    """Entry for a repository in an operator map. Old names count; the current name wins."""
+    for name in marker_repository_names(repo):
+        if f"{name}{suffix}" in mapping:
+            return mapping[f"{name}{suffix}"]
+    raise KeyError(f"{repo}{suffix}")
+
+
 def protected_ci_inputs(repo):
     try:
-        paths = trusted_registry()["ci_inputs"][repo]
+        paths = registry_entry(trusted_registry()["ci_inputs"], repo)
         if isinstance(paths, list) and paths and all(
                 isinstance(path, str) and path.strip() for path in paths):
             return tuple(paths)
@@ -985,7 +994,7 @@ def protected_ci_inputs(repo):
 def check_aliases(repo):
     """Trusted map from a check name on the target branch to its name on a pull request."""
     try:
-        names = trusted_registry()["check_aliases"][repo]
+        names = registry_entry(trusted_registry()["check_aliases"], repo)
         # Two branch names for one pull request name would let one green check stand for both.
         if (isinstance(names, dict) and len(set(names.values())) == len(names) and all(
                 isinstance(name, str) and name.strip() for pair in names.items() for name in pair)):
@@ -1053,7 +1062,7 @@ def author_record_survives(pr, recorded):
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
-        record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
+        record = registry_entry(trusted_registry(), pr["repo"], f"#{pr['number']}")
         author = record["author_agent_id"]
         if not isinstance(author, str) or not author:
             return "unknown"
