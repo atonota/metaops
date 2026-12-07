@@ -618,12 +618,24 @@ def check_key(check):
     return ("CheckRun", check.get("workflowName") or "", name) if name else None
 
 
+ZERO_TIME = "0001-01-01T00:00:00Z"
+
+
+def run_time(check):
+    """startedAt, then completedAt. gh writes ZERO_TIME for a queued run: that is no time."""
+    for field in ("startedAt", "completedAt"):
+        value = check.get(field)
+        if value and value != ZERO_TIME:
+            return value
+    return None
+
+
 def latest_checks(checks):
     """Keep only the newest run of each check with the same name (AJA-7340).
 
     statusCheckRollup lists every run. An old red run must not hide a newer green
     run. The newest run is chosen by startedAt, then completedAt. A group with an
-    untimed run keeps every run, so nothing is dropped on a guess. The input order
+    untimed run (also a queued run with ZERO_TIME, AJA-7342) keeps every run, so nothing is dropped on a guess. The input order
     of the kept runs is preserved.
     """
     groups = {}
@@ -633,7 +645,7 @@ def latest_checks(checks):
             groups.setdefault(key, []).append(index)
     drop = set()
     for indexes in groups.values():
-        times = [checks[i].get("startedAt") or checks[i].get("completedAt") for i in indexes]
+        times = [run_time(checks[i]) for i in indexes]
         if len(indexes) < 2 or not all(times):
             continue
         newest = max(range(len(indexes)), key=lambda n: times[n])
