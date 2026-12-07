@@ -1,11 +1,8 @@
-## Kabul ölçütüne /review kuralı
+## QA öncesi inceleme için kabul ölçütü
 
-Bu kural 28 Kasım 2026 Cumartesi günü eklendi. Kaynak işler AJA-2151, AJA-2158 ve AJA-2344 kayıtlarıdır.
+PO, inceleme sonucunu son commit'e bağlayan bir kabul ölçütü yazar.
 
-Her PR, QA'dan önce ProPR incelemesinden geçer. İncelemeyi PR'a yazılan `/review` yorumu başlatır.
+- ProPR bağlıysa son commit için ProPR incelemesi QA'dan önce biter.
+- ProPR bağlı değilse son commit için Committer incelemesi QA'dan önce biter.
 
-Her yeni geliştirici, QA ve Committer işinin kabul ölçütüne şu maddeyi yazın:
-
-- /review incelemesi QA'dan önce bitti.
-
-PR'da `/review` yorumu yoksa QA işi geliştiriciye geri verir.
+QA inceleme sonucunu kontrol eder. Sonuç eksikse mevcut işte engeli kaydeder.

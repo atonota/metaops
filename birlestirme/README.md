@@ -14,6 +14,8 @@ Bu klasör commit, PR, birleştirme, CI ve CD kurallarını tutar. Kullanıcı k
 - `tests/test_qa_kabul.py` dosyası aracın testlerini içerir.
 - `secops_onay.py` dosyası SecOps onayını commit'e yazan araçtır.
 - `tests/test_secops_onay.py` dosyası bu aracın testlerini içerir.
+- `onay_kapisi.py` dosyası CI'daki `onay-kapisi` denetimidir.
+- `tests/test_onay_kapisi.py` dosyası bu denetimin testlerini içerir.
 
 ## Betik ne yapar?
 
@@ -182,6 +184,35 @@ Karar betiği K-09 kuralında da aynı iki işareti arar. PR riskli bir yolu de�
 
 Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir.
 
+## CI denetimi: `onay-kapisi`
+
+6 Aralık 2026 Pazar günü PR 80 ve PR 88 SecOps onayı olmadan birleşti. Bu denetim aynı hatayı CI'da durdurur.
+
+İş akışı `.github/workflows/onay-kapisi.yml` dosyasıdır. Denetimi `onay_kapisi.py` yapar.
+
+1. PR K-09 kapsamındaki bir dosyayı değiştirmiyorsa denetim yeşil olur.
+2. PR K-09 dosyası değiştiriyorsa denetim son commit'e bakar.
+3. Son commit'te geçerli `secops/approval` durumu varsa denetim yeşil olur.
+4. Durum yoksa denetim kırmızı olur.
+
+K-09 dosya listesi kopyalanmaz. Denetim `pr_karar.py` içindeki `risky_changed_paths` işlevini kullanır.
+
+SecOps onayı yazınca araç `secops-onay` etiketini koyar. Etiket olayı denetimi yeniden koşturur. Böylece denetim yeşile döner.
+
+PR'a yeni commit gelince iş akışı `secops-onay` etiketini kaldırır. SecOps yeni commit'i yeniden inceler.
+
+Karar betiği kırmızı `onay-kapisi` denetimini yazara geri vermez. Yazar bu denetimi düzeltemez.
+
+- Son commit onaysızsa betik K-09 der. İş SecOps'a gider.
+- Son commit onaylıysa betik K-04 der. Denetim yeniden koşar ve beklenir.
+- Başka bir denetim de kırmızıysa betik K-03 der.
+
+Denetimi elle şöyle koşabilirsiniz:
+
+```bash
+python3 -I birlestirme/onay_kapisi.py karacaismail/metaops --pr <numara> --head <40-haneli-commit-kodu>
+```
+
 ## Birleştirme kuyruğu gelince
 
 Birleştirme kuyruğu (merge queue) PR'ı geçici bir dalda dener. Geçici dalın commit'i PR'ın son commit'inden farklıdır. Bu yüzden `qa/acceptance` durumu geçici commit'te yoktur.
@@ -209,7 +240,7 @@ python3 -I -m unittest discover -s birlestirme/tests
 
 RTE, sürümü devreye almadan önce açık PR'ların yazar kayıtlarını hazırlar.
 PR, bir dalı ana dala alma isteğidir.
-Betik varsayılan olarak `~/.config/metaops/birlestirme/pr-kayitlari.json` dosyasını okur.
+Betik varsayılan olarak `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur.
 RTE başka bir yol için `BIRLESTIRME_PR_KAYITLARI` değişkenini ayarlar.
 Başka bir yol verilirse bu yol kökten başlamalıdır.
 RTE dosyayı çalışma dalının dışında tutar.
@@ -265,7 +296,12 @@ Salt okunur erişim yoksa RTE en dar yetkiyi belirler.
 RTE, var olan kayıt dosyasını betiğe verir.
 İlk kullanımda RTE dosyayı `{}` ile başlatabilir.
 RTE, her çalıştırmada kapsamdaki bütün depoları verir.
-Betik yazar kayıtlarını baştan üretir.
+Betik açık PR'ların yazar kayıtlarını günceller.
+Son commit için geçerli yazar yorumu yoksa betik geçerli biçimdeki eski kaydı korur.
+Bağlı iş bilgisi eksikse betik yine eski kaydı korur.
+Eski commit için bulunan yazar yorumu kayıtla çelişirse betik kaydı siler.
+Betik açık PR'ın kaydını silerse PR numarasını ve nedeni ekrana yazar.
+Karar betiği korunan kaydı kullanmadan önce denetler.
 Betik `ci_inputs` ve `check_aliases` bölümlerini korur.
 
 ```bash
@@ -282,6 +318,49 @@ Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
 RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
 Betik bağlantı hatasında mevcut dosyayı korur.
 RTE bu hatayı giderip kaydı yeniden üretir.
+
+### Kayıt satırını araç yazar
+
+Bu bölüm AJA-6317 işiyle eklendi.
+Ajan kayıt satırı için yeni iş açmaz.
+Araç satırı PR'dan üretir ve yazar.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-YAZAR
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir PR-KABUL
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --pr 123 --satir K-18
+```
+
+1. Yazar ajan `PR-YAZAR` satırını kendi çalışmasında yazdırır.
+2. Araç PR'ın son commit kodunu GitHub'dan okur.
+3. Araç iş numarasını PR açıklamasından veya dal adından okur.
+4. Araç, çalışan ajanı Paperclip'in `agents/me` yanıtından bulur.
+5. Ajan bağlı tek bir işe atanmış olmalıdır. Ajan o işte çalışmış da olmalıdır.
+6. Araç satırı o işe tek başına duran bir yorum olarak yazar.
+
+Commit yazarı her zaman `karacaismail` olur.
+Bu yüzden araç yazarı Git kimliğinden bulmaz.
+Araç yazarı işin atama ve çalışma kaydından bulur.
+
+Diğer takımın Committer'ı `PR-KABUL` satırını yazdırır.
+Araç önce doğrulanmış yazar satırını arar.
+Yazar satırı yoksa araç kabul satırını yazmaz.
+Araç şu durumlarda da kabul satırını yazmaz:
+
+- Çalışan ajan yazarın kendisidir.
+- Çalışan ajan Committer değildir.
+- Yazar Committer'dır ve çalışan ajan aynı takımdadır.
+
+Kabul satırı yazan ajan aynı PR için yazar satırı yazdıramaz.
+
+`K-18` seçeneği yazar kaydını kayıt dosyasına ekler.
+Araç yalnız bu PR'ın anahtarını yazar. Diğer anahtarlar korunur.
+Araç yazar kaydını `PR-YAZAR` yorumundan doğrular.
+
+Araç aynı satırı ikinci kez yazmaz.
+Aynı ajanın aynı satırı varsa araç "zaten yazılmış" der.
+Kayıt dosyasında aynı kayıt varsa araç dosyaya dokunmaz.
+Araç satırı yazamazsa nedenini yazar ve 1 koduyla çıkar.
 
 ### Geçiş listesini bir kez üretin
 
