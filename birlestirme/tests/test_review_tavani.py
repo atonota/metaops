@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import pr_karar  # noqa: E402
 
-VERSION = "1.2.10"
+VERSION = "1.2.12"
 
 
 def rule_file():
@@ -264,9 +264,11 @@ class RuleText(unittest.TestCase):
         rules, text = rule_file(), rule_text()
         self.assertEqual(rules["meta"]["version"], VERSION)
         self.assertIn("Belgenin sürümü %s." % VERSION, text)
-        self.assertTrue(rules["meta"]["changes"][-1].startswith(VERSION + " (AJA-7082)"))
+        self.assertTrue(any(c.startswith("1.2.10 (AJA-7082)") for c in rules["meta"]["changes"]))
+        self.assertTrue(rules["meta"]["changes"][-1].startswith(VERSION + " "))
         history = text.split("## Sürüm geçmişi", 1)[1]
-        self.assertIn("- %s (AJA-7082)" % VERSION, history)
+        self.assertIn("- 1.2.10 (AJA-7082)", history)
+        self.assertIn("- %s (AJA-6660)" % VERSION, history)
 
 
 if __name__ == "__main__":

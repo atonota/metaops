@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.10. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.12. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -775,3 +775,5 @@ Komut inceleme başlatmaz.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
 - 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
+- 1.2.11 (AJA-6474): Karar betiği yazar kayıtlarını yeni varsayılan yoldan okur. `BIRLESTIRME_PR_KAYITLARI` değişkeni yoksa betik `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur. Eski yol `~/.config/metaops/birlestirme/pr-kayitlari.json` yoluydu. Eski dosya silinmedi. Kaynak bulgu AJA-6467 kaydıdır (PR 80).
+- 1.2.12 (AJA-6660): Birleşme adımının 4. işi iş akışı koşularını da denetler. `pr_karar.py ana-ci` komutu birleşme commit'inin bekleyen koşusunu görür. Koşu bitene kadar komut sonucu bekler (PR 88).
