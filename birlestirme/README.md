@@ -14,6 +14,8 @@ Bu klasör commit, PR, birleştirme, CI ve CD kurallarını tutar. Kullanıcı k
 - `tests/test_qa_kabul.py` dosyası aracın testlerini içerir.
 - `secops_onay.py` dosyası SecOps onayını commit'e yazan araçtır.
 - `tests/test_secops_onay.py` dosyası bu aracın testlerini içerir.
+- `onay_kapisi.py` dosyası CI'daki `onay-kapisi` denetimidir.
+- `tests/test_onay_kapisi.py` dosyası bu denetimin testlerini içerir.
 
 ## Betik ne yapar?
 
@@ -181,6 +183,35 @@ Onay bu PR için geçerliyse çıkış kodu 0 olur. Onay geçerli değilse çık
 Karar betiği K-09 kuralında da aynı iki işareti arar. PR riskli bir yolu değiştiriyorsa etiket tek başına yetmez. Son commit'te `secops/approval` durumu başarılı değilse karar K-09 olur. Bu durumda SecOps son commit'i inceler ve onayı araçla yazar.
 
 Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir.
+
+## CI denetimi: `onay-kapisi`
+
+6 Aralık 2026 Pazar günü PR 80 ve PR 88 SecOps onayı olmadan birleşti. Bu denetim aynı hatayı CI'da durdurur.
+
+İş akışı `.github/workflows/onay-kapisi.yml` dosyasıdır. Denetimi `onay_kapisi.py` yapar.
+
+1. PR K-09 kapsamındaki bir dosyayı değiştirmiyorsa denetim yeşil olur.
+2. PR K-09 dosyası değiştiriyorsa denetim son commit'e bakar.
+3. Son commit'te geçerli `secops/approval` durumu varsa denetim yeşil olur.
+4. Durum yoksa denetim kırmızı olur.
+
+K-09 dosya listesi kopyalanmaz. Denetim `pr_karar.py` içindeki `risky_changed_paths` işlevini kullanır.
+
+SecOps onayı yazınca araç `secops-onay` etiketini koyar. Etiket olayı denetimi yeniden koşturur. Böylece denetim yeşile döner.
+
+PR'a yeni commit gelince iş akışı `secops-onay` etiketini kaldırır. SecOps yeni commit'i yeniden inceler.
+
+Karar betiği kırmızı `onay-kapisi` denetimini yazara geri vermez. Yazar bu denetimi düzeltemez.
+
+- Son commit onaysızsa betik K-09 der. İş SecOps'a gider.
+- Son commit onaylıysa betik K-04 der. Denetim yeniden koşar ve beklenir.
+- Başka bir denetim de kırmızıysa betik K-03 der.
+
+Denetimi elle şöyle koşabilirsiniz:
+
+```bash
+python3 -I birlestirme/onay_kapisi.py karacaismail/metaops --pr <numara> --head <40-haneli-commit-kodu>
+```
 
 ## Birleştirme kuyruğu gelince
 

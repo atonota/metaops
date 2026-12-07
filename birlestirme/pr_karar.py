@@ -256,6 +256,13 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-02", "Çakışmayı yalnız ProPR çözer. ProPR çözemezse Committer engeli kaydeder. "
                         "Team SAFe RTE engeli izler.", "ProPR")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
+    # onay-kapisi is red until SecOps approves the newest commit of a K-09 pull request.
+    # The author cannot fix that, so K-09 decides below. After the approval the label
+    # event runs the check again, so a red result then only waits (AJA-7239).
+    if red == [GATE_CHECK] and risky_changed_paths(paths, pr.get("repo"), settings):
+        if pr.get("secops_at_head") is True:
+            return decision("K-04", "Beklenir. SecOps onayı yazıldı. `%s` denetimi yeniden koşar." % GATE_CHECK, "Kimse")
+        red = []
     if red:
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
@@ -725,6 +732,7 @@ def comparison_paths(comparison, *, allow_added):
 
 
 SECOPS_CONTEXT = "secops/approval"
+GATE_CHECK = "onay-kapisi"
 
 
 def secops_description(number, base):
@@ -740,17 +748,25 @@ def secops_at_head(pr, label):
     """
     if label not in pr["labels"]:
         return False
+    return secops_status_at_head(pr["repo"], pr["number"], pr["head"], pr.get("base", "main"))
+
+
+def secops_status_at_head(repo, number, head, base="main"):
+    """True only when the newest commit carries a success `secops/approval` status for this pull request.
+
+    The label is not read. The onay-kapisi CI check uses this alone (AJA-7239).
+    """
     try:
-        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (repo, head))
         statuses = status["statuses"]
         # The combined status lists the newest status of each name. A cut list proves nothing.
-        if status["sha"] != pr["head"] or type(statuses) is not list:
+        if status["sha"] != head or type(statuses) is not list:
             return False
         if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
             return False
         approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
         return (len(approvals) == 1 and approvals[0]["state"] == "success"
-                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+                and approvals[0]["description"] == secops_description(number, base))
     except READ_ERRORS:
         return False
 

@@ -52,6 +52,38 @@ def status(state="success", number=7, base="main", sha=HEAD):
     }]}
 
 
+GATE_RED = [{"name": "onay-kapisi", "conclusion": "FAILURE", "status": "COMPLETED"}]
+
+
+class OnayKapisiInDecide(unittest.TestCase):
+    """A red onay-kapisi waits for SecOps. It is not work for the author (AJA-7239)."""
+
+    def decide(self, **override):
+        return pr_karar.decide(pull(**override), settings())
+
+    def test_red_gate_without_approval_goes_to_secops(self):
+        result = self.decide(checks=GREEN + GATE_RED, labels=["auto-merge"], secops_at_head=False)
+        self.assertEqual((result["rule"], result["owner"]), ("K-09", "SecOps"))
+
+    def test_red_gate_with_stale_label_goes_to_secops(self):
+        result = self.decide(checks=GREEN + GATE_RED, secops_at_head=False)
+        self.assertEqual((result["rule"], result["owner"]), ("K-09", "SecOps"))
+
+    def test_red_gate_after_approval_waits_for_the_new_run(self):
+        result = self.decide(checks=GREEN + GATE_RED, secops_at_head=True)
+        self.assertEqual(result["rule"], "K-04")
+
+    def test_another_red_check_is_still_k03(self):
+        other = [{"name": "build-and-test", "conclusion": "FAILURE", "status": "COMPLETED"}]
+        result = self.decide(checks=other + GATE_RED, secops_at_head=False)
+        self.assertEqual(result["rule"], "K-03")
+        self.assertEqual(result["checks"], ["build-and-test", "onay-kapisi"])
+
+    def test_red_gate_without_k09_path_is_k03(self):
+        result = self.decide(checks=GREEN + GATE_RED, paths=["README.md"], secops_at_head=False)
+        self.assertEqual(result["rule"], "K-03")
+
+
 class DecideK09(unittest.TestCase):
     def decide(self, **override):
         return pr_karar.decide(pull(**override), settings())
