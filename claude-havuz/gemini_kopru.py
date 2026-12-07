@@ -15,7 +15,8 @@ class UnsupportedClaudeOptions(ValueError):
 
 
 @contextmanager
-def command(binary, args, state_dir, gemini_session=None):
+def command(binary, args, state_dir, gemini_session=None, read_prompt=None):
+    """read_prompt returns the stdin prompt when the caller already consumed stdin."""
     split = args.index("--") if "--" in args else len(args)
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
@@ -70,7 +71,7 @@ def command(binary, args, state_dir, gemini_session=None):
             instructions.append(value)
 
     if prompt is None:
-        prompt = sys.stdin.read()
+        prompt = read_prompt() if read_prompt else sys.stdin.read()
     # Keep the cwd, inherited Git guard, and terminal sandbox.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", dir=state_dir) as stdin:
         message = {"event": "user", "message": {"content": "\n\n".join(instructions + [prompt])}}
