@@ -256,6 +256,13 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-02", "Çakışmayı yalnız ProPR çözer. ProPR çözemezse Committer engeli kaydeder. "
                         "Team SAFe RTE engeli izler.", "ProPR")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
+    # onay-kapisi is red until SecOps approves the newest commit of a K-09 pull request.
+    # The author cannot fix that, so K-09 decides below. After the approval the label
+    # event runs the check again, so a red result then only waits (AJA-7239).
+    if red == [GATE_CHECK] and risky_changed_paths(paths, pr.get("repo"), settings):
+        if pr.get("secops_at_head") is True:
+            return decision("K-04", "Beklenir. SecOps onayı yazıldı. `%s` denetimi yeniden koşar." % GATE_CHECK, "Kimse")
+        red = []
     if red:
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
@@ -725,6 +732,7 @@ def comparison_paths(comparison, *, allow_added):
 
 
 SECOPS_CONTEXT = "secops/approval"
+GATE_CHECK = "onay-kapisi"
 
 
 def secops_description(number, base):

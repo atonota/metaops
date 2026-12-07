@@ -201,6 +201,12 @@ SecOps onayı yazınca araç `secops-onay` etiketini koyar. Etiket olayı deneti
 
 PR'a yeni commit gelince iş akışı `secops-onay` etiketini kaldırır. SecOps yeni commit'i yeniden inceler.
 
+Karar betiği kırmızı `onay-kapisi` denetimini yazara geri vermez. Yazar bu denetimi düzeltemez.
+
+- Son commit onaysızsa betik K-09 der. İş SecOps'a gider.
+- Son commit onaylıysa betik K-04 der. Denetim yeniden koşar ve beklenir.
+- Başka bir denetim de kırmızıysa betik K-03 der.
+
 Denetimi elle şöyle koşabilirsiniz:
 
 ```bash
