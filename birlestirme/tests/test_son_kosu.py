@@ -115,6 +115,18 @@ class DecideUsesLatestRun(unittest.TestCase):
         result = pr_karar.decide(pull([GREEN, running, NEW_GREEN]), settings())
         self.assertEqual(result["rule"], "K-04")
 
+    def test_queued_run_with_zero_time_waits(self):
+        """gh writes 0001-01-01T00:00:00Z for a queued run. That is no time (AJA-7342)."""
+        zero = "0001-01-01T00:00:00Z"
+        queued = run("", zero, zero, status="QUEUED", name="build-and-test", workflow="CI")
+        result = pr_karar.decide(pull([GREEN, queued, NEW_GREEN]), settings())
+        self.assertEqual(result["rule"], "K-04")
+
+    def test_zero_time_counts_as_no_time(self):
+        zero = "0001-01-01T00:00:00Z"
+        queued = run("", zero, zero, status="QUEUED")
+        self.assertEqual(pr_karar.latest_checks([OLD_RED, queued, NEW_GREEN]), [OLD_RED, queued, NEW_GREEN])
+
 
 if __name__ == "__main__":
     unittest.main()
