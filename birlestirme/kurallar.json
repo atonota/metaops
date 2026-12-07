@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.11",
+    "version": "1.2.12",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -49,7 +49,8 @@
       "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.",
       "1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).",
       "1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.",
-      "1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221)."
+      "1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).",
+      "1.2.12 (AJA-7313): `birlestirme/onay_kapisi.py` K-09 ve K-21 riskli yol listesine girdi. `onay-kapisi` iş akışı bu dosyayı PR'ın kendi kopyasından çalıştırır. Bu dosyayı değiştiren PR önce SecOps incelemesine gider. Bulgu AJA-7245 işindedir."
     ]
   },
   "root_cause": {
@@ -433,6 +434,7 @@
           "birlestirme/pr_karar.py",
           "birlestirme/pr_kayit_uret.py",
           "birlestirme/gecis-listesi.json",
+          "birlestirme/onay_kapisi.py",
           "birlestirme/kurallar.json"
         ],
         "risky_paths_by_repository": {
@@ -1052,6 +1054,7 @@
       "birlestirme/pr_karar.py",
       "birlestirme/pr_kayit_uret.py",
       "birlestirme/gecis-listesi.json",
+      "birlestirme/onay_kapisi.py",
       "birlestirme/kurallar.json"
     ],
     "risky_paths_by_repository": {

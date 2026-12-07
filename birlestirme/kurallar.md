@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.11. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.12. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -364,6 +364,7 @@ Riskli yol listesini System Architect ve SecOps genişletir.
 - `birlestirme/pr_karar.py`
 - `birlestirme/pr_kayit_uret.py`
 - `birlestirme/gecis-listesi.json`
+- `birlestirme/onay_kapisi.py`
 - `birlestirme/kurallar.json`
 
 #### Yalnız `atonota/corecore` deposunda riskli yollar
@@ -808,3 +809,4 @@ ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağı
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
 - 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
 - 1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).
+- 1.2.12 (AJA-7313): `birlestirme/onay_kapisi.py` K-09 ve K-21 riskli yol listesine girdi. `onay-kapisi` iş akışı bu dosyayı PR'ın kendi kopyasından çalıştırır. Bu dosyayı değiştiren PR önce SecOps incelemesine gider. Bulgu AJA-7245 işindedir.
