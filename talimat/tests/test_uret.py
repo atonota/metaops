@@ -42,11 +42,8 @@ Proje sahibi bu adları 30 Kasım 2026 Pazartesi günü belirledi.
 - Kod, klasör, komut ve ortam değişkeni adları için karar yok. Bu adları kendiliğinden değiştirmeyin.
 - Ajanlar alan adı satın almaz. Ajanlar DNS kaydı değiştirmez."""
 KURAL_16 = (
-    "16. PR yorumuyla ProPR'dan kod değişikliği istemeyin. "
-    "Tek istisna kural dosyasındaki U-7 kuralıdır. "
-    "Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. "
-    "`/fix` yorumu yazmayın. Çakışan PR'a `/merge` yorumu yazmayın. "
-    "ProPR çakışma çözmez ve dal güncellemez."
+    "16. Ajanlar `/review`, `/merge` veya `/fix` yorumu yazmaz. "
+    "Committer yalnız U-7 koşullarıyla `/ultrafix` yazabilir."
 )
 YEREL_DESEN = [
     re.compile(r"/Users/"),
@@ -92,6 +89,27 @@ class Uretim(unittest.TestCase):
                 metin = fh.read()
             self.assertEqual(metin.split("\n").count(URUN_ADLARI_BASLIK), 1, yol)
             self.assertIn(URUN_ADLARI_METIN + "\n", metin, yol)
+
+    def test_uretilen_talimatlarda_eski_propr_gorevi_kalmaz(self):
+        eski_hukum = re.compile(
+            r"ProPR çakışma çözmez|çakışmayı siz çözün|yazar çakışmayı yerelde|"
+            r"/review` (?:yorumu yazar|yazın)|/review incelemesi QA'dan önce",
+            re.IGNORECASE,
+        )
+        eski_hukumlu_dosyalar = []
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            if eski_hukum.search(metin):
+                eski_hukumlu_dosyalar.append(yol)
+        self.assertEqual(eski_hukumlu_dosyalar, [])
+
+    def test_is_akisinda_tek_cakisma_sahibi_var(self):
+        with open(os.path.join(ROOT, "sablon", "is-akisi.md"), encoding="utf-8") as fh:
+            metin = fh.read()
+        self.assertIn("Çakışmaları yalnız ProPR çözer.", metin)
+        self.assertIn("Kabul testi", metin)
+        self.assertIn("aynı ölçüm", metin)
 
     def test_her_dosyada_commit_basligi_var(self):
         for yol in self.dosyalar():
@@ -170,6 +188,32 @@ class Uretim(unittest.TestCase):
             bolum = "\n".join(satirlar[satirlar.index(BASLIK):])
             self.assertIn(baslik, bolum, yol)
             self.assertIn(metaops + yol_eki, metin, yol)
+
+    def test_review_tavani_gelistirici_qa_ve_committerda(self):
+        # R-1 ve R-2 (AJA-7073): iki takımın geliştirici, QA ve Committer ajanları bu bölümü taşır.
+        baslik = "## Review tur tavanı: R-1 ve R-2"
+        tasiyan = set()
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            if baslik in metin.split("\n"):
+                self.assertIn("/birlestirme/pr_karar.py review", metin, yol)
+                tasiyan.add(os.path.basename(os.path.dirname(yol)))
+        for takim in ("team-a", "team-b"):
+            for rol in ("qa", "committer", "backend-developer", "backend-developer-2",
+                        "frontend-developer", "frontend-developer-2", "full-stack-developer",
+                        "full-stack-developer-2", "ux-developer"):
+                self.assertIn("%s-%s" % (takim, rol), tasiyan)
+        self.assertNotIn("team-a-po", tasiyan)
+
+    def test_rm_kurulumu_urun_dagitimindan_ayrilir(self):
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            self.assertIn("metaops çalışan kopyalarını", metin, yol)
+            self.assertIn("Hüseyin Cengiz ürün sunucusuna dağıtım yapar.", metin, yol)
+            self.assertNotIn("RM birleşmiş kaynağı onaylı canlı ortama kurar.", metin, yol)
+            self.assertNotIn("Canlıya çıkış için kullanıcı onayını bekleyin.", metin, yol)
 
     def test_canli_kurulum_bolumu_yalniz_rm_dosyasinda(self):
         self._rol_bolumu(CANLI_KURULUM_BASLIK, CANLI_KURULUM_YOL, "team-safe-rm")

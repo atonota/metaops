@@ -6,12 +6,13 @@ Kurallar AJA-6250 kaydındadır. Araç AJA-6262 işinde yazıldı.
 Kullanım:
   python3 -I devir.py AJA-1234 --kime <ajan-id> --yorum dosya.md
   python3 -I devir.py olc [--json]
+  python3 -I devir.py ac --help
 
 Araç Paperclip API'sini ajanın kendi anahtarıyla okur.
 Adres ve anahtar şu ortam değişkenlerinden gelir:
   PAPERCLIP_API_URL     Örneğin http://127.0.0.1:3100
   PAPERCLIP_API_KEY     Ajanın anahtarı.
-  PAPERCLIP_COMPANY_ID  Yalnız "olc" komutu kullanır.
+  PAPERCLIP_COMPANY_ID  "olc" ve "ac" komutları kullanır.
   PAPERCLIP_RUN_ID      Varsa devir isteğine eklenir.
 
 Araç devir kayıtlarını yalnız okur. Kural çiğnenmiyorsa tek bir PATCH gönderir.
@@ -22,12 +23,20 @@ Eşikler yalnız esikler.json dosyasındadır.
 import argparse
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+CI_AD_SINIRI = 5
+ADIMLAR = ("gelistirme", "qa", "secops", "committer", "rm")
+NEDENLER = ("cakisma", "qa-tekrari", "kayit-eksik", "ci-kirmizi")
+KAPALI_DURUMLAR = {"done", "cancelled"}
+PR_HEAD = re.compile(r"pr-head: ([0-9a-f]{40})")
 ISARET = "devir-araci: v1"
 VARSAYILAN_ESIKLER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "esikler.json")
 ESIK_ALANLARI = ("pencere_saat", "devir_tavani", "geri_donus_siniri")
@@ -323,6 +332,14 @@ def olc(args, esik):
     liste_sinirda = len(isler) >= OLC_LISTE_SINIRI
     ozet = {"pencere_saat": esik["pencere_saat"], "devir_sayisi": 0, "aracli": 0,
             "kullanici_devri": 0, "aracsiz": [], "liste_sinirda": liste_sinirda}
+    acik_pr_sayilari = Counter(
+        satir.lower() for kayit in isler if kayit.get("status") not in KAPALI_DURUMLAR
+        for satir in set((kayit.get("description") or "").splitlines())
+        if satir.startswith("pr-isi: ")
+    )
+    ozet["tekrarlanan_pr_isleri"] = sorted(
+        satir[len("pr-isi: "):] for satir, sayi in acik_pr_sayilari.items() if sayi > 1
+    )
     for is_kaydi in isler:
         guncel = zaman_coz(is_kaydi.get("updatedAt"))
         if guncel is not None and guncel < baslangic:
@@ -350,6 +367,8 @@ def olc(args, esik):
         return CIKIS_TAMAM
     print("Son %d saatte ajan devri: %d. Araçlı: %d. Araçsız: %d."
           % (esik["pencere_saat"], ozet["devir_sayisi"], ozet["aracli"], len(ozet["aracsiz"])))
+    for pr in ozet["tekrarlanan_pr_isleri"]:
+        print(f"Uyarı: {pr} için birden çok açık iş var.")
     if ozet["kullanici_devri"]:
         print("Kullanıcı ya da sistem devri: %d. Bu devirler sayıma girmez." % ozet["kullanici_devri"])
     if liste_sinirda:
@@ -367,11 +386,192 @@ def olc(args, esik):
     return CIKIS_TAMAM
 
 
+def acma_reddi(args, kural, olay, neden, sonraki, mevcut=None):
+    mesaj = f"{kural}: {olay}\nNeden: {neden}\nSonraki adım: {sonraki}"
+    if args.json:
+        print(json.dumps({"sonuc": "ret", "kural": kural, "mevcut_is": mevcut,
+                          "mesaj": mesaj}, ensure_ascii=False))
+    else:
+        print(mesaj, file=sys.stderr)
+    return CIKIS_RET
+
+
+def pr_hazirlik_karari(pr):
+    kok = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(kok, "birlestirme"))
+    import pr_karar
+
+    depo, numara = pr.split("#")
+    try:
+        ayarlar = pr_karar.load_settings()
+        for deneme in range(2):
+            ham = pr_karar.gh("pr", "view", numara, "-R", depo, "--json", pr_karar.PR_FIELDS)
+            denetimler = []
+            for denetim in ham["statusCheckRollup"] or []:
+                if "context" in denetim:
+                    durum = denetim["state"]
+                    denetim = {
+                        "name": denetim["context"],
+                        "conclusion": "FAILURE" if durum == "ERROR" else durum,
+                        "status": "PENDING" if durum == "EXPECTED" else durum,
+                    }
+                denetimler.append(denetim)
+            pr_durumu = {
+                "repo": depo, "number": ham["number"], "head": ham["headRefOid"],
+                "base": ham["baseRefName"], "state": ham["state"],
+                "is_draft": ham["isDraft"], "mergeable": ham["mergeable"],
+                "merge_state": ham["mergeStateStatus"],
+                "labels": [etiket["name"] for etiket in ham["labels"]],
+                "checks": denetimler,
+            }
+            if pr_durumu["merge_state"] == "BLOCKED":
+                pr_durumu["behind"] = pr_karar.behind_base(
+                    depo, pr_durumu["base"], pr_durumu["head"]
+                )
+            karar = pr_karar.decide(pr_durumu, ayarlar)
+            kural = karar["rule"]
+            # K-05 can take precedence over K-06 when GitHub has no checks yet.
+            belirsiz = "UNKNOWN" in (ham["mergeable"], ham["mergeStateStatus"])
+            if kural != "K-06" and not (kural == "K-05" and belirsiz):
+                return {**karar, "head": pr_durumu["head"]}
+            if deneme == 0:
+                time.sleep(4)
+    except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise DevirHatasi("GitHub PR durumu okunamadı.")
+    raise DevirHatasi("GitHub çakışma durumunu henüz belirlemedi.")
+
+
+def is_listesi(veri):
+    if isinstance(veri, dict):
+        veri = veri.get("items")
+    if not isinstance(veri, list) or any(
+        not isinstance(kayit, dict)
+        or not isinstance(kayit.get("description") or "", str)
+        or not isinstance(kayit.get("status"), str)
+        for kayit in veri
+    ):
+        raise DevirHatasi("Paperclip iş listesi okunamadı.")
+    return veri
+
+
+def is_ac(args):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*", args.pr):
+        raise DevirHatasi("PR için sahip/depo#numara biçimini kullanın.")
+    args.pr = args.pr.lower()
+    sirket = args.sirket or os.environ.get("PAPERCLIP_COMPANY_ID")
+    if not sirket:
+        raise DevirHatasi("Şirket kimliği yok. --sirket verin.")
+    try:
+        with open(args.aciklama, encoding="utf-8") as dosya:
+            aciklama = dosya.read().rstrip()
+    except (OSError, UnicodeError):
+        raise DevirHatasi("İş açıklaması okunamadı.")
+    if not all(deger.strip() for deger in (args.baslik, args.kime, args.ust, aciklama)):
+        raise DevirHatasi("Başlık, sahip, üst iş ve açıklama boş bırakılamaz.")
+    if any(satir.startswith(("pr-isi:", "adim:", "devir-araci:", "neden:", "pr-head:"))
+           for satir in aciklama.splitlines()):
+        raise DevirHatasi("İş açıklamasındaki kayıt satırlarını araç ekler.")
+
+    api = Paperclip()
+    yol = "/api/companies/%s/issues" % q(sirket)
+    pr_satiri = f"pr-isi: {args.pr}"
+    adim_satiri = f"adim: {args.adim}"
+    eslesen = [kayit for kayit in is_listesi(api.oku(yol, q=args.pr))
+               if pr_satiri in (kayit.get("description") or "").lower().splitlines()]
+    acik = [kayit for kayit in eslesen if kayit["status"] not in KAPALI_DURUMLAR]
+    if acik:
+        ayni = next((kayit for kayit in acik if adim_satiri in kayit["description"].splitlines()), None)
+        mevcut = (ayni or acik[0]).get("identifier")
+        if not mevcut:
+            raise DevirHatasi("Paperclip açık işin numarasını vermedi.")
+        if ayni:
+            return acma_reddi(args, "T-8", f"{args.pr} için {args.adim} adımında açık iş var: {mevcut}.",
+                              "Aynı adım için bir iş zaten açık.", f"{mevcut} işinde çalışın.", mevcut)
+        return acma_reddi(args, "T-1", f"{args.pr} için açık iş var: {mevcut}.",
+                          "Her PR için tek iş kullanılır.", f"Sıradaki adımı {mevcut} işinde sürdürün.", mevcut)
+    if eslesen and not args.neden:
+        mevcut = eslesen[0].get("identifier")
+        if not mevcut:
+            raise DevirHatasi("Paperclip önceki işin numarasını vermedi.")
+        return acma_reddi(args, "NEDEN", f"{args.pr} için önceki iş: {mevcut}.",
+                          "Tekrar işinde neden alanı zorunludur.",
+                          "--neden ile şu değerlerden birini yazın: " + ", ".join(NEDENLER) + ".", mevcut)
+
+    karar = pr_hazirlik_karari(args.pr)
+    head = karar.get("head")
+    if not isinstance(head, str) or not PR_HEAD.fullmatch(f"pr-head: {head}"):
+        raise DevirHatasi("GitHub PR'ın son commit kodunu vermedi.")
+
+    for onceki in eslesen:
+        satirlar = onceki["description"].splitlines()
+        if adim_satiri not in satirlar:
+            continue
+        kayitli_head = [satir for satir in satirlar if satir.startswith("pr-head:")]
+        if len(kayitli_head) == 1 and PR_HEAD.fullmatch(kayitli_head[0]):
+            if kayitli_head[0] != f"pr-head: {head}":
+                continue
+        mevcut = onceki.get("identifier")
+        if not mevcut:
+            raise DevirHatasi("Paperclip önceki işin numarasını vermedi.")
+        return acma_reddi(args, "T-8", f"{args.pr} için önceki iş: {mevcut}.",
+                          "Bu adım için yeni commit kanıtı yok.",
+                          f"Engel değişirse {mevcut} kaydında devam edin.", mevcut)
+
+    if args.adim in {"qa", "secops", "committer"}:
+        nedenler = {
+            "K-01": "PR taslak.",
+            "K-02": "Dal hedef dalla çakışıyor.",
+            "K-03": "CI başarısız: " + ", ".join(karar.get("checks", [])[:CI_AD_SINIRI]),
+            "K-04": "Denetim sürüyor.",
+            "K-19": "PR kapalı veya birleşmiş.",
+            "K-21": "ProPR düzeltme döngüsü sürüyor.",
+        }
+        if karar["rule"] in nedenler:
+            sonraki = karar["action"]
+            if karar["rule"] == "K-02":
+                sonraki = "ProPR sonucunu bekleyin. ProPR çözemezse engeli kaydedin."
+            if karar["rule"] == "K-04":
+                sonraki = "Denetim bitince yeniden deneyin."
+            if karar["rule"] == "K-21":
+                sonraki = "ProPR düzeltmesi bitince yeniden deneyin."
+            return acma_reddi(args, "T-6", f"{args.pr} incelemeye hazır değil.",
+                              nedenler[karar["rule"]], sonraki)
+
+    ust = api.oku("/api/issues/%s" % q(args.ust))
+    if not isinstance(ust, dict) or not ust.get("id") or ust.get("companyId") != sirket:
+        raise DevirHatasi("Üst iş bu şirkette bulunamadı.")
+    satirlar = [pr_satiri, adim_satiri, f"pr-head: {head}", ISARET]
+    if args.neden:
+        satirlar.append(f"neden: {args.neden}")
+    kayit = api.istek("POST", yol, {
+        "title": args.baslik, "description": aciklama + "\n\n" + "\n".join(satirlar),
+        "assigneeAgentId": args.kime, "parentId": ust["id"], "status": "todo",
+    })
+    if not isinstance(kayit, dict) or not kayit.get("identifier"):
+        raise DevirHatasi("Paperclip yeni işin numarasını vermedi. Yeniden denemeden önce iş listesini kontrol edin.")
+    numara = kayit["identifier"]
+    print(json.dumps({"sonuc": "acildi", "is": numara}) if args.json else f"{numara} işi açıldı.")
+    return CIKIS_TAMAM
+
+
 # --- Giriş ----------------------------------------------------------------
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "ac":
+        ayrac = argparse.ArgumentParser(prog="devir.py ac", description="PR işini kurallara göre açar.")
+        for alan in ("pr", "kime", "baslik", "aciklama", "ust"):
+            ayrac.add_argument("--" + alan, required=True)
+        ayrac.add_argument("--adim", required=True, choices=ADIMLAR)
+        ayrac.add_argument("--neden", choices=NEDENLER)
+        ayrac.add_argument("--sirket", help="Şirket kimliği. Varsayılan PAPERCLIP_COMPANY_ID.")
+        ayrac.add_argument("--json", action="store_true", help="Sonucu JSON olarak yaz.")
+        try:
+            return is_ac(ayrac.parse_args(argv[1:]))
+        except DevirHatasi as hata:
+            print("Hata: %s" % hata, file=sys.stderr)
+            return CIKIS_HATA
     if argv and argv[0] == "olc":
         ayrac = argparse.ArgumentParser(prog="devir.py olc", description="Son devirleri ölçer.")
         ayrac.add_argument("--json", action="store_true", help="Özeti JSON olarak yaz.")

@@ -326,9 +326,17 @@ class AyarTestleri(unittest.TestCase):
     def test_kodda_sabit_esik_yok(self):
         with open(BETIK, encoding="utf-8") as f:
             agac = ast.parse(f.read())
+        # İş açma mesajındaki ad sınırı, devir eşiği değildir.
+        dugumler = [n for n in agac.body if not (
+            isinstance(n, ast.Assign) and any(
+                isinstance(hedef, ast.Name) and hedef.id == "CI_AD_SINIRI"
+                for hedef in n.targets
+            )
+        )]
         sayilar = {
             n.value
-            for n in ast.walk(agac)
+            for dugum in dugumler
+            for n in ast.walk(dugum)
             if isinstance(n, ast.Constant) and type(n.value) is int
         }
         self.assertFalse(sayilar & {5, 24}, sayilar)
