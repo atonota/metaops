@@ -91,8 +91,19 @@ Markers in <dir>/durum:
   NN.giris           login broken until <epoch>
   NN.olcum           last weekly measurement (JSON: oran, yenilenme, durum, zaman)
   NN.olcumsuz        runs in a row without a measurement (L-5 accounts only)
+  hepsi-dolu.bildirildi  all accounts full: card opened, no new card until <epoch>
   gemini.dolu        Gemini quota reset <epoch>, or a negative stamp if unknown (reporting only)
   doluluk.json       state and usage ratio of every account (format below)
+
+All accounts full (design AJA-4267 section 7, AJA-4526): when the pool writes
+"HEPSI DOLU" it opens one question card on the watch task named in the limits
+file ("hepsi_dolu_karti.nobet_isi"). With CLAUDE_HAVUZ_GEMINI=1 no card is
+opened: agents still work. The quota line is written first; the request leaves
+after it. The address must be http or https and a redirect is an error. The request uses the run's own agent key
+(PAPERCLIP_API_URL, PAPERCLIP_API_KEY, PAPERCLIP_RUN_ID), never a board key.
+The marker holds the earliest reopening time; no second card is opened before
+it. A failed request is only logged; the run's output and exit code stay the
+same. The key is never written to a file or the log.
 
 doluluk.json (AJA-6254). The pool rewrites it at the start and at the end of
 every run. There is no separate timer. RTE monitoring (AJA-6231) reads it.
@@ -135,6 +146,9 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -150,7 +164,7 @@ GERCEK = os.environ.get("CLAUDE_GERCEK_BIN", os.path.join(HOME, ".local/bin/clau
 HESAP_KOK = os.environ.get("CLAUDE_HESAP_KOK", os.path.join(HOME, ".config/claude-denetim/accounts"))
 HESAPLAR = os.environ.get("CLAUDE_HAVUZ_HESAPLAR", "06 02 03 04 05").split()
 SIRA = os.environ.get("CLAUDE_HAVUZ_SIRA", "").split()
-IZIN_01 = os.environ.get("CLAUDE_HAVUZ_01") == "1"
+IZIN_01 = False  # Owner decision 2026-12-05: account 01 is forbidden.
 MODELLER = os.environ.get("CLAUDE_HAVUZ_MODELLER", "claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5").split()
 TZ = os.environ.get("CLAUDE_HAVUZ_TZ", "Europe/Istanbul")
 BELLEK_DIR = os.environ.get("MEMORY_HOME", os.path.join(HOME, ".local/share/metamemory"))
@@ -201,6 +215,34 @@ def log(satir):
     with open(LOG, "a") as fh:
         fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + satir + "\n")
 
+
+
+def ensure_account_keychain(account_home, env):
+    """Give an agy account HOME its own empty-password keychain and unlock it.
+
+    The real login keychain is not visible when HOME is overridden, so agy's token
+    save opens a macOS dialog. A new account in gemini_kopru.ACCOUNTS needs no manual
+    step: the keychain is created on first use. Best effort, never raises.
+    """
+    security = "/usr/bin/security"
+    keychain = os.path.join(account_home, "Library", "Keychains", "login.keychain-db")
+
+    def run(*args):
+        return subprocess.run([security, *args], env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=10, check=False).returncode
+    try:
+        if not os.path.exists(keychain):
+            os.makedirs(os.path.dirname(keychain), mode=0o700, exist_ok=True)
+            if run("create-keychain", "-p", "", keychain) != 0:
+                return
+            run("set-keychain-settings", keychain)
+            run("default-keychain", "-d", "user", "-s", keychain)
+            run("list-keychains", "-d", "user", "-s", keychain)
+            log("KOPRU yeni anahtar zinciri: %s" % keychain)
+        run("unlock-keychain", "-p", "", keychain)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 def oku(ad):
     try:
@@ -924,7 +966,10 @@ class Istem:
 
 
 def hepsi_dolu_bildir(model_sirasi, l5):
-    """Every Claude account is full: log, write durum/hepsi-dolu and the stderr line."""
+    """Every Claude account is full: log, write durum/hepsi-dolu and the stderr line.
+
+    The caller opens the watch card (hepsi_dolu_karti_ac) after the quota line, and only without Gemini.
+    """
     acilis = en_erken_acilis(model_sirasi, l5)
     log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar(l5)),
         time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
@@ -999,8 +1044,14 @@ def gemini_oturumu_yaz(sid):
     yol = gemini_oturum_yolu(sid)
     if yol:
         os.makedirs(os.path.dirname(yol), exist_ok=True)
-        with open(yol, "a"):
-            pass
+        try:
+            import gemini_kopru
+            hesap = gemini_kopru.ACCOUNT
+        except ImportError:
+            hesap = ""
+        # The marker names the Antigravity account so a resume uses the same one.
+        with open(yol, "w") as fh:
+            fh.write(hesap)
 
 
 @contextmanager
@@ -1021,7 +1072,7 @@ class GeminiyeGec:
 
 
 def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
-    from gemini_kopru import UnsupportedClaudeOptions, command, translate
+    from gemini_kopru import DisabledAccountSession, UnsupportedClaudeOptions, command, translate
 
     cocuk = None
     onceki_kota = oku("gemini.dolu")
@@ -1037,11 +1088,21 @@ def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, durdur)
     try:
-        with command(GEMINI_BIN, args, DURUM, gemini_session,
+        try:
+            with open(SINIRLAR) as fh:
+                rol = ajan_rolu(json.load(fh))
+        except (OSError, ValueError):
+            rol = None
+        with command(GEMINI_BIN, args, DURUM, gemini_session, rol,
                      istem.metin if istem else None) as (argv, stdin):
             env = dict(os.environ)
             env.pop("MEMORY_API_KEY", None)
             env.pop("CLAUDE_CONFIG_DIR", None)
+            import gemini_kopru
+            if gemini_kopru.ACCOUNT_HOME:
+                env["HOME"] = gemini_kopru.ACCOUNT_HOME
+                ensure_account_keychain(gemini_kopru.ACCOUNT_HOME, env)
+            log("KOPRU hesap=%s model=%s" % (gemini_kopru.ACCOUNT, gemini_kopru.MODEL))
             cocuk = subprocess.Popen(argv, env=env, stdin=stdin, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, errors="replace")
             with cocuk.stdout:
@@ -1050,6 +1111,14 @@ def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
         if sonuc.get("session_id"):
             gecis("gemini", "bütün Claude hesapları dolu")
         if kota:
+            import gemini_kopru
+            stamp = os.path.basename(gemini_kopru.quota_stamp(DURUM, gemini_kopru.MODEL))
+            dolu_yaz(stamp, simdi() + (saniye or 3600))
+            log("KOPRU KOTA hesap=%s model=%s" % (gemini_kopru.ACCOUNT, gemini_kopru.MODEL))
+            if gemini_kopru.any_open(DURUM):
+                # Another bridge account or model is still open: let Paperclip retry soon.
+                kota_satiri(simdi() + 60)
+                return 1
             if saniye:
                 gemini_acilis = simdi() + saniye
                 with gemini_durum_yazimi():
@@ -1073,6 +1142,10 @@ def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
                     yaz("gemini.dolu", 0)
         emit(sonuc)
         return int(sonuc["is_error"])
+    except DisabledAccountSession:
+        from gemini_kopru import result
+        emit(result("No conversation found with session id: account disabled by owner.", True))
+        return 1
     except UnsupportedClaudeOptions:
         sys.stderr.write("Gemini fallback cannot preserve the supplied Claude options\n")
         kota_satiri(claude_acilis)
@@ -1089,6 +1162,97 @@ def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
             except subprocess.TimeoutExpired:
                 cocuk.kill()
                 cocuk.wait()
+
+
+HEPSI_DOLU_ISARET = "hepsi-dolu.bildirildi"
+KART_ZAMAN_ASIMI = 5  # seconds; the card must never hold a run for long
+TR_AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
+            "Eylül", "Ekim", "Kasım", "Aralık"]
+TR_GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+
+
+def tr_saat(epoch):
+    """Turkish date for people, e.g. "1 Aralık 2026 Salı günü saat 04:10"."""
+    dt = datetime.fromtimestamp(epoch, ZoneInfo(TZ)) if ZoneInfo else datetime.fromtimestamp(epoch)
+    return "%d %s %d %s günü saat %02d:%02d" % (
+        dt.day, TR_AYLAR[dt.month - 1], dt.year, TR_GUNLER[dt.weekday()], dt.hour, dt.minute)
+
+
+def nobet_isi():
+    """Watch task from the limits file, or None. Never raises."""
+    try:
+        with open(SINIRLAR) as fh:
+            ayar = json.load(fh).get("hepsi_dolu_karti") or {}
+        is_kimligi = ayar.get("nobet_isi")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if isinstance(is_kimligi, str) and re.fullmatch(r"[A-Za-z]+-\d+|[0-9a-fA-F-]{36}", is_kimligi):
+        return is_kimligi
+    return None
+
+
+def kart_govdesi(acilis):
+    saat = tr_saat(acilis)
+    soru = ("Bütün Claude hesapları dolu. Ajanlar şu an çalışamıyor. "
+            "En erken açılış %s. Bu saate kadar havuz yeni kart açmaz. "
+            "Ne yapılmasını istiyorsunuz? Örneğin açılışı bekleyin ya da yeni hesap ekleyin." % saat)
+    return {
+        "kind": "ask_user_questions",
+        "idempotencyKey": "havuz:hepsi-dolu:%d" % acilis,
+        "title": "Bütün Claude hesapları dolu",
+        "resolverPolicy": "human_only",
+        "continuationPolicy": "wake_assignee",
+        "payload": {"version": 1, "questionSet": {
+            "schema": "paperclip.question_set.v1",
+            "questions": [{"id": "karar", "prompt": soru, "required": True, "answerMode": "text"}],
+        }},
+    }
+
+
+class YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: the agent key must never travel to another address."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def hepsi_dolu_karti_ac(acilis):
+    """Open one question card on the watch task. Only logs on failure. Never raises.
+
+    Callers use it only without Gemini and after the quota line is written.
+    """
+    try:
+        is_kimligi = nobet_isi()
+        adres = (os.environ.get("PAPERCLIP_API_URL") or "").rstrip("/")
+        anahtar = os.environ.get("PAPERCLIP_API_KEY") or ""
+        if not is_kimligi or not adres or not anahtar:
+            return
+        if urllib.parse.urlsplit(adres).scheme not in ("http", "https"):
+            log("HEPSI DOLU KART HATASI adres http ya da https degil")
+            return
+        if adres.endswith("/api"):
+            adres = adres[:-4]
+        os.makedirs(DURUM, exist_ok=True)
+        with open(os.path.join(DURUM, ".bildirim-kilit"), "w") as kilit:
+            fcntl.flock(kilit, fcntl.LOCK_EX)
+            if oku(HEPSI_DOLU_ISARET) > simdi():
+                return
+            basliklar = {"Authorization": "Bearer " + anahtar, "Content-Type": "application/json"}
+            if os.environ.get("PAPERCLIP_RUN_ID"):
+                basliklar["X-Paperclip-Run-Id"] = os.environ["PAPERCLIP_RUN_ID"]
+            istek = urllib.request.Request(
+                "%s/api/issues/%s/interactions" % (adres, urllib.parse.quote(is_kimligi, safe="")),
+                data=json.dumps(kart_govdesi(acilis)).encode(), headers=basliklar, method="POST")
+            acici = urllib.request.build_opener(YonlendirmeYok())
+            with acici.open(istek, timeout=KART_ZAMAN_ASIMI) as yanit:
+                kod = yanit.status
+            yaz(HEPSI_DOLU_ISARET, acilis)
+            log("HEPSI DOLU KART ACILDI is=%s http=%s sonraki_kart=%s" % (
+                is_kimligi, kod, time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis))))
+    except urllib.error.HTTPError as e:
+        log("HEPSI DOLU KART HATASI http=%s" % e.code)
+    except Exception as e:  # the card must never change the run; the message never holds the key
+        log("HEPSI DOLU KART HATASI %s" % type(e).__name__)
 
 
 def zaman_metni(epoch):
@@ -1246,6 +1410,7 @@ def calis():
         if GEMINI:
             return gemini_calistir(args, acilis, gemini_session)
         kota_satiri(acilis)
+        hepsi_dolu_karti_ac(acilis)
         return HEPSI_DOLU_KODU
 
     temel_args = args
@@ -1264,6 +1429,8 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
 
     Returns the exit code, (account, model) to switch, or GeminiyeGec to go on with Gemini.
     """
+    if n == "01":
+        raise PermissionError("Account 01 is disabled by the owner")
     sid = arg_degeri(args[:args.index("--") if "--" in args else len(args)], "--resume", "-r")
 
     if istenen and model != istenen:
@@ -1467,6 +1634,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
     # Without Gemini only a held quota result is rewritten; anything already written stays as it is.
     normalize_quota = (son_sonuc is not None and hata and LIMIT_RE.search(metin)
                        and (GEMINI or bekleyen_kota is not None))
+    kart_gerekli = False
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -1489,6 +1657,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
                     return GeminiyeGec(acilis)
                 if not GEMINI:
                     kod = HEPSI_DOLU_KODU
+                    kart_gerekli = True
             elif gecis_adayi:
                 log("hesap=%s SINIRDA; ayni calismada hesap=%s model=%s ile devam" % (
                     n, yeni_n, yeni_model or "varsayilan"))
@@ -1509,6 +1678,8 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
             basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
         else:
             emit(son_sonuc)
+    if kart_gerekli:  # after the quota line (design AJA-4267 section 7)
+        hepsi_dolu_karti_ac(en_erken_acilis(model_sirasi, l5))
     return kod
 
 

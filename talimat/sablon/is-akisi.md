@@ -28,3 +28,13 @@ OODA ile durumu gözleyin ve sıradaki adımı seçin.
 Kobetsu Kaizen ile ölçülen en büyük kayba odaklanın.
 PDCA ile düzeltmeden önce ve sonra aynı ölçümü yapın.
 Sonucu mevcut işe yazın. Ayrı görev veya rapor açmayın.
+
+### Bir PR için ayrı tören işi açılmaz
+
+Bu kural proje sahibinin 2 Aralık 2026 Çarşamba günkü kararıdır. Kaynak iş AJA-6303 kaydıdır. Proje sahibi şunu söyledi: aynı iş yeniden yapılmaz.
+
+Bir PR için ayrı görev açmayın. Kayıt, QA ve kabul ayrı görev değildir. Yazar satırı ve SecOps incelemesi de ayrı görev değildir.
+
+Bu işler asıl işin alt adımıdır. Alt adımları aynı işin içinde yapın.
+
+Kayıtları araç yazar. Kayıtları PR içine de yazabilirsiniz.
