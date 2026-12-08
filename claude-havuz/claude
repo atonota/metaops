@@ -1547,7 +1547,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
     # Without Gemini only a held quota result is rewritten; anything already written stays as it is.
     normalize_quota = (son_sonuc is not None and hata and LIMIT_RE.search(metin)
                        and (GEMINI or bekleyen_kota is not None))
-    kart_acilis = None
+    kart_gerekli = False
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -1564,10 +1564,10 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
         if kod != 128 + signal.SIGTERM:
             yeni_n, yeni_model = sec(model_sirasi, sid, kullanim_kaydet=gecis_adayi, l5=l5)
             if yeni_n is None:
-                hepsi_dolu_acilis = hepsi_dolu_bildir(model_sirasi, l5)
+                hepsi_dolu_bildir(model_sirasi, l5)
                 if not GEMINI:
                     kod = HEPSI_DOLU_KODU
-                    kart_acilis = hepsi_dolu_acilis
+                    kart_gerekli = True
             elif gecis_adayi:
                 log("hesap=%s SINIRDA; ayni calismada hesap=%s model=%s ile devam" % (
                     n, yeni_n, yeni_model or "varsayilan"))
@@ -1588,8 +1588,8 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
             basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
         else:
             emit(son_sonuc)
-    if kart_acilis is not None:  # after the quota line (design AJA-4267 section 7)
-        hepsi_dolu_karti_ac(kart_acilis)
+    if kart_gerekli:  # after the quota line (design AJA-4267 section 7)
+        hepsi_dolu_karti_ac(en_erken_acilis(model_sirasi, l5))
     return kod
 
 
