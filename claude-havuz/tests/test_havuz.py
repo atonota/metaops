@@ -1221,15 +1221,28 @@ class SahtePaperclip:
                 uzunluk = int(self.headers.get("Content-Length") or 0)
                 govde = self.rfile.read(uzunluk).decode()
                 dis.istekler.append({"yol": self.path, "basliklar": dict(self.headers), "govde": json.loads(govde)})
+                if dis.kanca:
+                    dis.kanca()
                 self.send_response(dis.kod)
+                if dis.yonlendir:
+                    self.send_header("Location", dis.yonlendir)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"id": "sahte-kart", "status": "pending"}')
+
+            def do_GET(self):
+                dis.istekler.append({"yol": self.path, "basliklar": dict(self.headers), "govde": None})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b"{}")
 
             def log_message(self, *a):
                 pass
 
         self.kod = kod
+        self.yonlendir = None  # Location header value, sent with self.kod
+        self.kanca = None  # called while a POST is being handled
         self.sunucu = http.server.HTTPServer(("127.0.0.1", 0), Isleyici)
         self.adres = "http://127.0.0.1:%d" % self.sunucu.server_address[1]
         self.is_parcacigi = threading.Thread(target=self.sunucu.serve_forever, daemon=True)
@@ -1360,6 +1373,110 @@ class HepsiDoluKarti(PoolFixture):
               "PAPERCLIP_API_KEY": self.ANAHTAR}
         p = self.run_pool("--print", "--model", "claude-fable-5-2", extra=ek)
         self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.pc.istekler, [])
+
+    # ProPR review of PR 51 (AJA-7321): Gemini, order of the quota line, address scheme and redirects.
+    LIMIT_5H = "You've hit your 5-hour limit · resets 3am (Europe/Istanbul)"
+
+    def gemini_ek(self):
+        return {"CLAUDE_HAVUZ_GEMINI": "1", "GEMINI_GERCEK_BIN": os.path.join(HERE, "sahte_agy.py"),
+                "FAKE_AGY_RECORD": os.path.join(self.root, "agy.jsonl"), "PAPERCLIP_TASK_ID": "sahte-is"}
+
+    def run_limit(self, extra=None):
+        """One free account hits its limit during the run: the 'calistir' path."""
+        ek = {"CLAUDE_HAVUZ_SINIRLAR": self.config(), "CLAUDE_HAVUZ_GEMINI": "0",
+              "CLAUDE_HAVUZ_HESAPLAR": "02", "CLAUDE_HAVUZ_SIRA": "02",
+              "PAPERCLIP_API_URL": self.pc.adres, "PAPERCLIP_API_KEY": self.ANAHTAR,
+              "PAPERCLIP_RUN_ID": "sahte-calisma", "PAPERCLIP_AGENT_ID": "sahte-ajan"}
+        ek.update(extra or {})
+        return self.run_pool("--print", "--output-format", "stream-json", "--model", "claude-fable-5-2",
+                             "--", "x", scenario="limit:" + self.LIMIT_5H, extra=ek)
+
+    def stdout_at_request(self, calistir):
+        """Run the pool with stdout in a file; return (run, stdout as it was when the card request arrived)."""
+        yol = os.path.join(self.root, "stdout.txt")
+        anlik = []
+
+        def kanca():
+            with open(yol) as fh:
+                anlik.append(fh.read())
+
+        self.pc.kanca = kanca
+        gercek = subprocess.run
+
+        def dosyaya(komut, **kw):
+            kw.pop("capture_output", None)
+            with open(yol, "w") as cikti:
+                return gercek(komut, stdout=cikti, stderr=subprocess.PIPE, **kw)
+
+        subprocess.run = dosyaya
+        try:
+            p = calistir()
+        finally:
+            subprocess.run = gercek
+        self.assertEqual(len(anlik), 1, self.log_metni())
+        return p, anlik[0]
+
+    def assert_quota_line(self, metin):
+        sonuclar = [json.loads(s) for s in metin.splitlines() if s.strip()]
+        sonuclar = [o for o in sonuclar if o.get("type") == "result"]
+        self.assertEqual(len(sonuclar), 1, "the quota line is written before the card request leaves")
+        self.assertTrue(sonuclar[0]["is_error"])
+        self.assertRegex(sonuclar[0]["result"], r"hit your .*limit")
+
+    def test_12h_gemini_on_at_start_opens_no_card(self):
+        p = self.run_full(extra=self.gemini_ek())
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "agy.jsonl")), "the run moved to Gemini")
+        self.assertEqual(self.pc.istekler, [], "agents still work with Gemini: no card")
+        self.assertIsNone(self.marker(self.ISARET))
+
+    def test_12i_gemini_on_limit_during_run_opens_no_card(self):
+        self.run_limit(extra=self.gemini_ek())
+        self.assertIn("HEPSI DOLU", self.log_metni())
+        self.assertEqual(self.pc.istekler, [])
+        self.assertIsNone(self.marker(self.ISARET))
+
+    def test_12j_quota_line_is_written_before_the_card_request_at_start(self):
+        p, anlik = self.stdout_at_request(self.run_full)
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
+        self.assert_quota_line(anlik)
+
+    def test_12k_quota_line_is_written_before_the_card_request_during_run(self):
+        p, anlik = self.stdout_at_request(self.run_limit)
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU)
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assert_quota_line(anlik)
+
+    def test_12l_redirect_is_not_followed_and_writes_no_marker(self):
+        hedef = SahtePaperclip()
+        self.addCleanup(hedef.kapat)
+        for kod in (301, 302, 303, 307, 308):
+            with self.subTest(kod=kod):
+                self.pc.istekler.clear()
+                self.pc.kod, self.pc.yonlendir = kod, hedef.adres + "/baska"
+                referans = self.run_full(is_kimligi=None)
+                p = self.run_full()
+                self.assertEqual(len(self.pc.istekler), 1)
+                self.assertEqual(hedef.istekler, [], "the key must not travel to the redirect target")
+                self.assertIsNone(self.marker(self.ISARET), "no card was opened: no marker")
+                self.assertIn("HEPSI DOLU KART HATASI", self.log_metni())
+                self.assertEqual((p.returncode, p.stdout, p.stderr),
+                                 (referans.returncode, referans.stdout, referans.stderr))
+
+    def test_12m_address_must_be_http_or_https(self):
+        kok = os.path.join(self.root, "dosya-adresi")
+        os.makedirs(os.path.join(kok, "api", "issues", "AJA-4264"))
+        with open(os.path.join(kok, "api", "issues", "AJA-4264", "interactions"), "w") as fh:
+            fh.write("{}")
+        referans = self.run_full(is_kimligi=None)
+        for adres in ("file://" + kok, "ftp://127.0.0.1:9", "127.0.0.1:9", "HTTPX://127.0.0.1:9"):
+            with self.subTest(adres=adres):
+                p = self.run_full(adres=adres)
+                self.assertIsNone(self.marker(self.ISARET))
+                self.assertIn("HEPSI DOLU KART HATASI adres", self.log_metni())
+                self.assertEqual((p.returncode, p.stdout, p.stderr),
+                                 (referans.returncode, referans.stdout, referans.stderr))
         self.assertEqual(self.pc.istekler, [])
 
 

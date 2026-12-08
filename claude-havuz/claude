@@ -91,7 +91,9 @@ Markers in <dir>/durum:
 
 All accounts full (design AJA-4267 section 7, AJA-4526): when the pool writes
 "HEPSI DOLU" it opens one question card on the watch task named in the limits
-file ("hepsi_dolu_karti.nobet_isi"). The request uses the run's own agent key
+file ("hepsi_dolu_karti.nobet_isi"). With CLAUDE_HAVUZ_GEMINI=1 no card is
+opened: agents still work. The quota line is written first; the request leaves
+after it. The address must be http or https and a redirect is an error. The request uses the run's own agent key
 (PAPERCLIP_API_URL, PAPERCLIP_API_KEY, PAPERCLIP_RUN_ID), never a board key.
 The marker holds the earliest reopening time; no second card is opened before
 it. A failed request is only logged; the run's output and exit code stay the
@@ -920,7 +922,10 @@ class Istem:
 
 
 def hepsi_dolu_bildir(model_sirasi, l5):
-    """Every Claude account is full: log, write durum/hepsi-dolu, stderr and the watch card."""
+    """Every Claude account is full: log, write durum/hepsi-dolu and the stderr line.
+
+    The caller opens the watch card (hepsi_dolu_karti_ac) after the quota line, and only without Gemini.
+    """
     acilis = en_erken_acilis(model_sirasi, l5)
     log("HEPSI DOLU sira=%s en_erken=%s ajan=%s" % (" ".join(hesaplar(l5)),
         time.strftime("%Y-%m-%d %H:%M", time.localtime(acilis)), os.environ.get("PAPERCLIP_AGENT_ID", "yok")))
@@ -930,7 +935,6 @@ def hepsi_dolu_bildir(model_sirasi, l5):
         log("HEPSI DOLU dosyasi yazilamadi: %s" % e)
     sys.stderr.write("CLAUDE_HAVUZ_HEPSI_DOLU en_erken=%d\n" % int(acilis))
     sys.stderr.flush()
-    hepsi_dolu_karti_ac(acilis)
     return acilis
 
 
@@ -1125,13 +1129,26 @@ def kart_govdesi(acilis):
     }
 
 
+class YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: the agent key must never travel to another address."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def hepsi_dolu_karti_ac(acilis):
-    """Open one question card on the watch task. Only logs on failure. Never raises."""
+    """Open one question card on the watch task. Only logs on failure. Never raises.
+
+    Callers use it only without Gemini and after the quota line is written.
+    """
     try:
         is_kimligi = nobet_isi()
         adres = (os.environ.get("PAPERCLIP_API_URL") or "").rstrip("/")
         anahtar = os.environ.get("PAPERCLIP_API_KEY") or ""
         if not is_kimligi or not adres or not anahtar:
+            return
+        if urllib.parse.urlsplit(adres).scheme not in ("http", "https"):
+            log("HEPSI DOLU KART HATASI adres http ya da https degil")
             return
         if adres.endswith("/api"):
             adres = adres[:-4]
@@ -1146,7 +1163,8 @@ def hepsi_dolu_karti_ac(acilis):
             istek = urllib.request.Request(
                 "%s/api/issues/%s/interactions" % (adres, urllib.parse.quote(is_kimligi, safe="")),
                 data=json.dumps(kart_govdesi(acilis)).encode(), headers=basliklar, method="POST")
-            with urllib.request.urlopen(istek, timeout=KART_ZAMAN_ASIMI) as yanit:
+            acici = urllib.request.build_opener(YonlendirmeYok())
+            with acici.open(istek, timeout=KART_ZAMAN_ASIMI) as yanit:
                 kod = yanit.status
             yaz(HEPSI_DOLU_ISARET, acilis)
             log("HEPSI DOLU KART ACILDI is=%s http=%s sonraki_kart=%s" % (
@@ -1312,6 +1330,7 @@ def calis():
         if GEMINI:
             return gemini_calistir(args, acilis, gemini_session)
         kota_satiri(acilis)
+        hepsi_dolu_karti_ac(acilis)
         return HEPSI_DOLU_KODU
 
     temel_args = args
@@ -1528,6 +1547,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
     # Without Gemini only a held quota result is rewritten; anything already written stays as it is.
     normalize_quota = (son_sonuc is not None and hata and LIMIT_RE.search(metin)
                        and (GEMINI or bekleyen_kota is not None))
+    kart_acilis = None
     if hata and LIMIT_RE.search(metin):
         acilis = acilis_zamani(metin)
         bitis = (acilis + TAMPON) if acilis else simdi() + VARSAYILAN_SURE
@@ -1544,9 +1564,10 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
         if kod != 128 + signal.SIGTERM:
             yeni_n, yeni_model = sec(model_sirasi, sid, kullanim_kaydet=gecis_adayi, l5=l5)
             if yeni_n is None:
-                hepsi_dolu_bildir(model_sirasi, l5)
+                hepsi_dolu_acilis = hepsi_dolu_bildir(model_sirasi, l5)
                 if not GEMINI:
                     kod = HEPSI_DOLU_KODU
+                    kart_acilis = hepsi_dolu_acilis
             elif gecis_adayi:
                 log("hesap=%s SINIRDA; ayni calismada hesap=%s model=%s ile devam" % (
                     n, yeni_n, yeni_model or "varsayilan"))
@@ -1567,6 +1588,8 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
             basarili_satir_yaz(json.dumps(son_sonuc) + "\n")
         else:
             emit(son_sonuc)
+    if kart_acilis is not None:  # after the quota line (design AJA-4267 section 7)
+        hepsi_dolu_karti_ac(kart_acilis)
     return kod
 
 
