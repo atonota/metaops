@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import pr_karar  # noqa: E402
 
-VERSION = "1.2.13"
+VERSION = "1.2.14"
 
 
 def rule_file():

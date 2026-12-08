@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.13. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.14. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -542,6 +542,20 @@ Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
 Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
 Bu ayar kapalıyken de ileri düzeltme için aynı koşullar geçerlidir.
 
+Betik ileri düzeltmenin dosyalarını da denetler.
+
+- İleri düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez.
+- İleri düzeltme test dosyasını silmez.
+- İleri düzeltme teste atlama işareti eklemez.
+- İleri düzeltme korunan CI girdisini silmez ve adını değiştirmez.
+- İleri düzeltme korunan CI girdisine dokunabilir. Örneğin `dev/security/**` yolundaki bir dosyayı değiştirebilir.
+- İleri düzeltme test dosyasındaki satırı değiştirebilir.
+- Bu iki durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır.
+- Bu koşul düzeltmeli geri alma yolundaki koşulla aynıdır.
+- İleri düzeltme test dosyasını kısaltmaz. Silinen satır sayısı eklenen satır sayısını geçmez.
+- Onay yoksa ya da betik onayı okuyamazsa K-16 sürer.
+- GitHub dosya farkını tam vermezse K-16 sürer.
+
 ### K-17
 
 Bu kural şu koşulda çalışır:
@@ -808,5 +822,6 @@ ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağı
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
 - 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
 - 1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).
-- 1.2.12 (AJA-6474): Karar betiği yazar kayıtlarını yeni varsayılan yoldan okur. `BIRLESTIRME_PR_KAYITLARI` değişkeni yoksa betik `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur. Eski yol `~/.config/metaops/birlestirme/pr-kayitlari.json` yoluydu. Eski dosya silinmedi. Kaynak bulgu AJA-6467 kaydıdır (PR 80).
-- 1.2.13 (AJA-6660): Birleşme adımının 4. işi iş akışı koşularını da denetler. `pr_karar.py ana-ci` komutu birleşme commit'inin bekleyen koşusunu görür. Koşu bitene kadar komut sonucu bekler (PR 88).
+- 1.2.12 (AJA-7376): K-16 ileri düzeltme koşulu değişti. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Koşul `secops-onay` etiketi ve son commit'teki başarılı `secops/approval` durumudur. Bu koşul düzeltmeli geri alma yoluyla aynıdır. Test dosyası kısalamaz. CI dosyası, test silme, atlama işareti ve korunan girdiyi silme yasakları sürer. Onay yoksa ya da betik onayı okuyamazsa eski davranış sürer. Karar Team SAFe RTE'nindir (AJA-7363). Kilit corecore PR #308 ile bildirildi.
+- 1.2.13 (AJA-6474): Karar betiği yazar kayıtlarını yeni varsayılan yoldan okur. `BIRLESTIRME_PR_KAYITLARI` değişkeni yoksa betik `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur. Eski yol `~/.config/metaops/birlestirme/pr-kayitlari.json` yoluydu. Eski dosya silinmedi. Kaynak bulgu AJA-6467 kaydıdır (PR 80).
+- 1.2.14 (AJA-6660): Birleşme adımının 4. işi iş akışı koşularını da denetler. `pr_karar.py ana-ci` komutu birleşme commit'inin bekleyen koşusunu görür. Koşu bitene kadar komut sonucu bekler (PR 88).
