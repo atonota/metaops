@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.12. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.14. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -823,3 +823,5 @@ ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağı
 - 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
 - 1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).
 - 1.2.12 (AJA-7376): K-16 ileri düzeltme koşulu değişti. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Koşul `secops-onay` etiketi ve son commit'teki başarılı `secops/approval` durumudur. Bu koşul düzeltmeli geri alma yoluyla aynıdır. Test dosyası kısalamaz. CI dosyası, test silme, atlama işareti ve korunan girdiyi silme yasakları sürer. Onay yoksa ya da betik onayı okuyamazsa eski davranış sürer. Karar Team SAFe RTE'nindir (AJA-7363). Kilit corecore PR #308 ile bildirildi.
+- 1.2.13 (AJA-6474): Karar betiği yazar kayıtlarını yeni varsayılan yoldan okur. `BIRLESTIRME_PR_KAYITLARI` değişkeni yoksa betik `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur. Eski yol `~/.config/metaops/birlestirme/pr-kayitlari.json` yoluydu. Eski dosya silinmedi. Kaynak bulgu AJA-6467 kaydıdır (PR 80).
+- 1.2.14 (AJA-6660): Birleşme adımının 4. işi iş akışı koşularını da denetler. `pr_karar.py ana-ci` komutu birleşme commit'inin bekleyen koşusunu görür. Koşu bitene kadar komut sonucu bekler (PR 88).
