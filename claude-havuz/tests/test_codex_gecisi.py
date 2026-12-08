@@ -83,14 +83,24 @@ class CodexBaslaticiTest(unittest.TestCase):
                 encoding="utf-8",
             )
             codex.chmod(0o700)
+            # Sahte havuz: çıkış kodunu ve gördüğü ayarı dosyadan verir.
+            pool = root / "havuz"
+            pool.write_text(
+                "#!/bin/sh\n"
+                'printf "%s %s\\n" "$CLAUDE_HAVUZ_GEMINI" "$*" >> "$CLAUDE_HAVUZ_DIR/havuz-acilan"\n'
+                'exit "$(cat "$CLAUDE_HAVUZ_DIR/havuz-kodu")"\n',
+                encoding="utf-8",
+            )
+            pool.chmod(0o700)
             command = [
                 sys.executable, "-B", SPEC.origin, "--probe", str(probe),
-                "--", "exec", "--json", "-",
+                "--pool", str(pool), "--", "exec", "--json", "-",
             ]
             env = {**os.environ, "CLAUDE_HAVUZ_DIR": str(root)}
 
-            # Codex 02 dolu: başka program açılmaz, çıkış Codex kota biçimindedir.
+            # Codex 02, Claude ve Gemini dolu: çıkış Codex kota biçimindedir.
             (root / "state").write_text("subscription_wait", encoding="utf-8")
+            (root / "havuz-kodu").write_text("75", encoding="utf-8")
             result = subprocess.run(
                 command, input="örnek iş", capture_output=True, text=True,
                 env=env, timeout=5,
@@ -100,6 +110,11 @@ class CodexBaslaticiTest(unittest.TestCase):
             self.assertRegex(result.stderr, PAPERCLIP_CODEX_QUOTA_RE)
             self.assertNotIn("provider_limit_wait", result.stderr)
             self.assertFalse((root / "acilan").exists())
+            # Havuz Gemini geçişi açık olarak ve Claude seçenekleriyle açılır.
+            self.assertEqual(
+                (root / "havuz-acilan").read_text().strip(),
+                "1 --print --output-format stream-json --verbose",
+            )
 
             # Kota açılınca yeni çalışma Codex 02 ile başlar.
             (root / "state").write_text("available", encoding="utf-8")
