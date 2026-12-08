@@ -26,6 +26,8 @@ CANLI_KURULUM_BASLIK = "### RM için ek kural: canlı kurulum"
 CANLI_KURULUM_YOL = "/kurulum/canli-kurulum-kurali.md"
 HAVUZ_AYARI_BASLIK = "### RTE için ek kural: havuz ayarı"
 HAVUZ_AYARI_YOL = "/claude-havuz/havuz-ayari-kurali.md"
+NOBET_BASLIK = "### RTE için ek kural: nöbet görevi"
+NOBET_KOMUT = "python3 -I {metaops}/nobet/nobet.py"
 BEKLENEN_SAYI = 47
 KURALLAR = os.path.join(os.path.dirname(ROOT), "paperclip", "kurallar")
 # Ortak kesin kurallar (AJA-6888). Sıra, kesin_kurallar_ekle.py betiğindeki sıradır.
@@ -244,6 +246,37 @@ class Uretim(unittest.TestCase):
 
     def test_havuz_ayari_bolumu_yalniz_rte_dosyasinda(self):
         self._rol_bolumu(HAVUZ_AYARI_BASLIK, HAVUZ_AYARI_YOL, "team-safe-rte")
+
+    def test_nobet_bolumu_yalniz_rte_dosyasinda(self):
+        # AJA-4279: nöbet görevi yalnız RTE talimatında durur.
+        with open(ORNEK, encoding="utf-8") as fh:
+            metaops = json.load(fh)["degiskenler"]["METAOPS_DIZINI"]
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            satirlar = metin.split("\n")
+            if os.path.basename(os.path.dirname(yol)) != "team-safe-rte":
+                self.assertNotIn(NOBET_BASLIK, satirlar, yol)
+                self.assertNotIn("nobet/nobet.py", metin, yol)
+                self.assertNotIn("hepsi-dolu.bildirildi", metin, yol)
+                continue
+            self.assertEqual(satirlar.count(NOBET_BASLIK), 1, yol)
+            # Bölüm "Bekleme kuralı" bölümünün ekidir. Sonraki "## " başlığında biter.
+            bas = satirlar.index(NOBET_BASLIK)
+            self.assertLess(satirlar.index(BEKLEME_BASLIK), bas, yol)
+            son = next(i for i in range(bas + 1, len(satirlar)) if satirlar[i].startswith("## "))
+            self.assertEqual(
+                [s for s in satirlar[satirlar.index(BEKLEME_BASLIK) + 1:bas] if s.startswith("## ")], [], yol
+            )
+            bolum = "\n".join(satirlar[bas:son])
+            self.assertIn(NOBET_KOMUT.format(metaops=metaops), bolum, yol)
+            self.assertIn('"DİKKAT"', bolum, yol)
+            # Tek kart kuralı: kartı havuz açar, RTE ikinci kartı açmaz.
+            self.assertIn("durum/hepsi-dolu.bildirildi", bolum, yol)
+            self.assertIn("yeni kart açmaz", bolum, yol)
+            self.assertIn("durum/01.olcum", bolum, yol)
+            self.assertIn("yalnız okur", bolum, yol)
+            self.assertIn("Zamanlanmış iş kurmayın.", bolum, yol)
 
 
 class ParcaGuvenligi(unittest.TestCase):
