@@ -2,7 +2,9 @@
 """Generate PR author records, write one record line, or freeze a transition list."""
 import argparse
 from collections import defaultdict
+import contextlib
 from datetime import datetime, timezone
+import fcntl
 import functools
 import json
 import os
@@ -10,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,10 +29,41 @@ ISSUE = re.compile(r"(?<![a-zA-Z0-9])AJA-[1-9][0-9]*(?![a-zA-Z0-9])")
 CLAIM = re.compile(r"PR-YAZAR (\S+) ([0-9a-f]{40})")
 MARKER = re.compile(r"(PR-YAZAR|PR-KABUL) (\S+) ([0-9a-f]{40})")
 LINES = ("PR-YAZAR", "PR-KABUL", "K-18")
+LOCK_WAIT_SECONDS = 600
+LOCK_POLL_SECONDS = 0.05
+LOCKED = ("Kayıt yazılmadı. Kayıt dosyasını başka bir çalışma kullanıyor. "
+          "O çalışma bitince komutu yeniden çalıştırın.\n")
 
 
 class LineError(Exception):
     """The tool refuses to write a record line. The message tells the agent why."""
+
+
+class LockTimeout(OSError):
+    """Another run kept the registry lock for too long. The file stays as it was."""
+
+
+@contextlib.contextmanager
+def registry_lock(path):
+    """Let one run at a time read, rebuild and write the registry (AJA-7032).
+
+    The lock sits on a file next to the registry, because every write replaces the
+    registry file itself. The system frees the lock when the run ends or dies.
+    """
+    descriptor = os.open(path.with_name(path.name + ".kilit"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LockTimeout("registry lock is taken") from None
+                time.sleep(LOCK_POLL_SECONDS)
+        yield
+    finally:
+        os.close(descriptor)
 
 
 def read_issue(read, identifier, company):
@@ -125,8 +159,18 @@ def valid_record(record):
     )
 
 
-def build_records(pulls, existing, company, committers, read, *, freeze=True):
+def build_records(pulls, existing, company, committers, read, *, freeze=True, repos=None):
+    """Rebuild the records of the open pull requests in `pulls`.
+
+    `repos` names the repositories of this run. Records of every other repository stay
+    as they are (AJA-7032). A named repository also covers its earlier names.
+    """
     registry = {key: existing[key] for key in ("ci_inputs", "check_aliases") if key in existing}
+    if repos is not None:
+        named = {name.lower() for repo in repos for name in marker_repository_names(repo)}
+        registry.update(
+            (key, record) for key, record in existing.items()
+            if "#" in key and key.rpartition("#")[0].lower() not in named)
     transition = {}
 
     def read_run(run_id):
@@ -290,13 +334,14 @@ def registry_line(repo, pr, existing, company, committers, read):
 
 
 def write_registry_line(path, repo, pr, company, committers, read):
-    with path.open(encoding="utf-8") as source:
-        existing = json.load(source)
-    if not isinstance(existing, dict):
-        raise ValueError("RTE kayıt dosyasının biçimi geçersiz.")
-    updated, changed = registry_line(repo, pr, existing, company, committers, read)
-    if changed:
-        write_json(path, updated)
+    with registry_lock(path):
+        with path.open(encoding="utf-8") as source:
+            existing = json.load(source)
+        if not isinstance(existing, dict):
+            raise ValueError("RTE kayıt dosyasının biçimi geçersiz.")
+        updated, changed = registry_line(repo, pr, existing, company, committers, read)
+        if changed:
+            write_json(path, updated)
     return changed
 
 
@@ -441,19 +486,25 @@ def main():
         if not all((api, key, company)):
             raise ValueError("Paperclip bağlantı bilgisi eksik.")
         read = paperclip_reader(api, key)
-        with registry_path.open(encoding="utf-8") as source:
-            existing = json.load(source)
-        if not isinstance(existing, dict):
-            raise ValueError("RTE kayıt dosyasının biçimi geçersiz.")
         committers = {agent for team in load_settings()["committer_teams"].values() for agent in team}
-        registry, transition = build_records(
-            open_pulls(args.repos), existing, company, committers, read,
-            freeze=transition_path is not None,
-        )
-        if transition_path is not None:
-            write_json(transition_path, transition, once=True)
-        else:
-            write_json(registry_path, registry)
+        # Only a run that writes the registry takes its lock, from the read to the write.
+        lock = (registry_lock(registry_path) if transition_path is None
+                else contextlib.nullcontext())
+        with lock:
+            with registry_path.open(encoding="utf-8") as source:
+                existing = json.load(source)
+            if not isinstance(existing, dict):
+                raise ValueError("RTE kayıt dosyasının biçimi geçersiz.")
+            registry, transition = build_records(
+                open_pulls(args.repos), existing, company, committers, read,
+                freeze=transition_path is not None, repos=args.repos,
+            )
+            if transition_path is not None:
+                write_json(transition_path, transition, once=True)
+            else:
+                write_json(registry_path, registry)
+    except LockTimeout:
+        parser.exit(1, LOCKED)
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         parser.exit(1, "Kayıt yazılamadı. Dosyaları ve salt okunur erişimi kontrol edin.\n")
 
@@ -502,6 +553,8 @@ def write_one_line(parser, args):
         print(f"{body} {'yazıldı' if posted else 'zaten yazılmış'}.")
     except LineError as error:
         parser.exit(1, f"Satır yazılmadı. {error}\n")
+    except LockTimeout:
+        parser.exit(1, LOCKED)
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         parser.exit(1, "Satır yazılmadı. Paperclip erişimini ve dosyaları kontrol edin.\n")
 

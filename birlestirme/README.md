@@ -297,8 +297,13 @@ Salt okunur erişim yoksa RTE en dar yetkiyi belirler.
 
 RTE, var olan kayıt dosyasını betiğe verir.
 İlk kullanımda RTE dosyayı `{}` ile başlatabilir.
-RTE, her çalıştırmada kapsamdaki bütün depoları verir.
-Betik açık PR'ların yazar kayıtlarını günceller.
+RTE komuta bir ya da birden çok depo verir.
+Betik yalnız komuttaki depoların açık PR kayıtlarını günceller.
+Betik komuttaki deponun kapanmış PR kayıtlarını siler.
+Betik komutta olmayan deponun kayıtlarına dokunmaz.
+Örneğin komutta yalnız `atonota/safeboard` vardır. `karacaismail/frappesetup#164` kaydı dosyada aynen kalır.
+Komuttaki deponun eski adı da komutta sayılır. Örneğin `atonota/corecore` verilince `metafrappe/backend` kayıtları da yenilenir.
+Bu davranış AJA-7032 işiyle geldi. Eski betik komutta olmayan depoların kayıtlarını siliyordu.
 Son commit için geçerli yazar yorumu yoksa betik geçerli biçimdeki eski kaydı korur.
 Bağlı iş bilgisi eksikse betik yine eski kaydı korur.
 Eski commit için bulunan yazar yorumu kayıtla çelişirse betik kaydı siler.
@@ -320,6 +325,18 @@ Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
 RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
 Betik bağlantı hatasında mevcut dosyayı korur.
 RTE bu hatayı giderip kaydı yeniden üretir.
+
+### Kayıt dosyası kilitle yazılır
+
+Betik kayıt dosyasını kilitle yazar.
+Kilit, kayıt dosyasının yanındaki `.kilit` uzantılı dosyadır. Örneğin `pr-kayitlari.json.kilit` dosyasıdır.
+Betik kilidi dosyayı okumadan önce alır. Betik kilidi dosyayı yazdıktan sonra bırakır.
+`--satir K-18` seçeneği de aynı kilidi alır.
+İki çalışma aynı anda başlarsa ikinci çalışma birinci çalışmanın bitmesini bekler.
+Böylece bir çalışma diğer çalışmanın yazdığı kaydı silmez.
+Betik kilidi en çok 10 dakika bekler. Kilit açılmazsa betik dosyaya dokunmaz ve 1 koduyla çıkar.
+Çalışma yarıda kesilirse işletim sistemi kilidi bırakır.
+Kilit dosyasını silmeyin. Kilit dosyası boştur ve kayıt taşımaz.
 
 ### Kayıt satırını araç yazar
 
