@@ -25,7 +25,8 @@
       "ortak": "herkes-icin-kurallar"
     },
     {
-      "ortak": "bekleme-kurali"
+      "ortak": "bekleme-kurali",
+      "ek": "rte"
     },
     {
       "ortak": "co-authored-by"

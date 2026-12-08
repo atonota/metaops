@@ -48,6 +48,15 @@ Rol dosyası şu alanları taşır:
 - `{"ortak": "commit-pr", "ek": "committer"}` ortak metnin sonuna eki koyar.
 - `{"rol": "goreviniz"}` rolün klasöründeki Markdown dosyasını kullanır.
 
+## Yalnız RTE'ye giden ekler
+
+İki ek yalnız "Team SAFe RTE" dosyasına girer.
+
+- `commit-pr.ek.rte.md` havuz ayarı kuralıdır.
+- `bekleme-kurali.ek.rte.md` nöbet görevi kuralıdır. Kaynak iş AJA-4279 kaydıdır.
+
+Test, nöbet bölümünün başka hiçbir ajanın dosyasında olmadığını denetler.
+
 ## Değişkenler
 
 Şablonda değişken `{{AD}}` biçiminde yazılır.
