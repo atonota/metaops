@@ -195,3 +195,56 @@ Parola gerekiyorsa mevcut `.pgpass` dosyasını kullanın.
 Araç veritabanını salt okuma kipinde açar.
 
 Birim testi için `python3 -I -B -m unittest discover -s paperclip/tests -p test_maliyet_raporu.py` komutunu çalıştırın.
+
+## Açık engeli olmayan 'blocked' işleri açma (AJA-6979)
+
+`engelsiz_blocked.py` betiği, açık engeli olmayan 'blocked' işleri bulur. Güvenli olanları 'todo' yapar.
+
+### Sorun ve kök neden
+
+Bir ajan çalışması yarıda ölünce Paperclip işi 'blocked' yapar. Ölme nedeni kota (sağlayıcı aşırı yüklü, otomatik denemeler bitti) ya da modelin reddedilmesidir. Paperclip bu durumda işe bir engelleyen iş bağlamaz. Bunun yerine sahibi "board" olan bir açma kaydı (`unblockDescriptor`) yazar. Paperclip'in `routable-blocked` kuralı yalnız sahibi ajan olan kaydı uyandırır. Sahip "board" olunca hiçbir şey işi uyandırmaz. İş bağsız 'blocked'da takılır.
+
+Yani açık engeli olmayan 'blocked' iş, çoğu zaman gerçek bir engel değildir. Ölen bir çalışmanın kalıntısıdır. Kaynak kanıtı `@paperclipai/server` paketindeki `services/native-runtime/status-arbiter.js` dosyasıdır. Dosyadaki `native_provider_overloaded_exhausted` ve `native_provider_model_rejected` kararları işi 'blocked' yapar ve board sahipli kayıt bağlar.
+
+### Betiğin kuralı
+
+- Açık engel = `blocks` ilişkisinde engelleyeni olan ve o engelleyen 'done' ya da 'cancelled' olmayan iş.
+- Betik yalnız açık engeli olmayan 'blocked' işleri aday alır.
+- Her aday için Paperclip detay kaydını okur. Sunucunun `blockerAttention.unresolvedBlockerCount` değerini esas alır.
+- Açık engeli olan iş beklet. İnceleme bekleyen iş de (`reviewAttention`) beklet. Bu işler gerçek bir kapı bekler.
+- Kalan işleri 'todo' yapar. Her değişikliğe denetim yorumu ekler. Doğrudan veritabanına yazmaz, Paperclip API'sini (`PATCH /api/issues/{id}`) kullanır.
+- Betik varsayılan olarak deneme kipinde çalışır. Yazmak için `--yaz` verin.
+
+### Ölçüm
+
+Açık engeli olmayan 'blocked' iş sayısını betik raporlar. Hedef sıfırdır. Aynı sayıyı doğrudan veritabanı sorgusu da verir:
+
+```sql
+SELECT count(*) FROM issues i
+WHERE i.status = 'blocked'
+  AND NOT EXISTS (
+    SELECT 1 FROM issue_relations r
+    JOIN issues b ON b.id = r.issue_id
+    WHERE r.related_issue_id = i.id AND r.type = 'blocks'
+      AND b.status NOT IN ('done', 'cancelled'));
+```
+
+### Çalıştırma
+
+Deneme kipi (hiçbir iş değişmez, yalnız raporlar):
+
+```bash
+python3 -I paperclip/engelsiz_blocked.py --sirket <sirket-kimligi> --fark
+```
+
+Yazma kipi (güvenli adayları 'todo' yapar):
+
+```bash
+python3 -I paperclip/engelsiz_blocked.py --sirket <sirket-kimligi> --yaz
+```
+
+`PAPERCLIP_API_URL`, `PAPERCLIP_COMPANY_ID` ve `PAPERCLIP_API_KEY` değişkenleri bayrakların yerine geçer. Uzak adres HTTPS olmalıdır. Yerel adres `127.0.0.1` kabul edilir.
+
+Birim testi için `python3 -I -B -m unittest discover -s paperclip/tests -p test_engelsiz_blocked.py` komutunu çalıştırın.
+
+Not: Bu betik tek seferlik bir temizlik değildir. Pano sürekli yeni bağsız 'blocked' iş üretir çünkü kök neden Paperclip'in çalışma sonucu mantığındadır. Kalıcı çözüm Paperclip tarafındadır: işi 'blocked' yaparken board sahipli kayıt yerine gerçek engelleyen iş ya da ajan sahipli açma kaydı yazılmalıdır. O düzeltme gelene kadar bu betik düzenli çalıştırılır.
