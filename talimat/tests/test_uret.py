@@ -27,6 +27,14 @@ CANLI_KURULUM_YOL = "/kurulum/canli-kurulum-kurali.md"
 HAVUZ_AYARI_BASLIK = "### RTE için ek kural: havuz ayarı"
 HAVUZ_AYARI_YOL = "/claude-havuz/havuz-ayari-kurali.md"
 BEKLENEN_SAYI = 47
+KURALLAR = os.path.join(os.path.dirname(ROOT), "paperclip", "kurallar")
+# Ortak kesin kurallar (AJA-6888). Sıra, kesin_kurallar_ekle.py betiğindeki sıradır.
+ORTAK_KESIN_KURALLAR = [
+    ("is-sirasi-kurali", "## Kesin kural: iş sırası"),
+    ("talep-yolu-kurali", "## Kesin kural: talepler SAFe takımı üzerinden akar"),
+    ("p3-bulgu-kurali", "## Kesin kural: P3 bulgusu işi geri göndermez"),
+    ("standart-uyumu-kurali", "## Kesin kural: standart uyumu"),
+]
 URUN_ADLARI_BASLIK = "## Ürün adları ve alan adları"
 URUN_ADLARI_METIN = """## Ürün adları ve alan adları
 
@@ -150,6 +158,22 @@ class Uretim(unittest.TestCase):
             self.assertEqual(kural, [KURAL_16], yol)
 
 
+    def test_ortak_kesin_kurallar_her_dosyanin_sonunda_bir_kez_gecer(self):
+        # uret.py çıktısı ortak kuralları silmez (AJA-6888, AJA-7225).
+        beklenen = []
+        for ad, baslik in ORTAK_KESIN_KURALLAR:
+            with open(os.path.join(ROOT, "sablon", ad + ".md"), encoding="utf-8") as fh:
+                metin = fh.read().rstrip("\n")
+            self.assertEqual(metin.split("\n")[0], baslik, ad)
+            beklenen.append(metin)
+        son = "\n\n" + "\n\n".join(beklenen) + "\n"
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            for _, baslik in ORTAK_KESIN_KURALLAR:
+                self.assertEqual(metin.split("\n").count(baslik), 1, (yol, baslik))
+            self.assertTrue(metin.endswith(son), yol)
+
     def test_bekleme_kurali_basligi_tam_bir_kez_gecer(self):
         # Canlı talimat dosyalarındaki "Bekleme kuralı" bölümünün şablondaki karşılığıdır.
         for yol in self.dosyalar():
@@ -223,6 +247,20 @@ class Uretim(unittest.TestCase):
 
 
 class ParcaGuvenligi(unittest.TestCase):
+    def test_ortak_kesin_kurallar_kural_dosyasiyla_ayni(self):
+        # Şablon ile paperclip/kurallar aynı metni taşır. Biri değişirse öteki de değişir.
+        for ad, _ in ORTAK_KESIN_KURALLAR:
+            with open(os.path.join(ROOT, "sablon", ad + ".md"), "rb") as fh:
+                sablon = fh.read()
+            with open(os.path.join(KURALLAR, ad + ".md"), "rb") as fh:
+                kural = fh.read()
+            self.assertEqual(sablon, kural, ad)
+
+    def test_her_rol_ortak_kesin_kurallari_sonda_tasir(self):
+        beklenen = [{"ortak": ad} for ad, _ in ORTAK_KESIN_KURALLAR]
+        for rol in uret.rolleri_oku():
+            self.assertEqual(rol["bolumler"][-len(beklenen):], beklenen, rol["anahtar"])
+
     def test_sablon_ve_rollerde_yerel_bilgi_yok(self):
         bulunan = []
         for yol in parca_dosyalari():
