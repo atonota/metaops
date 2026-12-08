@@ -184,6 +184,8 @@ Karar betiği K-09 kuralında da aynı iki işareti arar. PR riskli bir yolu de�
 
 Karar betiği K-16 düzeltmeli geri almada iki işareti birlikte arar. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki `secops/approval` durumudur. Betik commit tarihine ve etiket zamanına bakmaz. Betik durumu okuyamazsa onayı yok sayar. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse betik işi SecOps'a verir.
 
+Karar betiği K-16 ileri düzeltmede de aynı iki işareti arar. PR korunan CI girdisine dokunuyorsa onay gerekir. PR test dosyasındaki satırı değiştiriyorsa da onay gerekir (AJA-7376).
+
 ## CI denetimi: `onay-kapisi`
 
 6 Aralık 2026 Pazar günü PR 80 ve PR 88 SecOps onayı olmadan birleşti. Bu denetim aynı hatayı CI'da durdurur.
@@ -421,9 +423,14 @@ Eşleme yoksa betik K-16 kararı verir ve işi RTE'ye gönderir.
 Diğer kabul kapıları da uygulanır.
 
 CI dosyası ya da test dosyası silinirse SecOps etiketi gerekir.
-Etiket, denetimi zayıflatan değişikliği ileri düzeltme olarak geçirmez.
+Etiket tek başına denetimi zayıflatan değişikliği ileri düzeltme olarak geçirmez.
 Betik CI yapılandırması değişirse ileri düzeltme yolunu kapatır.
-Betik test dosyasından satır silinirse bu yolu kapatır.
+Betik korunan CI girdisi değişirse SecOps onayını arar. Örneğin `dev/security/**` yolu korunan girdidir.
+Betik test dosyasında satır değişirse de SecOps onayını arar.
+SecOps onayı iki işarettir. Birinci işaret `secops-onay` etiketidir. İkinci işaret son commit'teki başarılı `secops/approval` durumudur.
+Onay yoksa ya da betik onayı okuyamazsa betik bu yolu kapatır.
+Onay olsa da test dosyası kısalamaz. Silinen satır sayısı eklenen satır sayısını geçemez.
+Onay olsa da korunan girdi silinemez ve adı değişemez.
 Betik eklenen test satırlarında bilinen atlama işaretlerini arar.
 Betik GitHub tam dosya farkını vermezse K-16 kararı verir.
 Bu denetim, kodun test davranışını değiştirdiği her durumu kanıtlayamaz.

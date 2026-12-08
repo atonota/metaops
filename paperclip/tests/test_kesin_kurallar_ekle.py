@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Tests for paperclip/kesin_kurallar_ekle.py (AJA-6888).
 
-The script adds two rule sections to every Paperclip agent file:
-"## Kesin kural: iş sırası" (AJA-6860) and
-"## Kesin kural: talepler SAFe takımı üzerinden akar" (AJA-6845).
+The script adds four rule sections to every Paperclip agent file:
+"## Kesin kural: iş sırası" (AJA-7225, AJA-6860),
+"## Kesin kural: talepler SAFe takımı üzerinden akar" (AJA-6845),
+"## Kesin kural: P3 bulgusu işi geri göndermez" (AJA-6505) and
+"## Kesin kural: standart uyumu" (AJA-1303).
 Each SecOps condition from AJA-3474 has its own test class.
 A fake Paperclip API serves the agent list. Agent folders live in a temp dir.
 Run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
@@ -27,10 +29,20 @@ SHARED = os.path.join(PAPERCLIP_DIR, "bekleme_kurali_ekle.py")
 RULE_FILES = [
     os.path.join(PAPERCLIP_DIR, "kurallar", "is-sirasi-kurali.md"),
     os.path.join(PAPERCLIP_DIR, "kurallar", "talep-yolu-kurali.md"),
+    os.path.join(PAPERCLIP_DIR, "kurallar", "p3-bulgu-kurali.md"),
+    os.path.join(PAPERCLIP_DIR, "kurallar", "standart-uyumu-kurali.md"),
 ]
 HEADINGS = [
     "## Kesin kural: iş sırası",
     "## Kesin kural: talepler SAFe takımı üzerinden akar",
+    "## Kesin kural: P3 bulgusu işi geri göndermez",
+    "## Kesin kural: standart uyumu",
+]
+OWNER_ORDER = [
+    "1. **Proje sırası:** önce `metaops`, sonra `corecore`, sonra `idpass`.",
+    "2. **Her proje ve her görev içinde sıra:** önce engeller, sonra bağımlılıklar, sonra diğer görevler.",
+    "3. **Yeni engel ya da bağımlılık kuralı:** Yeni bir engel ya da bağımlılık çıkarsa sıra baştan uygulanır. "
+    "Önce yeni engel.",
 ]
 COMPANY = "7a5ebc45-0000-4000-8000-000000000000"
 
@@ -70,6 +82,14 @@ def rule_lines(n):
 
 def rule_text(n):
     return "\n".join(rule_lines(n)) + "\n"
+
+
+def all_rules_text():
+    return "\n".join(rule_text(n) for n in range(len(RULE_FILES)))
+
+
+def all_rule_lines():
+    return [line for n in range(len(RULE_FILES)) for line in rule_lines(n)]
 
 
 def load(path, name):
@@ -234,7 +254,7 @@ class TestKosul2Yol(Base):
 
 
 class TestKosul3KuralDosyasi(Base):
-    """3. Text comes only from the two rule files in the repo."""
+    """3. Text comes only from the rule files in the repo."""
 
     def test_rule_files_shape(self):
         for n, heading in enumerate(HEADINGS):
@@ -253,17 +273,56 @@ class TestKosul3KuralDosyasi(Base):
         self.assertNotIn("### Soru zinciri", lines)
         self.assertNotIn("Proje sahibinin onayına", "\n".join(lines))
 
+    def test_order_rule_starts_with_owner_order(self):
+        # AJA-7225: the owner's three items of 7 December 2026 open the section.
+        lines = rule_lines(0)
+        numbered = [line for line in lines if line[:1].isdigit()]
+        self.assertEqual(numbered[:3], OWNER_ORDER)
+        self.assertIn("AJA-7225", lines[2])
+        self.assertIn("(AJA-6804)", "\n".join(lines))
+        first_sub = next(i for i, line in enumerate(lines) if line.startswith("### "))
+        self.assertLess(lines.index(OWNER_ORDER[2]), first_sub)
+
+    def test_order_rule_keeps_aja_6860_parts(self):
+        lines = rule_lines(0)
+        for sub in ("### Sürdürülebilirlik işi durmaz", "### Yeni MVP kalemi için eşik",
+                    "### Web siteleri takımlara verilmez", "### İş sırası her nöbette ölçülür"):
+            self.assertEqual(lines.count(sub), 1, sub)
+        self.assertIn("2. PR işi. Bunlar PR incelemesi, QA denemesi ve birleştirme işidir.", lines)
+        self.assertIn("- Sürmekte olan MVP kalemi 20 ya da daha az olunca yeni kaleme başlanır.", lines)
+        self.assertIn("`paperclip/is_sirasi_olc.py`", "\n".join(lines))
+
+    def test_p3_rule_text(self):
+        text = "\n".join(rule_lines(2))
+        self.assertIn("AJA-6505", text)
+        self.assertIn("Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.", text)
+        self.assertIn("Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.", text)
+
+    def test_standards_rule_text(self):
+        text = "\n".join(rule_lines(3))
+        self.assertIn("AJA-1303", text)
+        self.assertIn("`docs/standards`", text)
+        self.assertIn("QA ve Committer birleştirmeden önce kural uyumunu denetler.", text)
+
+    def test_rule_files_have_no_template_marks_or_local_paths(self):
+        for n in range(len(RULE_FILES)):
+            text = "\n".join(rule_lines(n))
+            for bad in ("{{", "}}", "/Users/", "/home/"):
+                self.assertNotIn(bad, text, RULE_FILES[n])
+
     def test_inserted_blocks_equal_rule_files(self):
         a = self.add_agent(AID[1], "Ajan Bir", BASE_TEXT)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self.read(a), BASE_TEXT + "\n" + rule_text(0) + "\n" + rule_text(1))
+        self.assertEqual(self.read(a), BASE_TEXT + "\n" + all_rules_text())
 
     def test_script_reads_only_these_files(self):
         with open(SCRIPT, encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn('"is-sirasi-kurali.md"', source)
         self.assertIn('"talep-yolu-kurali.md"', source)
+        self.assertIn('"p3-bulgu-kurali.md"', source)
+        self.assertIn('"standart-uyumu-kurali.md"', source)
         self.assertNotIn("stdin", source)
 
 
@@ -319,7 +378,7 @@ class TestKosul5Yedek(Base):
         self.assertFalse(os.path.exists(self.backup))
 
     def test_no_backup_for_unchanged_file(self):
-        done = BASE_TEXT + "\n" + rule_text(0) + "\n" + rule_text(1)
+        done = BASE_TEXT + "\n" + all_rules_text()
         self.add_agent(AID[1], "Ajan Bir", done)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -395,7 +454,8 @@ class TestKosul7TahminYok(Base):
         a = self.add_agent(AID[1], "Ajan Bir", half)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self.read(a), half + "\n" + rule_text(0))
+        rest = "\n".join(rule_text(n) for n in (0, 2, 3))
+        self.assertEqual(self.read(a), half + "\n" + rest)
         self.assertEqual(self.count(a, HEADINGS[1]), 1)
 
     def test_heading_inside_code_fence_is_not_a_section(self):
@@ -429,10 +489,10 @@ class TestKosul8YalnizYeniBolumler(Base):
         added = [d[1:] for d in diff[2:] if d.startswith("+")]
         # Blank separator lines may align with either side of the diff; content lines may not.
         self.assertEqual([line for line in added if line],
-                         [line for line in rule_lines(0) + rule_lines(1) if line])
+                         [line for line in all_rule_lines() if line])
         self.assertEqual([line for line in added if line.startswith("## ")], HEADINGS)
 
-    def test_only_two_sections_added(self):
+    def test_only_new_sections_added(self):
         a = self.add_agent(AID[1], "Ajan Bir", BASE_TEXT)
         self.assertEqual(self.run_script("--yaz").returncode, 0)
         new = self.read(a)
@@ -446,19 +506,19 @@ class TestKosul8YalnizYeniBolumler(Base):
         text = BASE_TEXT.rstrip("\n")
         a = self.add_agent(AID[1], "Ajan Bir", text)
         self.assertEqual(self.run_script("--yaz").returncode, 0)
-        self.assertEqual(self.read(a), text + "\n\n" + rule_text(0) + "\n" + rule_text(1))
+        self.assertEqual(self.read(a), text + "\n\n" + all_rules_text())
 
     def test_trailing_blank_lines_kept(self):
         text = BASE_TEXT + "\n\n"
         a = self.add_agent(AID[1], "Ajan Bir", text)
         self.assertEqual(self.run_script("--yaz").returncode, 0)
-        self.assertEqual(self.read(a), BASE_TEXT + "\n" + rule_text(0) + "\n" + rule_text(1) + "\n\n")
+        self.assertEqual(self.read(a), BASE_TEXT + "\n" + all_rules_text() + "\n\n")
 
     def test_crlf_file_gets_crlf_lines(self):
         text = BASE_TEXT.replace("\n", "\r\n")
         a = self.add_agent(AID[1], "Ajan Bir", text)
         self.assertEqual(self.run_script("--yaz").returncode, 0)
-        expected = (BASE_TEXT + "\n" + rule_text(0) + "\n" + rule_text(1)).replace("\n", "\r\n")
+        expected = (BASE_TEXT + "\n" + all_rules_text()).replace("\n", "\r\n")
         self.assertEqual(self.read(a), expected)
 
     def test_many_agents_each_once(self):

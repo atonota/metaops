@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Add two rule sections to every Paperclip agent file (AJA-6888).
+"""Add the shared rule sections to every Paperclip agent file (AJA-6888).
 
-Sections: "## Kesin kural: iş sırası" (AJA-6860) and
-"## Kesin kural: talepler SAFe takımı üzerinden akar" (AJA-6845).
-The text comes only from the two files in kurallar/ next to this script.
+Sections: "## Kesin kural: iş sırası" (AJA-7225, AJA-6860),
+"## Kesin kural: talepler SAFe takımı üzerinden akar" (AJA-6845),
+"## Kesin kural: P3 bulgusu işi geri göndermez" (AJA-6505) and
+"## Kesin kural: standart uyumu" (AJA-1303).
+The text comes only from the files in kurallar/ next to this script.
+talimat/sablon/ holds the same files; talimat/tests keeps the two in step.
 Targets come only from the Paperclip agent list API. Dry run is the default;
 pass --yaz to write. A section whose heading is already in the file is not
 added again. New sections go to the end of the file, in the order above.
@@ -26,6 +29,9 @@ RULES = [
     (os.path.join(HERE, "kurallar", "is-sirasi-kurali.md"), "## Kesin kural: iş sırası"),
     (os.path.join(HERE, "kurallar", "talep-yolu-kurali.md"),
      "## Kesin kural: talepler SAFe takımı üzerinden akar"),
+    (os.path.join(HERE, "kurallar", "p3-bulgu-kurali.md"),
+     "## Kesin kural: P3 bulgusu işi geri göndermez"),
+    (os.path.join(HERE, "kurallar", "standart-uyumu-kurali.md"), "## Kesin kural: standart uyumu"),
 ]
 
 
@@ -93,7 +99,7 @@ def transform(text, rules):
 
 def main(argv=None):
     home = os.path.expanduser("~")
-    parser = argparse.ArgumentParser(description="İki kesin kural bölümünü ajan dosyalarına ekler.")
+    parser = argparse.ArgumentParser(description="Ortak kesin kural bölümlerini ajan dosyalarına ekler.")
     parser.add_argument("--url", default=os.environ.get("PAPERCLIP_API_URL", "http://127.0.0.1:3100"))
     parser.add_argument("--sirket", default=os.environ.get("PAPERCLIP_COMPANY_ID"))
     parser.add_argument("--ajan-koku", help="Ajan klasörlerinin kökü. Hedefler yine API listesinden gelir.")
