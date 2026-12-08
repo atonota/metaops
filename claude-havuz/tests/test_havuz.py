@@ -661,10 +661,43 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(self.records(), [])
         self.assertEqual(json.loads(self.agy_record.read_text())["cwd"], os.getcwd())
 
+    OPUS = "claude-opus-5-5-high"
+    CARBON = "gemini-4-carbon-high"
+
+    def kopru_modelleri(self):
+        return [(lambda a: a[a.index("--model") + 1])(json.loads(line)["args"])
+                for line in self.agy_record.read_text().splitlines()]
+
     def test_fallback_selects_carbon(self):
+        # Owner decision of 4 December 2026: other roles try Opus first,
+        # coordination roles try Carbon first. One setting forces a model.
         self.run_gemini()
-        args = json.loads(self.agy_record.read_text())["args"]
-        self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
+        mapping = Path(self.root, "ajan-roller-kopru.json")
+        mapping.write_text(json.dumps({"fixture-agent": {"ad": "Team A PO"}}))
+        self.run_gemini(extra={"CLAUDE_HAVUZ_AJAN_ROLLER": str(mapping),
+                               "CLAUDE_HAVUZ_SINIRLAR": os.path.join(HERE, "..", "sinirlar.json")})
+        self.run_gemini(extra={"CLAUDE_HAVUZ_KOPRU_MODEL": self.CARBON})
+        self.assertEqual(self.kopru_modelleri(), [self.OPUS, self.CARBON, self.CARBON])
+
+    def test_bridge_uses_only_the_allowed_account(self):
+        """Owner decision of 5 December 2026 (AJA-7425): the personal Gemini account is closed."""
+        sys.path.insert(0, os.path.join(HERE, ".."))
+        try:
+            import gemini_kopru
+        finally:
+            sys.path.pop(0)
+        self.assertEqual([name for name, _ in gemini_kopru.ACCOUNTS], ["yonetim"])
+        with self.assertRaises(gemini_kopru.DisabledAccountSession):
+            gemini_kopru.choose(os.path.join(self.dir, "durum"), only_account="karacai")
+
+    def test_bridge_quota_on_one_model_moves_to_the_other(self):
+        run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
+        self.assertEqual(run.returncode, 1)
+        self.assertAlmostEqual(self.marker("kopru-yonetim-%s.dolu" % self.OPUS),
+                               time.time() + 600, delta=10)
+        self.assertEqual(self.gemini_doluluk()["durum"], "açık")
+        self.assertEqual(self.run_gemini().returncode, 0)
+        self.assertEqual(self.kopru_modelleri(), [self.OPUS, self.CARBON])
 
     def gemini_doluluk(self):
         with open(Path(self.dir, "durum", "doluluk.json")) as fh:
@@ -673,6 +706,7 @@ class GeminiFallback(PoolFixture):
     def test_gemini_quota_records_its_own_reset(self):
         for account in ("02", "03", "04"):
             self.mark(account, 120)
+        self.mark("kopru-yonetim-" + self.CARBON)  # no other bridge model is open
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
         self.assertEqual(run.returncode, 1)
         row = self.gemini_doluluk()
@@ -681,6 +715,7 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(row["oran_metni"], "ölçüm yok")
 
     def test_gemini_quota_without_reset_stays_unknown_until_success(self):
+        self.mark("kopru-yonetim-" + self.CARBON)  # no other bridge model is open
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota_unknown"})
         self.assertEqual(run.returncode, 1)
         row = self.gemini_doluluk()
@@ -818,6 +853,7 @@ class GeminiFallback(PoolFixture):
 
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_gemini_quota_uses_earliest_reset(self):
+        self.mark("kopru-yonetim-" + self.CARBON)  # no other bridge model is open
         run = self.run_gemini(extra={"FAKE_AGY_SCENARIO": "quota"})
         self.assertTrue(self.agy_record.exists())
         self.assertEqual(run.returncode, 1)
@@ -828,14 +864,76 @@ class GeminiFallback(PoolFixture):
 
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_mid_run_claude_limit_is_normalized(self):
+        # AJA-7333 PO decision: the last Claude account filling mid-run opens
+        # Gemini in the same run, so Paperclip sees Gemini's result, not a quota.
         self.mark("02", -1)
         run = self.run_gemini(scenario="limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         results = [event for event in map(json.loads, run.stdout.splitlines()) if event["type"] == "result"]
         self.assertEqual(len(results), 1)
-        self.assertRegex(results[0]["result"], r"hit your limit")
+        self.assertEqual(results[0]["result"], "fixture answer")
+        self.assertNotRegex(run.stdout, r"hit your")
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
         parsed = self.parse(run.stdout)
-        self.assertTrue(parsed["quota"])
-        self.assertIsNotNone(parsed["retry"])
+        self.assertFalse(parsed["quota"])
+        self.assertIsNone(parsed.get("retry"))
+
+    def gemini_after_last_account(self, scenario, gemini="1"):
+        """AJA-7304 case 3: empty pool, five accounts, every one fills mid-run."""
+        for n in ("02", "03", "04"):
+            os.remove(os.path.join(self.dir, "durum", n + ".dolu"))
+        env = dict(self.env, **self.gemini_env)
+        env.update(FAKE_SCENARIO=scenario, FAKE_READ_STDIN="1", CLAUDE_HAVUZ_GEMINI=gemini,
+                   CLAUDE_HAVUZ_HESAPLAR="06 02 03 04 05", CLAUDE_HAVUZ_SIRA="06 02 03 04 05")
+        # Paperclip's execute.js passes the prompt on stdin, not after "--".
+        return subprocess.run([HAVUZ, "--print", "--output-format", "stream-json", "--verbose"],
+                              env=env, input="Gorevi yap: AJA-7333", capture_output=True,
+                              text=True, timeout=30)
+
+    def test_last_account_full_mid_run_opens_gemini_in_same_run(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(sorted(self.used_accounts()), ["02", "03", "04", "05", "06"])
+        for n in ("02", "03", "04", "05", "06"):
+            self.assertIsNotNone(self.marker(n + ".dolu"), n)
+        agy = [json.loads(line) for line in self.agy_record.read_text().splitlines()]
+        self.assertEqual(len(agy), 1, "Gemini opens exactly once")
+        self.assertTrue(agy[0]["stdin"].endswith("Gorevi yap: AJA-7333"), agy[0]["stdin"])
+        events = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+        self.assertNotRegex(run.stdout, r"hit your")
+        self.assertEqual([e for e in events if e["type"] == "result"][0]["result"], "fixture answer")
+        self.assertEqual(len([e for e in events if e["type"] == "result"]), 1)
+        inits = [e for e in events if e["type"] == "system" and e.get("subtype") == "init"]
+        self.assertEqual(inits[-1]["session_id"], "12345678-1234-4234-8234-123456789abc",
+                         "Paperclip keeps the Gemini session from the last init")
+        entries = [json.loads(line) for line in self.transitions.read_text().splitlines()]
+        self.assertEqual(entries[-1]["yon"], "claude>gemini")
+        self.assertIn("SINIRDA; son Claude hesabi da dolu", Path(self.dir, "havuz.log").read_text())
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_last_account_full_mid_run_is_not_a_paperclip_quota(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        parsed = self.parse(run.stdout)
+        self.assertFalse(parsed["quota"], run.stdout)
+        self.assertIsNone(parsed.get("retry"))
+
+    def test_last_account_full_mid_run_without_gemini_is_unchanged(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)",
+                                             gemini="0")
+        self.assertEqual(run.returncode, HEPSI_DOLU_KODU, run.stdout + run.stderr)
+        self.assertFalse(self.agy_record.exists())
+        results = [json.loads(line) for line in run.stdout.splitlines() if '"result"' in line]
+        self.assertEqual(len(results), 1)
+        self.assertRegex(results[0]["result"], r"You've hit your limit · resets")
+
+    def test_limit_after_real_output_does_not_open_gemini(self):
+        # Work already reached Paperclip; the pool does not start it again (AJA-4435).
+        run = self.gemini_after_last_account("limit_after_work:You've hit your 5-hour limit · resets 3am "
+                                             "(Europe/Istanbul)")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(len(self.used_accounts()), 1)
+        self.assertFalse(self.agy_record.exists())
 
     def test_next_run_returns_to_available_claude(self):
         self.assertEqual(self.run_gemini().returncode, 0)
@@ -911,19 +1009,23 @@ class HesapSiniri(PoolFixture):
         os.makedirs(os.path.join(self.root, ".claude", "projects", "p"))
         self.reset = int(time.time()) + 2 * 86400
 
-    def config(self, hesap=None, ham=None):
+    # Account 01 is closed for good (owner decision of 5 December 2026, AJA-7425).
+    # The L-5 rule itself is tested with another account marked as an owner account.
+    SAHIP = "05"
+
+    def config(self, hesap=None, ham=None, n="01"):
         with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
             cfg = json.load(fh)
         varsayilan = {"sahip": True, "haftalik_sinir": 0.58,
                       "acik_son": (datetime.now(ZoneInfo(TZ)) + timedelta(days=1)).isoformat(timespec="seconds"),
                       "olcumsuz_kapat": 3}
         varsayilan.update(hesap or {})
-        cfg["hesaplar"] = {"01": varsayilan}
+        cfg["hesaplar"] = {n: varsayilan}
         yol = os.path.join(self.root, "sinirlar-l5.json")
         with open(yol, "w") as fh:
             fh.write(ham if ham is not None else json.dumps(cfg))
         return {"CLAUDE_HAVUZ_SINIRLAR": yol, "CLAUDE_HAVUZ_01": "1",
-                "CLAUDE_HAVUZ_HESAPLAR": "01 02", "CLAUDE_HAVUZ_SIRA": "01 02"}
+                "CLAUDE_HAVUZ_HESAPLAR": n + " 02", "CLAUDE_HAVUZ_SIRA": n + " 02"}
 
     def run01(self, extra, oran=None, durum="allowed", scenario="ok"):
         ek = dict(extra)
@@ -956,39 +1058,61 @@ class HesapSiniri(PoolFixture):
         self.assertEqual(cfg["hesaplar"]["01"], {
             "sahip": True,
             "haftalik_sinir": 0.30,
-            "acik_son": "2026-12-10T16:00:00+03:00",
+            "acik_son": "2026-12-05T00:00:00+03:00",
             "olcumsuz_kapat": 3,
         })
 
+    def test_l5_repo_limits_file_keeps_01_closed_after_owner_ban_of_5_december(self):
+        # Owner decision of 5 December 2026: agents never use account 01 (AJA-7426).
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        acik_son = datetime.fromisoformat(cfg["hesaplar"]["01"]["acik_son"])
+        self.assertLessEqual(acik_son, datetime(2026, 12, 5, tzinfo=ZoneInfo(TZ)))
+
     def test_l5_01_below_limit_stays_open(self):
-        extra = self.config()
+        n = self.SAHIP
+        extra = self.config(n=n)
         p = self.run01(extra, oran=0.57)
         self.assertEqual(p.returncode, 0)
-        self.assertIsNone(self.marker("01.dolu"))
-        self.assertEqual(self.olcum()["oran"], 0.57)
-        self.assertEqual(self.olcum()["yenilenme"], self.reset)
-        self.run01(dict(extra, CLAUDE_HAVUZ_HESAPLAR="01"), oran=0.57)
-        self.assertEqual(self.used_accounts(), ["01", "01"])
+        self.assertIsNone(self.marker(n + ".dolu"))
+        self.assertEqual(self.olcum(n)["oran"], 0.57)
+        self.assertEqual(self.olcum(n)["yenilenme"], self.reset)
+        self.run01(dict(extra, CLAUDE_HAVUZ_HESAPLAR=n), oran=0.57)
+        self.assertEqual(self.used_accounts(), [n, n])
 
     def test_l5_02_at_limit_marks_until_reset_plus_five_minutes(self):
-        extra = self.config()
+        n = self.SAHIP
+        extra = self.config(n=n)
         p = self.run01(extra, oran=0.58)
         self.assertEqual(p.returncode, 0, "the running job is not stopped")
         self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1])["result"], "tamam")
-        self.assertEqual(self.marker("01.dolu"), self.reset + 300)
+        self.assertEqual(self.marker(n + ".dolu"), self.reset + 300)
         self.run01(extra)
-        self.assertEqual(self.used_accounts(), ["01", "02"])
+        self.assertEqual(self.used_accounts(), [n, "02"])
 
     def test_l5_03_rejected_closes_even_at_low_ratio(self):
-        extra = self.config()
+        n = self.SAHIP
+        extra = self.config(n=n)
         self.run01(extra, oran=0.10, durum="rejected")
-        self.assertEqual(self.marker("01.dolu"), self.reset + 300)
+        self.assertEqual(self.marker(n + ".dolu"), self.reset + 300)
 
     def test_l5_04_without_env_01_is_not_selected(self):
         extra = self.config()
         extra.pop("CLAUDE_HAVUZ_01")
         self.run01(extra)
         self.assertEqual(self.used_accounts(), ["02"])
+
+    def test_l5_04b_env_switch_does_not_open_01(self):
+        """Owner decision of 5 December 2026 (AJA-7425): no setting opens account 01."""
+        extra = self.config()
+        self.assertEqual(extra["CLAUDE_HAVUZ_01"], "1")
+        for _ in range(3):
+            p = self.run01(extra)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.used_accounts(), ["02", "02", "02"])
+        p = self.run01(dict(extra, CLAUDE_HAVUZ_HESAPLAR="01", CLAUDE_HAVUZ_SIRA="01"))
+        self.assertEqual(p.returncode, HEPSI_DOLU_KODU, p.stdout + p.stderr)
+        self.assertEqual(self.used_accounts(), ["02", "02", "02"])
 
     def test_l5_05_broken_config_skips_01_but_not_others(self):
         for ham in ("{bozuk", "[]", json.dumps({"surum": 2, "kurallar": {}, "hesaplar": {"01": {"haftalik_sinir": 0.58}}})):
@@ -1055,15 +1179,16 @@ class HesapSiniri(PoolFixture):
 
     def test_l5_08_three_runs_without_measurement_close_01(self):
         acik_son = datetime.now(ZoneInfo(TZ)).replace(microsecond=0) + timedelta(hours=20)
-        extra = self.config({"acik_son": acik_son.isoformat()})
-        extra["CLAUDE_HAVUZ_HESAPLAR"] = "01"
+        n = self.SAHIP
+        extra = self.config({"acik_son": acik_son.isoformat()}, n=n)
+        extra["CLAUDE_HAVUZ_HESAPLAR"] = n
         for i in range(3):
-            self.assertIsNone(self.marker("01.dolu"), i)
+            self.assertIsNone(self.marker(n + ".dolu"), i)
             self.run01(extra)
-        self.assertEqual(self.marker("01.dolu"), int(acik_son.timestamp()))
+        self.assertEqual(self.marker(n + ".dolu"), int(acik_son.timestamp()))
         p = self.run01(extra)
         self.assertNotEqual(p.returncode, 0)
-        self.assertEqual(self.used_accounts(), ["01", "01", "01"])
+        self.assertEqual(self.used_accounts(), [n, n, n])
 
     def test_l5_08b_measurement_resets_the_missing_count(self):
         extra = self.config()

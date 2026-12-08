@@ -11,7 +11,8 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
   - Havuz Claude çıktısındaki `rate_limit_event` satırını okur. Haftalık oranı `durum/NN.olcum` dosyasına yazar.
   - Oran `haftalik_sinir` değerine gelirse havuz `durum/NN.dolu` dosyasını yazar. Durum `rejected` olursa da yazar. Dosyadaki saat, yenilenme saatinden 5 dakika sonradır.
   - Çalışan iş durdurulmaz. Sonraki seçimde hesap atlanır.
-  - 01 hesabı üç koşulla seçilir. `CLAUDE_HAVUZ_01=1` olmalıdır. `hesaplar` bölümünde geçerli `01` kaydı olmalıdır. Saat `acik_son` saatinden önce olmalıdır.
+  - 01 hesabı kapalıdır. Bu, proje sahibinin 5 Aralık 2026 Cumartesi günkü kararıdır. `CLAUDE_HAVUZ_01=1` değeri 01 hesabını açmaz (AJA-7425).
+  - Gemini köprüsü yalnız `yonetim` hesabını kullanır. Kişisel Gemini hesabı kapalıdır.
   - Art arda `olcumsuz_kapat` kadar çalışma ölçüm vermezse havuz 01 hesabını `acik_son` saatine kadar kapatır.
   - Havuz hiçbir `.dolu` dosyasını silmez ve kısaltmaz.
   - `acik_son` alanını yalnız proje sahibinin yeni kararı değiştirir. Bu değişiklik PR ile gelir.
@@ -74,6 +75,12 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
   Önceki konuşma gerekirse işin özetini Paperclip görevine ekleyin.
 - Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
   Paperclip bu saati kota bekleme süresi için kullanır.
+- Son Claude hesabı çalışma sırasında dolabilir (AJA-7333).
+  Hesap gerçek işten önce dolduysa havuz aynı çalışmada Gemini'yi açar.
+  Gemini aynı isteği alır ve işi sürdürür.
+  Paperclip yalnız Gemini'nin sonucunu görür. Kota beklemesi oluşmaz.
+- Hesap gerçek işten sonra dolduysa havuz işi Gemini'de yeniden başlatmaz.
+  Yapılan iş Paperclip'e ulaşmıştır. Havuz kota satırı yazar.
 
 Bir hesap çalışma sırasında dolabilir. Gemini kapalıyken de havuz şunları yapar:
 

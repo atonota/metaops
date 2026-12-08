@@ -103,6 +103,30 @@ Bir döngüde betik engelin kendisini saymaz. Sayılar eşitse iş numarasına g
 python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
 ```
 
+## İş sırası ölçümü
+
+`is_sirasi_olc.py` aracı iş sırası kuralının altı sayısını ölçer. Kaynak AJA-6848 işindeki "karar" belgesidir. Belgenin 6. bölümü bu sayıları sayar. Araç AJA-6898 işinde yazıldı.
+
+```sh
+python3 -I paperclip/is_sirasi_olc.py
+```
+
+- Araç Paperclip adresini `PAPERCLIP_API_URL` değişkeninden alır.
+- Araç şirket kimliğini `PAPERCLIP_COMPANY_ID` değişkeninden alır. Anahtarı `PAPERCLIP_API_KEY` değişkeninden alır.
+- Araç görev panosunu frappesetup kopyasının `origin/main` dalından okur. Kopyanın yolunu `FRAPPESETUP_DEPO` değişkeni ya da `--frappesetup` seçeneği verir. Araç `git fetch` yapmaz.
+- Açık PR sayılarını `gh pr list` komutu verir.
+- Araç her sayının altına sayım kuralını yazar.
+- Bir PR işi kod işinden düşük öncelikteyse araç "DİKKAT" yazar.
+
+Araç varsayılan olarak yalnız okur. `--duzelt` bayrağı açık PR işlerinin önceliğini "high" yapar.
+
+- Bayrak "critical" ve "high" işlere dokunmaz. Bayrak önceliği hiç düşürmez.
+- Bayrak bir çalışmada en çok 20 işe yazar. Önce küçük numaralı iş yazılır.
+
+```sh
+python3 -I -B -m unittest discover -s paperclip/tests -p test_is_sirasi_olc.py
+```
+
 ## Bekleme kuralı betiği
 
 `bekleme_kurali_ekle.py` betiği "Bekleme kuralı" bölümünü ajan dosyalarına ekler. Kaynak işler AJA-3467 ve AJA-3479 kayıtlarıdır.
@@ -125,6 +149,36 @@ Testleri şöyle çalıştırın:
 
 ```bash
 python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+```
+
+## Kesin kurallar betiği
+
+`kesin_kurallar_ekle.py` betiği dört ortak kural bölümünü ajan dosyalarına ekler. Kaynak işler AJA-6888 ve AJA-7225 kayıtlarıdır.
+
+- İş sırası kuralının metni `kurallar/is-sirasi-kurali.md` dosyasındadır.
+- Talep yolu kuralının metni `kurallar/talep-yolu-kurali.md` dosyasındadır.
+- P3 bulgu kuralının metni `kurallar/p3-bulgu-kurali.md` dosyasındadır.
+- Standart uyumu kuralının metni `kurallar/standart-uyumu-kurali.md` dosyasındadır.
+- Betik metni yalnız bu dört dosyadan alır.
+- Aynı dört dosya `talimat/sablon/` klasöründe de durur. Talimat testi iki kopyanın aynı olduğunu denetler.
+- Bir kural metnini değiştirirseniz iki kopyayı birlikte değiştirin.
+- Betik hedefleri Paperclip ajan listesinden alır. Betik yol ya da joker kalıbı kabul etmez.
+- Betik yeni bölümleri dosyanın sonuna ekler.
+- Bölüm dosyada zaten varsa betik o bölümü ikinci kez eklemez. Bu dosya rapora `zaten-var` olarak yazılır.
+- Betik varsayılan olarak deneme kipinde çalışır. Deneme kipi hiçbir dosyayı değiştirmez.
+- Yazmak için `--yaz` bayrağını verin. Betik önce her dosyanın yedeğini alır.
+- Yol denetimi, yedek ve güvenli yazma `bekleme_kurali_ekle.py` betiğinden aynen gelir.
+
+Deneme kipini şöyle çalıştırın:
+
+```bash
+python3 -I paperclip/kesin_kurallar_ekle.py --fark
+```
+
+Testleri şöyle çalıştırın:
+
+```bash
+python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
 ```
 
 ## Ajan maliyet raporu

@@ -40,10 +40,28 @@
       "ortak": "commit-pr"
     },
     {
+      "ortak": "propr-review"
+    },
+    {
+      "ortak": "review-tavani"
+    },
+    {
       "ortak": "ortak-bellek"
     },
     {
       "ortak": "urun-adlari"
+    },
+    {
+      "ortak": "is-sirasi-kurali"
+    },
+    {
+      "ortak": "talep-yolu-kurali"
+    },
+    {
+      "ortak": "p3-bulgu-kurali"
+    },
+    {
+      "ortak": "standart-uyumu-kurali"
     }
   ]
 }
