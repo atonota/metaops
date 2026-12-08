@@ -828,14 +828,76 @@ class GeminiFallback(PoolFixture):
 
     @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
     def test_mid_run_claude_limit_is_normalized(self):
+        # AJA-7333 PO decision: the last Claude account filling mid-run opens
+        # Gemini in the same run, so Paperclip sees Gemini's result, not a quota.
         self.mark("02", -1)
         run = self.run_gemini(scenario="limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         results = [event for event in map(json.loads, run.stdout.splitlines()) if event["type"] == "result"]
         self.assertEqual(len(results), 1)
-        self.assertRegex(results[0]["result"], r"hit your limit")
+        self.assertEqual(results[0]["result"], "fixture answer")
+        self.assertNotRegex(run.stdout, r"hit your")
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertEqual(len(self.agy_record.read_text().splitlines()), 1)
         parsed = self.parse(run.stdout)
-        self.assertTrue(parsed["quota"])
-        self.assertIsNotNone(parsed["retry"])
+        self.assertFalse(parsed["quota"])
+        self.assertIsNone(parsed.get("retry"))
+
+    def gemini_after_last_account(self, scenario, gemini="1"):
+        """AJA-7304 case 3: empty pool, five accounts, every one fills mid-run."""
+        for n in ("02", "03", "04"):
+            os.remove(os.path.join(self.dir, "durum", n + ".dolu"))
+        env = dict(self.env, **self.gemini_env)
+        env.update(FAKE_SCENARIO=scenario, FAKE_READ_STDIN="1", CLAUDE_HAVUZ_GEMINI=gemini,
+                   CLAUDE_HAVUZ_HESAPLAR="06 02 03 04 05", CLAUDE_HAVUZ_SIRA="06 02 03 04 05")
+        # Paperclip's execute.js passes the prompt on stdin, not after "--".
+        return subprocess.run([HAVUZ, "--print", "--output-format", "stream-json", "--verbose"],
+                              env=env, input="Gorevi yap: AJA-7333", capture_output=True,
+                              text=True, timeout=30)
+
+    def test_last_account_full_mid_run_opens_gemini_in_same_run(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(sorted(self.used_accounts()), ["02", "03", "04", "05", "06"])
+        for n in ("02", "03", "04", "05", "06"):
+            self.assertIsNotNone(self.marker(n + ".dolu"), n)
+        agy = [json.loads(line) for line in self.agy_record.read_text().splitlines()]
+        self.assertEqual(len(agy), 1, "Gemini opens exactly once")
+        self.assertTrue(agy[0]["stdin"].endswith("Gorevi yap: AJA-7333"), agy[0]["stdin"])
+        events = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+        self.assertNotRegex(run.stdout, r"hit your")
+        self.assertEqual([e for e in events if e["type"] == "result"][0]["result"], "fixture answer")
+        self.assertEqual(len([e for e in events if e["type"] == "result"]), 1)
+        inits = [e for e in events if e["type"] == "system" and e.get("subtype") == "init"]
+        self.assertEqual(inits[-1]["session_id"], "12345678-1234-4234-8234-123456789abc",
+                         "Paperclip keeps the Gemini session from the last init")
+        entries = [json.loads(line) for line in self.transitions.read_text().splitlines()]
+        self.assertEqual(entries[-1]["yon"], "claude>gemini")
+        self.assertIn("SINIRDA; son Claude hesabi da dolu", Path(self.dir, "havuz.log").read_text())
+
+    @unittest.skipUnless(PAPERCLIP_PARSE, "Paperclip parse.js path not given")
+    def test_last_account_full_mid_run_is_not_a_paperclip_quota(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)")
+        parsed = self.parse(run.stdout)
+        self.assertFalse(parsed["quota"], run.stdout)
+        self.assertIsNone(parsed.get("retry"))
+
+    def test_last_account_full_mid_run_without_gemini_is_unchanged(self):
+        run = self.gemini_after_last_account("limit:You've hit your 5-hour limit · resets 3am (Europe/Istanbul)",
+                                             gemini="0")
+        self.assertEqual(run.returncode, HEPSI_DOLU_KODU, run.stdout + run.stderr)
+        self.assertFalse(self.agy_record.exists())
+        results = [json.loads(line) for line in run.stdout.splitlines() if '"result"' in line]
+        self.assertEqual(len(results), 1)
+        self.assertRegex(results[0]["result"], r"You've hit your limit · resets")
+
+    def test_limit_after_real_output_does_not_open_gemini(self):
+        # Work already reached Paperclip; the pool does not start it again (AJA-4435).
+        run = self.gemini_after_last_account("limit_after_work:You've hit your 5-hour limit · resets 3am "
+                                             "(Europe/Istanbul)")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(len(self.used_accounts()), 1)
+        self.assertFalse(self.agy_record.exists())
 
     def test_next_run_returns_to_available_claude(self):
         self.assertEqual(self.run_gemini().returncode, 0)

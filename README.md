@@ -74,6 +74,12 @@ Gerçek `agy` ile doğrulama bitene kadar geçişi kapalı tutun.
   Önceki konuşma gerekirse işin özetini Paperclip görevine ekleyin.
 - Gemini başlayamazsa havuz Claude hesaplarının ilk açılış saatini yazar.
   Paperclip bu saati kota bekleme süresi için kullanır.
+- Son Claude hesabı çalışma sırasında dolabilir (AJA-7333).
+  Hesap gerçek işten önce dolduysa havuz aynı çalışmada Gemini'yi açar.
+  Gemini aynı isteği alır ve işi sürdürür.
+  Paperclip yalnız Gemini'nin sonucunu görür. Kota beklemesi oluşmaz.
+- Hesap gerçek işten sonra dolduysa havuz işi Gemini'de yeniden başlatmaz.
+  Yapılan iş Paperclip'e ulaşmıştır. Havuz kota satırı yazar.
 
 Bir hesap çalışma sırasında dolabilir. Gemini kapalıyken de havuz şunları yapar:
 
