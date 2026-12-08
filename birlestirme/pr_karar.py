@@ -1160,14 +1160,24 @@ def apply_paperclip_evidence(pr, settings, transition=None):
             pr["qa_at_head"] = qa_at_head(pr)
 
 
-def weakens_checks(files, ci_inputs):
-    """Reject CI edits and test changes that remove lines or add skip markers."""
-    if any(path_matches(path, CI_PATHS + ci_inputs) for file in files
+def weakens_checks(files, ci_inputs, secops_approved=False):
+    """Reject CI edits and test changes that remove lines or add skip markers.
+
+    A SecOps approval of the newest commit opens two cases (AJA-7376): a protected CI input may
+    change, and lines of a test file may change while the file does not get shorter.
+    CI files, skip markers and missing or cut patches stay rejected.
+    """
+    protected = CI_PATHS if secops_approved is True else CI_PATHS + tuple(ci_inputs)
+    if any(path_matches(path, protected) for file in files
            for path in (file["filename"], file.get("previous_filename", file["filename"]))):
         return True
     for file in files:
         old = file.get("previous_filename", file["filename"])
         new = file["filename"]
+        # The approval never covers a protected input that is deleted, renamed or moved in.
+        if file.get("status") in {"removed", "renamed"} and (
+                path_matches(old, ci_inputs) or path_matches(new, ci_inputs)):
+            return True
         patch = file.get("patch")
         if not patch:
             return True
@@ -1177,7 +1187,9 @@ def weakens_checks(files, ci_inputs):
         if (len(added) != file["additions"] or len(removed) != file["deletions"]):
             return True
         if path_matches(old, TEST_PATHS) or path_matches(new, TEST_PATHS):
-            if removed or any(TEST_BYPASS.search(line) for line in added):
+            if any(TEST_BYPASS.search(line) for line in added):
+                return True
+            if removed and (secops_approved is not True or len(removed) > len(added)):
                 return True
     return False
 
@@ -1281,7 +1293,9 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
                    and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + ci_inputs + TEST_PATHS)]
         if deleted and "secops-onay" not in pr["labels"]:
             return {**evidence, "deleted_sensitive": deleted}
-        if deleted or weakens_checks(files, ci_inputs):
+        # main() reads the approval before this call: the label and the status of the newest commit.
+        approved = "secops-onay" in pr["labels"] and pr.get("secops_at_head") is True
+        if deleted or weakens_checks(files, ci_inputs, approved):
             return evidence
         if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
             return {**evidence, "unreadable": True}
