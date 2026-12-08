@@ -1058,9 +1058,16 @@ class HesapSiniri(PoolFixture):
         self.assertEqual(cfg["hesaplar"]["01"], {
             "sahip": True,
             "haftalik_sinir": 0.30,
-            "acik_son": "2026-12-10T16:00:00+03:00",
+            "acik_son": "2026-12-05T00:00:00+03:00",
             "olcumsuz_kapat": 3,
         })
+
+    def test_l5_repo_limits_file_keeps_01_closed_after_owner_ban_of_5_december(self):
+        # Owner decision of 5 December 2026: agents never use account 01 (AJA-7426).
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        acik_son = datetime.fromisoformat(cfg["hesaplar"]["01"]["acik_son"])
+        self.assertLessEqual(acik_son, datetime(2026, 12, 5, tzinfo=ZoneInfo(TZ)))
 
     def test_l5_01_below_limit_stays_open(self):
         n = self.SAHIP
