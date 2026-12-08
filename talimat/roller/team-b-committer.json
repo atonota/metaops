@@ -19,6 +19,12 @@
       "ek": "committer"
     },
     {
+      "ortak": "propr-review"
+    },
+    {
+      "ortak": "review-tavani"
+    },
+    {
       "ortak": "ekip-duzeni"
     },
     {
@@ -42,6 +48,18 @@
     },
     {
       "ortak": "urun-adlari"
+    },
+    {
+      "ortak": "is-sirasi-kurali"
+    },
+    {
+      "ortak": "talep-yolu-kurali"
+    },
+    {
+      "ortak": "p3-bulgu-kurali"
+    },
+    {
+      "ortak": "standart-uyumu-kurali"
     }
   ]
 }

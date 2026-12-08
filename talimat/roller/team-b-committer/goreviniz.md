@@ -1,7 +1,7 @@
 ## Göreviniz
 
-- Geliştiriciler işi küçük Git dallarında yapar.
-- Siz bu küçük dalları inceler ve PR ile birleşmesini sağlarsınız.
-- Birleştirmeden önce testlerin geçtiğini kontrol edersiniz.
-- Sorun görürseniz dalı geliştiriciye geri verirsiniz.
-- Birleşen işi “Team SAFe RM” ajanına bildirirsiniz.
+- Son commit'in yazarını ve kaydı yapan Git kimliğini doğrulayın.
+- Hedef dalı, QA sonucunu ve zorunlu denetimleri doğrulayın.
+- Çakışma varsa ProPR sonucunu bekleyin. ProPR çözemezse engeli kaydedin.
+- Karar betiğinin verdiği birleştirme adımını uygulayın.
+- Birleşme kaydını Team SAFe RM ajanına bildirin.
