@@ -222,7 +222,7 @@ def decide(pr, settings, main_ci_red=False):
     if not safe_ref(base):
         return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
     labels = set(pr.get("labels") or [])
-    checks = pr.get("checks") or []
+    checks = latest_checks(pr.get("checks") or [])
     paths = pr.get("paths") or []
     legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []
@@ -607,6 +607,50 @@ def base_is_red(repo, base="main"):
     if not SHA.fullmatch(head):
         raise ValueError("Hedef dalın commit kodu geçersiz.")
     return {"red": True, "green": False}.get(ci_state(commit_checks(repo, head)))
+
+
+def check_key(check):
+    """Identity of one check in statusCheckRollup, or None when it has no name."""
+    if check.get("__typename") == "StatusContext" or ("context" in check and "name" not in check):
+        context = check.get("context")
+        return ("StatusContext", context) if context else None
+    name = check.get("name")
+    return ("CheckRun", check.get("workflowName") or "", name) if name else None
+
+
+ZERO_TIME = "0001-01-01T00:00:00Z"
+
+
+def run_time(check):
+    """startedAt, then completedAt. gh writes ZERO_TIME for a queued run: that is no time."""
+    for field in ("startedAt", "completedAt"):
+        value = check.get(field)
+        if value and value != ZERO_TIME:
+            return value
+    return None
+
+
+def latest_checks(checks):
+    """Keep only the newest run of each check with the same name (AJA-7340).
+
+    statusCheckRollup lists every run. An old red run must not hide a newer green
+    run. The newest run is chosen by startedAt, then completedAt. A group with an
+    untimed run (also a queued run with ZERO_TIME, AJA-7342) keeps every run, so nothing is dropped on a guess. The input order
+    of the kept runs is preserved.
+    """
+    groups = {}
+    for index, check in enumerate(checks):
+        key = check_key(check)
+        if key is not None:
+            groups.setdefault(key, []).append(index)
+    drop = set()
+    for indexes in groups.values():
+        times = [run_time(checks[i]) for i in indexes]
+        if len(indexes) < 2 or not all(times):
+            continue
+        newest = max(range(len(indexes)), key=lambda n: times[n])
+        drop.update(i for n, i in enumerate(indexes) if n != newest)
+    return [check for index, check in enumerate(checks) if index not in drop]
 
 
 def ci_state(checks):
