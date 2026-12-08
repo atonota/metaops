@@ -1,0 +1,18 @@
+{
+  "repos": ["atonota/safeboard"],
+  "open_pulls": [
+    {"number": 11, "state": "open", "body": "",
+     "head": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ref": "pc/AJA-11"}}
+  ],
+  "registry": {
+    "ci_inputs": {"atonota/safeboard": ["checks/runner.py"]},
+    "check_aliases": {"atonota/safeboard": {"branch-check": "pr-check"}},
+    "atonota/safeboard#11": {"issue_id": "issue-11", "author_agent_id": "dev", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "atonota/safeboard#9": {"issue_id": "issue-9", "author_agent_id": "dev", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "Atonota/SafeBoard#8": {"issue_id": "issue-8", "author_agent_id": "dev", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "karacaismail/frappesetup#164": {"issue_id": "issue-164", "author_agent_id": "dev", "head": "cccccccccccccccccccccccccccccccccccccccc"},
+    "atonota/corecore#12": {"issue_id": "issue-12", "author_agent_id": "dev", "head": "dddddddddddddddddddddddddddddddddddddddd"}
+  },
+  "kept": ["ci_inputs", "check_aliases", "atonota/safeboard#11", "karacaismail/frappesetup#164", "atonota/corecore#12"],
+  "dropped": ["atonota/safeboard#9", "Atonota/SafeBoard#8"]
+}
