@@ -5,9 +5,85 @@ import sys
 import tempfile
 from contextlib import contextmanager
 
-MODEL = "gemini-4-carbon-high"
+import os
+import time
+
+# The Antigravity CLI serves Claude Opus 5.5 and Gemini 4 Carbon under separate
+# quotas. Owner's decisions, 4 December 2026: when every Claude subscription is
+# full, agents use both. Coordination roles try Gemini first and the other roles
+# try Claude first, so the load is shared. A model whose quota is reached gets a
+# "kopru-<model>.dolu" stamp and the next model is used until that time.
+# CLAUDE_HAVUZ_KOPRU_MODEL forces one model.
+MODELS = ("claude-opus-5-5-high", "gemini-4-carbon-high")
+# Owner decision 2026-12-05: default personal account is forbidden.
+# The second account (turksab.yonetim@gmail.com, Ultra) lives in its own HOME.
+# Only the explicitly allowed account may be selected.
+ACCOUNTS = (("yonetim", "/Users/w6x/.config/claude-denetim/agy-hesaplar/yonetim"),)
+MODEL = MODELS[0]
+ACCOUNT = ACCOUNTS[0][0]
+ACCOUNT_HOME = ACCOUNTS[0][1]
+
+
+def quota_stamp(state_dir, model, account=None):
+    return os.path.join(state_dir, "kopru-%s-%s.dolu" % (account or ACCOUNT, model))
+
+
+def _open(state_dir, account, model, now):
+    try:
+        with open(quota_stamp(state_dir, model, account)) as fh:
+            return float(fh.read().strip() or 0) <= now
+    except (OSError, ValueError):
+        return True
+
+
+def session_account(state_dir, gemini_session):
+    """Account that created a resumable bridge session. Older markers are empty: karacai."""
+    try:
+        with open(os.path.join(state_dir, "gemini-oturumlar", gemini_session)) as fh:
+            name = fh.read().strip()
+    except (OSError, TypeError):
+        name = ""
+    return name or "karacai"
+
+
+def choose(state_dir, role=None, only_account=None):
+    """(account, home, model) for the next bridge run.
+
+    Coordination roles try Gemini first, the other roles Claude first. Within a
+    model the accounts are shuffled so the load is shared. A pair whose quota is
+    stamped as reached is skipped until that time.
+    """
+    import random
+    forced = os.environ.get("CLAUDE_HAVUZ_KOPRU_MODEL")
+    models = [forced] if forced else (
+        list(reversed(MODELS)) if role == "koordinasyon" else list(MODELS))
+    if only_account is not None and only_account not in {a[0] for a in ACCOUNTS}:
+        raise DisabledAccountSession("Account removed by owner policy; session cannot resume")
+    accounts = [acc for acc in ACCOUNTS if only_account in (None, acc[0])]
+    random.shuffle(accounts)
+    now = time.time()
+    for model in models:
+        for name, home in accounts:
+            if _open(state_dir, name, model, now):
+                return name, home, model
+    return accounts[0][0], accounts[0][1], models[0]
+
+
+def any_open(state_dir):
+    now = time.time()
+    return any(_open(state_dir, name, model, now) for name, _ in ACCOUNTS for model in MODELS)
+
+
+def choose_model(state_dir, role=None):
+    return choose(state_dir, role)[2]
+
+
 QUOTA = re.compile(r"individual quota reached|resource_exhausted|quota (?:exceeded|reached)", re.I)
 RESET = re.compile(r"resets? in\s+(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?", re.I)
+
+
+class DisabledAccountSession(ValueError):
+    """An old session belongs to an account the owner disabled."""
 
 
 class UnsupportedClaudeOptions(ValueError):
@@ -15,7 +91,12 @@ class UnsupportedClaudeOptions(ValueError):
 
 
 @contextmanager
-def command(binary, args, state_dir, gemini_session=None):
+def command(binary, args, state_dir, gemini_session=None, role=None, read_prompt=None):
+    """read_prompt returns the stdin prompt when the caller already consumed stdin."""
+    global MODEL, ACCOUNT, ACCOUNT_HOME
+    # A resumed conversation only exists in the account that started it.
+    only = session_account(state_dir, gemini_session) if gemini_session else None
+    ACCOUNT, ACCOUNT_HOME, MODEL = choose(state_dir, role, only)
     split = args.index("--") if "--" in args else len(args)
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
@@ -70,7 +151,7 @@ def command(binary, args, state_dir, gemini_session=None):
             instructions.append(value)
 
     if prompt is None:
-        prompt = sys.stdin.read()
+        prompt = read_prompt() if read_prompt else sys.stdin.read()
     # Keep the cwd, inherited Git guard, and terminal sandbox.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", dir=state_dir) as stdin:
         message = {"event": "user", "message": {"content": "\n\n".join(instructions + [prompt])}}

@@ -57,6 +57,12 @@ id from the last init event, so it records no quota wait. Only the CLI's
 synthetic limit message is held back until the switch decision. A limit after
 real output is not replayed; it is only marked.
 
+Last account switch (AJA-7333): with CLAUDE_HAVUZ_GEMINI=1, when the last free
+Claude account ends with a usage limit before any real work, the pool starts
+Gemini in the same run with the same prompt. Paperclip sees only Gemini's init
+and result, so it records no quota wait. A limit after real output still ends
+with the quota result and does not open Gemini.
+
 Rejected limit events (AJA-6266): a rate_limit_event line whose status is
 "rejected" never reaches Paperclip, because Paperclip's reader takes it as a rate
 limit error. The pool records it in NN.olcum and writes one "RED OLAYI" line to
@@ -67,7 +73,7 @@ Claude account and model is free, before the start or when the last free
 account fills during the run, the pool:
   1. exits with code 75 (EX_TEMPFAIL in sysexits.h). Other errors keep 1.
      With CLAUDE_HAVUZ_GEMINI=1 the pool still switches to Gemini and the exit
-     code is the Gemini run's code;
+     code is the Gemini run's code (mid-run: see "Last account switch");
   2. writes one stderr line: "CLAUDE_HAVUZ_HEPSI_DOLU en_erken=<epoch>", where
      <epoch> is the earliest reopening time. Readers only match the first word;
   3. writes the same epoch to durum/hepsi-dolu with yaz() under the lock. The
@@ -158,7 +164,7 @@ GERCEK = os.environ.get("CLAUDE_GERCEK_BIN", os.path.join(HOME, ".local/bin/clau
 HESAP_KOK = os.environ.get("CLAUDE_HESAP_KOK", os.path.join(HOME, ".config/claude-denetim/accounts"))
 HESAPLAR = os.environ.get("CLAUDE_HAVUZ_HESAPLAR", "06 02 03 04 05").split()
 SIRA = os.environ.get("CLAUDE_HAVUZ_SIRA", "").split()
-IZIN_01 = os.environ.get("CLAUDE_HAVUZ_01") == "1"
+IZIN_01 = False  # Owner decision 2026-12-05: account 01 is forbidden.
 MODELLER = os.environ.get("CLAUDE_HAVUZ_MODELLER", "claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5").split()
 TZ = os.environ.get("CLAUDE_HAVUZ_TZ", "Europe/Istanbul")
 BELLEK_DIR = os.environ.get("MEMORY_HOME", os.path.join(HOME, ".local/share/metamemory"))
@@ -209,6 +215,34 @@ def log(satir):
     with open(LOG, "a") as fh:
         fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + satir + "\n")
 
+
+
+def ensure_account_keychain(account_home, env):
+    """Give an agy account HOME its own empty-password keychain and unlock it.
+
+    The real login keychain is not visible when HOME is overridden, so agy's token
+    save opens a macOS dialog. A new account in gemini_kopru.ACCOUNTS needs no manual
+    step: the keychain is created on first use. Best effort, never raises.
+    """
+    security = "/usr/bin/security"
+    keychain = os.path.join(account_home, "Library", "Keychains", "login.keychain-db")
+
+    def run(*args):
+        return subprocess.run([security, *args], env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=10, check=False).returncode
+    try:
+        if not os.path.exists(keychain):
+            os.makedirs(os.path.dirname(keychain), mode=0o700, exist_ok=True)
+            if run("create-keychain", "-p", "", keychain) != 0:
+                return
+            run("set-keychain-settings", keychain)
+            run("default-keychain", "-d", "user", "-s", keychain)
+            run("list-keychains", "-d", "user", "-s", keychain)
+            log("KOPRU yeni anahtar zinciri: %s" % keychain)
+        run("unlock-keychain", "-p", "", keychain)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 def oku(ad):
     try:
@@ -874,8 +908,10 @@ class Istem:
             self.fd = None if sys.stdin is None or sys.stdin.isatty() else sys.stdin.fileno()
         except (OSError, ValueError, AttributeError):
             self.fd = None
+        self.okuyucu = None
         if self.fd is not None:
-            threading.Thread(target=self._oku, daemon=True).start()
+            self.okuyucu = threading.Thread(target=self._oku, daemon=True)
+            self.okuyucu.start()
 
     def _oku(self):
         while True:
@@ -910,6 +946,14 @@ class Istem:
 
     def stdin(self):
         return None if self.fd is None else subprocess.PIPE
+
+    def metin(self):
+        """The whole prompt once the caller closed stdin (AJA-7333 Gemini switch)."""
+        if self.okuyucu is None:
+            return sys.stdin.read() if sys.stdin is not None else ""
+        self.okuyucu.join()
+        with self.kilit:
+            return bytes(self.veri).decode("utf-8", errors="replace")
 
     def bagla(self, boru):
         if self.fd is None or boru is None:
@@ -1000,8 +1044,14 @@ def gemini_oturumu_yaz(sid):
     yol = gemini_oturum_yolu(sid)
     if yol:
         os.makedirs(os.path.dirname(yol), exist_ok=True)
-        with open(yol, "a"):
-            pass
+        try:
+            import gemini_kopru
+            hesap = gemini_kopru.ACCOUNT
+        except ImportError:
+            hesap = ""
+        # The marker names the Antigravity account so a resume uses the same one.
+        with open(yol, "w") as fh:
+            fh.write(hesap)
 
 
 @contextmanager
@@ -1014,8 +1064,15 @@ def gemini_durum_yazimi():
             log("GEMINI KOTA DURUMU YAZILAMADI")
 
 
-def gemini_calistir(args, claude_acilis, gemini_session=None):
-    from gemini_kopru import UnsupportedClaudeOptions, command, translate
+class GeminiyeGec:
+    """calistir() result: the last Claude account filled before real work (AJA-7333)."""
+
+    def __init__(self, acilis):
+        self.acilis = acilis
+
+
+def gemini_calistir(args, claude_acilis, gemini_session=None, istem=None):
+    from gemini_kopru import DisabledAccountSession, UnsupportedClaudeOptions, command, translate
 
     cocuk = None
     onceki_kota = oku("gemini.dolu")
@@ -1031,10 +1088,21 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, durdur)
     try:
-        with command(GEMINI_BIN, args, DURUM, gemini_session) as (argv, stdin):
+        try:
+            with open(SINIRLAR) as fh:
+                rol = ajan_rolu(json.load(fh))
+        except (OSError, ValueError):
+            rol = None
+        with command(GEMINI_BIN, args, DURUM, gemini_session, rol,
+                     istem.metin if istem else None) as (argv, stdin):
             env = dict(os.environ)
             env.pop("MEMORY_API_KEY", None)
             env.pop("CLAUDE_CONFIG_DIR", None)
+            import gemini_kopru
+            if gemini_kopru.ACCOUNT_HOME:
+                env["HOME"] = gemini_kopru.ACCOUNT_HOME
+                ensure_account_keychain(gemini_kopru.ACCOUNT_HOME, env)
+            log("KOPRU hesap=%s model=%s" % (gemini_kopru.ACCOUNT, gemini_kopru.MODEL))
             cocuk = subprocess.Popen(argv, env=env, stdin=stdin, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, errors="replace")
             with cocuk.stdout:
@@ -1043,6 +1111,14 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
         if sonuc.get("session_id"):
             gecis("gemini", "bütün Claude hesapları dolu")
         if kota:
+            import gemini_kopru
+            stamp = os.path.basename(gemini_kopru.quota_stamp(DURUM, gemini_kopru.MODEL))
+            dolu_yaz(stamp, simdi() + (saniye or 3600))
+            log("KOPRU KOTA hesap=%s model=%s" % (gemini_kopru.ACCOUNT, gemini_kopru.MODEL))
+            if gemini_kopru.any_open(DURUM):
+                # Another bridge account or model is still open: let Paperclip retry soon.
+                kota_satiri(simdi() + 60)
+                return 1
             if saniye:
                 gemini_acilis = simdi() + saniye
                 with gemini_durum_yazimi():
@@ -1066,6 +1142,10 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
                     yaz("gemini.dolu", 0)
         emit(sonuc)
         return int(sonuc["is_error"])
+    except DisabledAccountSession:
+        from gemini_kopru import result
+        emit(result("No conversation found with session id: account disabled by owner.", True))
+        return 1
     except UnsupportedClaudeOptions:
         sys.stderr.write("Gemini fallback cannot preserve the supplied Claude options\n")
         kota_satiri(claude_acilis)
@@ -1337,13 +1417,20 @@ def calis():
     istem = Istem()
     while True:
         kod = calistir(n, model, istenen, temel_args, istem, model_sirasi, l5)
+        if isinstance(kod, GeminiyeGec):
+            return gemini_calistir(temel_args, kod.acilis, istem=istem)
         if not isinstance(kod, tuple):
             return kod
         n, model = kod
 
 
 def calistir(n, model, istenen, args, istem, model_sirasi, l5):
-    """Run the CLI with one account. Returns the exit code, or (account, model) to switch."""
+    """Run the CLI with one account.
+
+    Returns the exit code, (account, model) to switch, or GeminiyeGec to go on with Gemini.
+    """
+    if n == "01":
+        raise PermissionError("Account 01 is disabled by the owner")
     sid = arg_degeri(args[:args.index("--") if "--" in args else len(args)], "--resume", "-r")
 
     if istenen and model != istenen:
@@ -1564,7 +1651,10 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
         if kod != 128 + signal.SIGTERM:
             yeni_n, yeni_model = sec(model_sirasi, sid, kullanim_kaydet=gecis_adayi, l5=l5)
             if yeni_n is None:
-                hepsi_dolu_bildir(model_sirasi, l5)
+                acilis = hepsi_dolu_bildir(model_sirasi, l5)
+                if GEMINI and gecis_adayi:
+                    log("hesap=%s SINIRDA; son Claude hesabi da dolu, ayni calismada Gemini ile devam" % n)
+                    return GeminiyeGec(acilis)
                 if not GEMINI:
                     kod = HEPSI_DOLU_KODU
                     kart_gerekli = True
