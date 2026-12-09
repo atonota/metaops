@@ -31,12 +31,16 @@ RULE_FILES = [
     os.path.join(PAPERCLIP_DIR, "kurallar", "talep-yolu-kurali.md"),
     os.path.join(PAPERCLIP_DIR, "kurallar", "p3-bulgu-kurali.md"),
     os.path.join(PAPERCLIP_DIR, "kurallar", "standart-uyumu-kurali.md"),
+    os.path.join(PAPERCLIP_DIR, "kurallar", "yeni-is-yasagi-kurali.md"),
+    os.path.join(PAPERCLIP_DIR, "kurallar", "engel-odagi-kurali.md"),
 ]
 HEADINGS = [
     "## Kesin kural: iş sırası",
     "## Kesin kural: talepler SAFe takımı üzerinden akar",
     "## Kesin kural: P3 bulgusu işi geri göndermez",
     "## Kesin kural: standart uyumu",
+    "## Kesin kural: yeni iş açılmaz, PR için ayrı tören işi açılmaz",
+    "## Kesin kural: önce engel açılır, kök neden çözülür",
 ]
 OWNER_ORDER = [
     "1. **Proje sırası:** önce `metaops`, sonra `corecore`, sonra `idpass`.",
@@ -304,6 +308,28 @@ class TestKosul3KuralDosyasi(Base):
         self.assertIn("`docs/standards`", text)
         self.assertIn("QA ve Committer birleştirmeden önce kural uyumunu denetler.", text)
 
+    def test_new_issue_ban_rule_text(self):
+        # Owner decision of 8 December 2026: nobody opens new issues, the owner lifts the ban.
+        lines = rule_lines(4)
+        text = "\n".join(lines)
+        self.assertIn("AJA-7344", text)
+        self.assertIn("AJA-6303", text)
+        self.assertEqual(lines.count("### Yeni iş açma yasağı"), 1)
+        self.assertEqual(lines.count("### PR için ayrı tören işi açılmaz"), 1)
+        self.assertIn("1. Yeni iş açmayın. İş, alt iş ve epic bu yasağa dahildir.", lines)
+        self.assertIn("2. Bu yasak bütün ajanlar için geçerlidir. Business Owner da yeni iş açmaz.", lines)
+
+    def test_blocker_focus_rule_text(self):
+        # Owner decision of 9 December 2026: every agent unblocks first and fixes the root cause.
+        lines = rule_lines(5)
+        self.assertIn("Kural bütün ajanlar için geçerlidir.", lines[2])
+        for sub in ("### Önce engele bakın", "### Kök nedeni bulun ve çözün",
+                    "### Engel için yeni iş açmayın"):
+            self.assertEqual(lines.count(sub), 1, sub)
+        self.assertIn("4. Belirtiyi değil, kök nedeni çözün.", lines)
+        self.assertIn("1. Engeli çözmek için yeni iş açmayın.", lines)
+        self.assertIn(HEADINGS[4][3:], "\n".join(lines))
+
     def test_rule_files_have_no_template_marks_or_local_paths(self):
         for n in range(len(RULE_FILES)):
             text = "\n".join(rule_lines(n))
@@ -323,6 +349,8 @@ class TestKosul3KuralDosyasi(Base):
         self.assertIn('"talep-yolu-kurali.md"', source)
         self.assertIn('"p3-bulgu-kurali.md"', source)
         self.assertIn('"standart-uyumu-kurali.md"', source)
+        self.assertIn('"yeni-is-yasagi-kurali.md"', source)
+        self.assertIn('"engel-odagi-kurali.md"', source)
         self.assertNotIn("stdin", source)
 
 
@@ -454,7 +482,7 @@ class TestKosul7TahminYok(Base):
         a = self.add_agent(AID[1], "Ajan Bir", half)
         proc = self.run_script("--yaz")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        rest = "\n".join(rule_text(n) for n in (0, 2, 3))
+        rest = "\n".join(rule_text(n) for n in range(len(RULE_FILES)) if n != 1)
         self.assertEqual(self.read(a), half + "\n" + rest)
         self.assertEqual(self.count(a, HEADINGS[1]), 1)
 

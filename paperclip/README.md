@@ -175,14 +175,16 @@ python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekl
 
 ## Kesin kurallar betiği
 
-`kesin_kurallar_ekle.py` betiği dört ortak kural bölümünü ajan dosyalarına ekler. Kaynak işler AJA-6888 ve AJA-7225 kayıtlarıdır.
+`kesin_kurallar_ekle.py` betiği altı ortak kural bölümünü ajan dosyalarına ekler. Kaynak işler AJA-6888 ve AJA-7225 kayıtlarıdır.
 
 - İş sırası kuralının metni `kurallar/is-sirasi-kurali.md` dosyasındadır.
 - Talep yolu kuralının metni `kurallar/talep-yolu-kurali.md` dosyasındadır.
 - P3 bulgu kuralının metni `kurallar/p3-bulgu-kurali.md` dosyasındadır.
 - Standart uyumu kuralının metni `kurallar/standart-uyumu-kurali.md` dosyasındadır.
-- Betik metni yalnız bu dört dosyadan alır.
-- Aynı dört dosya `talimat/sablon/` klasöründe de durur. Talimat testi iki kopyanın aynı olduğunu denetler.
+- Yeni iş yasağı kuralının metni `kurallar/yeni-is-yasagi-kurali.md` dosyasındadır.
+- Engel odağı kuralının metni `kurallar/engel-odagi-kurali.md` dosyasındadır.
+- Betik metni yalnız bu altı dosyadan alır.
+- Aynı altı dosya `talimat/sablon/` klasöründe de durur. Talimat testi iki kopyanın aynı olduğunu denetler.
 - Bir kural metnini değiştirirseniz iki kopyayı birlikte değiştirin.
 - Betik hedefleri Paperclip ajan listesinden alır. Betik yol ya da joker kalıbı kabul etmez.
 - Betik yeni bölümleri dosyanın sonuna ekler.

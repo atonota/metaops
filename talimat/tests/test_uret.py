@@ -36,6 +36,8 @@ ORTAK_KESIN_KURALLAR = [
     ("talep-yolu-kurali", "## Kesin kural: talepler SAFe takımı üzerinden akar"),
     ("p3-bulgu-kurali", "## Kesin kural: P3 bulgusu işi geri göndermez"),
     ("standart-uyumu-kurali", "## Kesin kural: standart uyumu"),
+    ("yeni-is-yasagi-kurali", "## Kesin kural: yeni iş açılmaz, PR için ayrı tören işi açılmaz"),
+    ("engel-odagi-kurali", "## Kesin kural: önce engel açılır, kök neden çözülür"),
 ]
 URUN_ADLARI_BASLIK = "## Ürün adları ve alan adları"
 URUN_ADLARI_METIN = """## Ürün adları ve alan adları

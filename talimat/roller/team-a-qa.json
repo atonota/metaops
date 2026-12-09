@@ -63,6 +63,12 @@
     },
     {
       "ortak": "standart-uyumu-kurali"
+    },
+    {
+      "ortak": "yeni-is-yasagi-kurali"
+    },
+    {
+      "ortak": "engel-odagi-kurali"
     }
   ]
 }

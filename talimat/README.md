@@ -19,6 +19,8 @@ Dört ortak kural her ajanın dosyasının sonunda durur. Kaynak işler AJA-6888
 - `talep-yolu-kurali.md` talep yolu kuralıdır.
 - `p3-bulgu-kurali.md` P3 bulgu kuralıdır.
 - `standart-uyumu-kurali.md` standart uyumu kuralıdır.
+- `yeni-is-yasagi-kurali.md` yeni iş yasağı kuralıdır.
+- `engel-odagi-kurali.md` engel odağı kuralıdır.
 
 Aynı dosyalar `paperclip/kurallar/` klasöründe de durur. Test iki kopyanın aynı olduğunu denetler.
 
