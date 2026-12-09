@@ -258,6 +258,81 @@ class DevirTestleri(DevirTestBase):
         self.assertEqual(sonuc.returncode, 2, self.cikti(sonuc))
 
 
+class GecmisOkunamazTestleri(DevirTestBase):
+    """AJA-6736: tanınmayan etkinlik yanıtı K-3 ve K-4 frenini kapatamaz."""
+
+    def reddedildi(self, sonuc):
+        metin = self.cikti(sonuc)
+        self.assertEqual(sonuc.returncode, 1, metin)
+        self.assertIn("K-3 ve K-4:", metin)
+        self.assertIn("Neden:", metin)
+        self.assertIn("Sonraki adım: Scrum Master'ı yorumda anın.", metin)
+        self.assertEqual(self.fake.writes(), [])
+
+    def test_items_alani_olmayan_sozluk_reddedilir(self):
+        self.is_kaydi("a", {"veri": [devir_olayi("a", "b", 3)]})
+        self.reddedildi(self.devret("b"))
+
+    def test_items_alani_liste_degilse_reddedilir(self):
+        self.is_kaydi("a", {"items": "yok"})
+        self.reddedildi(self.devret("b"))
+
+    def test_bos_yanit_reddedilir(self):
+        self.is_kaydi("a", None)
+        self.reddedildi(self.devret("b"))
+
+    def test_sozluk_olmayan_olay_reddedilir(self):
+        self.is_kaydi("a", [devir_olayi("a", "b", 3), "bozuk"])
+        self.reddedildi(self.devret("c"))
+
+    def test_sahip_degisimi_taninmazsa_reddedilir(self):
+        olay = devir_olayi("a", "b", 3)
+        olay["details"]["changes"]["assigneeAgentId"] = "b"
+        self.is_kaydi("b", [olay])
+        self.reddedildi(self.devret("c"))
+
+    def test_tarihi_olmayan_devir_kaydi_reddedilir(self):
+        olay = devir_olayi("a", "b", 3)
+        del olay["createdAt"]
+        self.is_kaydi("b", [olay])
+        self.reddedildi(self.devret("c"))
+
+    def test_tarihi_bozuk_devir_kaydi_reddedilir(self):
+        for tarih in ("dün", 1765000000, ""):
+            with self.subTest(tarih=tarih):
+                olay = devir_olayi("a", "b", 3)
+                olay["createdAt"] = tarih
+                self.is_kaydi("b", [olay])
+                self.reddedildi(self.devret("c"))
+
+    def test_bos_devir_listesiyle_devir_yapilir(self):
+        self.is_kaydi("a", [])
+        sonuc = self.devret("b")
+        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+        self.assertEqual(len(self.fake.writes()), 1)
+
+    def test_bos_items_listesiyle_devir_yapilir(self):
+        self.is_kaydi("a", {"items": []})
+        sonuc = self.devret("b")
+        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+        self.assertEqual(len(self.fake.writes()), 1)
+
+    def test_devir_olmayan_kayitlarla_devir_yapilir(self):
+        self.is_kaydi("a", [baska_olay(2), baska_olay(1)])
+        sonuc = self.devret("b")
+        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+        self.assertEqual(len(self.fake.writes()), 1)
+
+    def test_olc_taninmayan_yanitta_hata_verir(self):
+        self.fake.get_responses["/api/companies/%s/issues" % SIRKET] = (
+            200, [{"id": "i1", "identifier": "AJA-1", "updatedAt": zaman(1)}],
+        )
+        self.fake.get_responses["/api/issues/i1/activity"] = (200, {"veri": []})
+        sonuc = self.calistir("olc")
+        self.assertEqual(sonuc.returncode, 2, self.cikti(sonuc))
+        self.assertIn("AJA-1", self.cikti(sonuc))
+
+
 class OlcTestleri(DevirTestBase):
     def setUp(self):
         super().setUp()

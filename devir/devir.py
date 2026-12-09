@@ -52,6 +52,10 @@ class DevirHatasi(Exception):
     pass
 
 
+class GecmisOkunamadi(DevirHatasi):
+    """Etkinlik yanıtı tanınmadı. Devir geçmişi sayılamaz."""
+
+
 # --- Ayar ---------------------------------------------------------------
 
 
@@ -138,7 +142,7 @@ def ad(adlar, kimlik):
 
 
 def zaman_coz(metin):
-    if not isinstance(metin, str) or not metin:
+    if not isinstance(metin, str) or not metin.strip():
         return None
     metin = metin.strip().replace("Z", "+00:00")
     if "." in metin:
@@ -159,15 +163,33 @@ def zaman_coz(metin):
 def devirler(olaylar, baslangic=None):
     """Sahip değişimlerini sıralar. Başlangıç verilirse eski kayıtları dışarıda bırakır."""
     sonuc = []
-    for olay in olaylar or []:
-        if not isinstance(olay, dict) or olay.get("action") != "issue.updated":
+    for olay in olaylar:
+        if not isinstance(olay, dict):
+            raise GecmisOkunamadi("etkinlik listesinde tanınmayan bir kayıt var.")
+        if olay.get("action") != "issue.updated":
             continue
-        degisim = ((olay.get("details") or {}).get("changes") or {}).get("assigneeAgentId")
+        ayrinti = olay.get("details")
+        if ayrinti is None:
+            continue
+        if not isinstance(ayrinti, dict):
+            raise GecmisOkunamadi("bir etkinlik kaydının 'details' alanı tanınmadı.")
+        degisimler = ayrinti.get("changes")
+        if degisimler is None:
+            continue
+        if not isinstance(degisimler, dict):
+            raise GecmisOkunamadi("bir etkinlik kaydının 'changes' alanı tanınmadı.")
+        if "assigneeAgentId" not in degisimler:
+            continue
+        degisim = degisimler["assigneeAgentId"]
         if not isinstance(degisim, dict):
-            continue
+            raise GecmisOkunamadi("bir devir kaydında sahip değişimi tanınmadı.")
         kimden, kime = degisim.get("from"), degisim.get("to")
+        if kimden == kime:
+            continue
         an = zaman_coz(olay.get("createdAt"))
-        if kimden == kime or an is None or (baslangic is not None and an < baslangic):
+        if an is None:
+            raise GecmisOkunamadi("bir devir kaydının tarihi yok ya da bozuk.")
+        if baslangic is not None and an < baslangic:
             continue
         sonuc.append({
             "kimden": kimden,
@@ -182,9 +204,12 @@ def devirler(olaylar, baslangic=None):
 
 
 def is_etkinligi(api, issue_id):
+    """Etkinlik listesini verir. Boş liste geçerlidir. Tanınmayan yanıt hatadır."""
     olaylar = api.oku("/api/issues/%s/activity" % q(issue_id))
     if isinstance(olaylar, dict):
-        olaylar = olaylar.get("items") or []
+        olaylar = olaylar.get("items")
+    if not isinstance(olaylar, list):
+        raise GecmisOkunamadi("etkinlik yanıtı bir liste değil.")
     return olaylar
 
 
@@ -273,15 +298,23 @@ def devret(args, esik):
         raise DevirHatasi("İş zaten bu ajanda: %s" % args.kime)
     adlar = ajan_adlari(api, is_kaydi.get("companyId"))
     baslangic = datetime.now(timezone.utc) - timedelta(hours=esik["pencere_saat"])
-    tum_devirler = devirler(is_etkinligi(api, is_kaydi["id"]))
-    gecmis = [devir for devir in tum_devirler if devir["an"] >= baslangic]
-    son_devir = next(
-        (devir["an"] for devir in reversed(tum_devirler) if devir["kime"] == kimden),
-        None,
-    )
-    retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
-    retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden, son_devir))
     etiket = is_kaydi.get("identifier") or args.is_no
+    try:
+        tum_devirler = devirler(is_etkinligi(api, is_kaydi["id"]))
+    except GecmisOkunamadi as hata:
+        retler = [
+            "K-3 ve K-4: bu işin devir geçmişi okunamadı.\n"
+            "Neden: %s Araç devirleri sayamadı.\n"
+            "Sonraki adım: Scrum Master'ı yorumda anın. İş sizde kalır." % hata
+        ]
+    else:
+        gecmis = [devir for devir in tum_devirler if devir["an"] >= baslangic]
+        son_devir = next(
+            (devir["an"] for devir in reversed(tum_devirler) if devir["kime"] == kimden),
+            None,
+        )
+        retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
+        retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden, son_devir))
     if retler:
         print("Devir reddedildi: %s" % etiket)
         for ret in retler:
@@ -344,7 +377,11 @@ def olc(args, esik):
         guncel = zaman_coz(is_kaydi.get("updatedAt"))
         if guncel is not None and guncel < baslangic:
             continue
-        gecmis = devirler(is_etkinligi(api, is_kaydi["id"]), baslangic)
+        try:
+            gecmis = devirler(is_etkinligi(api, is_kaydi["id"]), baslangic)
+        except GecmisOkunamadi as hata:
+            raise DevirHatasi("%s işinin devir geçmişi okunamadı: %s"
+                              % (is_kaydi.get("identifier") or is_kaydi["id"], hata))
         ajan_devirleri = [d for d in gecmis if d["aktor_turu"] == "agent"]
         ozet["kullanici_devri"] += len(gecmis) - len(ajan_devirleri)
         if not ajan_devirleri:

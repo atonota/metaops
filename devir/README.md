@@ -37,6 +37,28 @@ Neden: iki ajan arasında 2 devir var. Bu devir 2. dönüş olurdu.
 Sonraki adım: işi devretmeyin. Scrum Master'ı yorumda anın. Scrum Master işe tek bir sahip seçer.
 ```
 
+## Devir geçmişi okunamazsa
+
+Araç devirleri Paperclip'in etkinlik yanıtından sayar. Araç yanıtı tanımazsa devri reddeder. Çıkış kodu `1` olur. Bu kural [AJA-6736](/AJA/issues/AJA-6736) işinde eklendi.
+
+Araç şu durumlarda devri reddeder:
+
+- Yanıt boştur ya da bir liste değildir. Örneğin yanıt `items` alanı olmayan bir sözlüktür.
+- Listedeki bir kayıt tanınmıyor.
+- Bir devir kaydının tarihi yoktur ya da bozuktur.
+
+Boş liste hata değildir. Hiç devir kaydı olmayan iş devredilir.
+
+Örnek ret mesajı:
+
+```text
+K-3 ve K-4: bu işin devir geçmişi okunamadı.
+Neden: etkinlik yanıtı bir liste değil. Araç devirleri sayamadı.
+Sonraki adım: Scrum Master'ı yorumda anın. İş sizde kalır.
+```
+
+`olc` komutu aynı durumda çıkış kodu `2` ile durur. Komut hatada iş numarasını yazar.
+
 ## Devirleri ölçmek
 
 RTE nöbet çalışmasında şu komutu çalıştırır:

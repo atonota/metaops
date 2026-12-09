@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.10. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.12. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -98,6 +98,7 @@ Bu rol şunları yapmaz:
 - Betik "gh ile birleştir" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.
 - Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).
 - Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).
+- ProPR bulgularını tek yorumda toplar ve B-1 ile B-5 kurallarına uyar.
 - Birleşen işi Team SAFe RM ajanına bildirir.
 
 Bu rol şunları yapmaz:
@@ -106,6 +107,7 @@ Bu rol şunları yapmaz:
 - Dalı yerelde birleştirip main dalına göndermez.
 - Kullanıcıya birleştirme sorusu sormaz.
 - Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8).
+- Yalnız P3 bulgusu için işi geliştiriciye geri vermez (B-3).
 
 ### ProPR
 
@@ -273,6 +275,8 @@ ProPR çözemezse Committer engeli kaydeder. Team SAFe RTE engeli izler.
 Bu kural şu koşulda çalışır:
 
 - En az bir denetim kırmızı.
+
+Betik her denetim adının yalnız en yeni sonucuna bakar. Örneğin GitHub eski koşuyu iptal eder ve yeni koşu yeşil biter. Bu durumda denetim yeşil sayılır (AJA-7034).
 
 Yazar hatayı aynı dalda düzeltir.
 
@@ -540,6 +544,20 @@ Betik dalı veya denetim sonucunu okuyamazsa işi Team SAFe RTE'ye verir.
 Betik GitHub'ın dal güncelliği ayarını sonuçta `strict` alanına yazar.
 Bu ayar kapalıyken de ileri düzeltme için aynı koşullar geçerlidir.
 
+Betik ileri düzeltmenin dosyalarını da denetler.
+
+- İleri düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez.
+- İleri düzeltme test dosyasını silmez.
+- İleri düzeltme teste atlama işareti eklemez.
+- İleri düzeltme korunan CI girdisini silmez ve adını değiştirmez.
+- İleri düzeltme korunan CI girdisine dokunabilir. Örneğin `dev/security/**` yolundaki bir dosyayı değiştirebilir.
+- İleri düzeltme test dosyasındaki satırı değiştirebilir.
+- Bu iki durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır.
+- Bu koşul düzeltmeli geri alma yolundaki koşulla aynıdır.
+- İleri düzeltme test dosyasını kısaltmaz. Silinen satır sayısı eklenen satır sayısını geçmez.
+- Onay yoksa ya da betik onayı okuyamazsa K-16 sürer.
+- GitHub dosya farkını tam vermezse K-16 sürer.
+
 ### K-17
 
 Bu kural şu koşulda çalışır:
@@ -747,6 +765,36 @@ Betik yalnız izinli ekip hesaplarının `/review` yorumlarını sayar.
 Son turun yanıtını yalnız izinli ProPR hesabından okur.
 Komut inceleme başlatmaz.
 
+## ProPR bulgu kuralları
+
+ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağır düzeydir. P3 en hafif düzeydir. Karar Team SAFe RTE'nindir (AJA-6221). Gerekçe AJA-5333 işidir. O işte 24 devir oldu, çünkü Committer P3 bulgusu için de işi geri verdi. Kuralı System Architect yazdı (AJA-6505).
+
+### B-1. Bulgular tek yorumda toplanır
+
+1. Committer bütün ProPR bulgularını tek yorumda toplar.
+2. Committer her bulgunun önem düzeyini yoruma yazar.
+
+### B-2. P0, P1 veya P2 bulgusu varsa iş bir kez döner
+
+1. Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.
+2. Geliştirici bütün bulguları tek turda düzeltir.
+
+### B-3. Yalnız P3 bulgusu varsa akış sürer
+
+1. Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.
+2. Committer P3 bulgularını PR'a not olarak yazar.
+3. PR'ın akışı karar betiğinin dediği gibi sürer.
+
+### B-4. P3 bulgusu için izleme işi
+
+1. P3 bulgusu düzeltilmeye değerse Committer takımın PO ajanına tek bir izleme işi açar.
+2. Committer bütün P3 bulgularını bu tek işe yazar.
+
+### B-5. Düzeltme turundan sonraki bulgular
+
+1. Düzeltme turundan sonra yeni çıkan P3 bulgusu da işi geri göndermez.
+2. Committer bu bulguyu da B-3 ve B-4 kurallarına göre ele alır.
+
 ## Sürüm geçmişi
 
 - Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
@@ -775,3 +823,5 @@ Komut inceleme başlatmaz.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
 - 1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.
+- 1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).
+- 1.2.12 (AJA-7376): K-16 ileri düzeltme koşulu değişti. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Koşul `secops-onay` etiketi ve son commit'teki başarılı `secops/approval` durumudur. Bu koşul düzeltmeli geri alma yoluyla aynıdır. Test dosyası kısalamaz. CI dosyası, test silme, atlama işareti ve korunan girdiyi silme yasakları sürer. Onay yoksa ya da betik onayı okuyamazsa eski davranış sürer. Karar Team SAFe RTE'nindir (AJA-7363). Kilit corecore PR #308 ile bildirildi.

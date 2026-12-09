@@ -25,7 +25,8 @@
       "ortak": "herkes-icin-kurallar"
     },
     {
-      "ortak": "bekleme-kurali"
+      "ortak": "bekleme-kurali",
+      "ek": "rte"
     },
     {
       "ortak": "co-authored-by"
@@ -39,6 +40,21 @@
     },
     {
       "ortak": "urun-adlari"
+    },
+    {
+      "ortak": "surekli-engel-kurali"
+    },
+    {
+      "ortak": "is-sirasi-kurali"
+    },
+    {
+      "ortak": "talep-yolu-kurali"
+    },
+    {
+      "ortak": "p3-bulgu-kurali"
+    },
+    {
+      "ortak": "standart-uyumu-kurali"
     }
   ]
 }

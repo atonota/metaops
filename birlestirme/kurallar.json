@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.10",
+    "version": "1.2.12",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -48,7 +48,9 @@
       "1.2.7 (AJA-6318): \"Birleşme adımı\" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.",
       "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.",
       "1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).",
-      "1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir."
+      "1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.",
+      "1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).",
+      "1.2.12 (AJA-7376): K-16 ileri düzeltme koşulu değişti. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Koşul `secops-onay` etiketi ve son commit'teki başarılı `secops/approval` durumudur. Bu koşul düzeltmeli geri alma yoluyla aynıdır. Test dosyası kısalamaz. CI dosyası, test silme, atlama işareti ve korunan girdiyi silme yasakları sürer. Onay yoksa ya da betik onayı okuyamazsa eski davranış sürer. Karar Team SAFe RTE'nindir (AJA-7363). Kilit corecore PR #308 ile bildirildi."
     ]
   },
   "root_cause": {
@@ -178,13 +180,15 @@
         "Betik \"gh ile birleştir\" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.",
         "Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).",
         "Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).",
+        "ProPR bulgularını tek yorumda toplar ve B-1 ile B-5 kurallarına uyar.",
         "Birleşen işi Team SAFe RM ajanına bildirir."
       ],
       "never": [
         "Betik \"birleştir\" demeden birleştirmez.",
         "Dalı yerelde birleştirip main dalına göndermez.",
         "Kullanıcıya birleştirme sorusu sormaz.",
-        "Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8)."
+        "Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8).",
+        "Yalnız P3 bulgusu için işi geliştiriciye geri vermez (B-3)."
       ]
     },
     {
@@ -532,7 +536,7 @@
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez. Düzeltme test silmez. Düzeltme teste atlama işareti eklemez. Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir. Bu durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. Etiket ya da durum yoksa düzeltmeli geri alma geçmez. Betik durumu okuyamazsa da düzeltmeli geri alma geçmez. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse K-16 sürer. Betik işi SecOps'a verir. Düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez. Düzeltme test silmez. Düzeltme teste atlama işareti eklemez. Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir. Bu durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. Etiket ya da durum yoksa düzeltmeli geri alma geçmez. Betik durumu okuyamazsa da düzeltmeli geri alma geçmez. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse K-16 sürer. Betik işi SecOps'a verir. Düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. İleri düzeltme CI dosyasını değiştirmez. İleri düzeltme test dosyasını silmez. İleri düzeltme teste atlama işareti eklemez. İleri düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Bu iki durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. İleri düzeltme test dosyasını kısaltmaz. Onay yoksa ya da betik onayı okuyamazsa K-16 sürer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
@@ -906,6 +910,52 @@
             ],
             "ordered": false
           }
+        ]
+      }
+    ]
+  },
+  "finding_rules": {
+    "note": "ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağır düzeydir. P3 en hafif düzeydir. Karar Team SAFe RTE'nindir (AJA-6221). Gerekçe AJA-5333 işidir. O işte 24 devir oldu, çünkü Committer P3 bulgusu için de işi geri verdi. Kuralı System Architect yazdı (AJA-6505).",
+    "items": [
+      {
+        "id": "B-1",
+        "title": "Bulgular tek yorumda toplanır",
+        "items": [
+          "Committer bütün ProPR bulgularını tek yorumda toplar.",
+          "Committer her bulgunun önem düzeyini yoruma yazar."
+        ]
+      },
+      {
+        "id": "B-2",
+        "title": "P0, P1 veya P2 bulgusu varsa iş bir kez döner",
+        "items": [
+          "Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.",
+          "Geliştirici bütün bulguları tek turda düzeltir."
+        ]
+      },
+      {
+        "id": "B-3",
+        "title": "Yalnız P3 bulgusu varsa akış sürer",
+        "items": [
+          "Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.",
+          "Committer P3 bulgularını PR'a not olarak yazar.",
+          "PR'ın akışı karar betiğinin dediği gibi sürer."
+        ]
+      },
+      {
+        "id": "B-4",
+        "title": "P3 bulgusu için izleme işi",
+        "items": [
+          "P3 bulgusu düzeltilmeye değerse Committer takımın PO ajanına tek bir izleme işi açar.",
+          "Committer bütün P3 bulgularını bu tek işe yazar."
+        ]
+      },
+      {
+        "id": "B-5",
+        "title": "Düzeltme turundan sonraki bulgular",
+        "items": [
+          "Düzeltme turundan sonra yeni çıkan P3 bulgusu da işi geri göndermez.",
+          "Committer bu bulguyu da B-3 ve B-4 kurallarına göre ele alır."
         ]
       }
     ]
