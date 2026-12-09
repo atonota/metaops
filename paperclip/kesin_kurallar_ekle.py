@@ -3,8 +3,10 @@
 
 Sections: "## Kesin kural: iş sırası" (AJA-7225, AJA-6860),
 "## Kesin kural: talepler SAFe takımı üzerinden akar" (AJA-6845),
-"## Kesin kural: P3 bulgusu işi geri göndermez" (AJA-6505) and
-"## Kesin kural: standart uyumu" (AJA-1303).
+"## Kesin kural: P3 bulgusu işi geri göndermez" (AJA-6505),
+"## Kesin kural: standart uyumu" (AJA-1303),
+"## Kesin kural: yeni iş açılmaz, PR için ayrı tören işi açılmaz" (AJA-7344, AJA-6303) and
+"## Kesin kural: önce engel açılır, kök neden çözülür" (owner decision of 9 December 2026).
 The text comes only from the files in kurallar/ next to this script.
 talimat/sablon/ holds the same files; talimat/tests keeps the two in step.
 Targets come only from the Paperclip agent list API. Dry run is the default;
@@ -32,6 +34,10 @@ RULES = [
     (os.path.join(HERE, "kurallar", "p3-bulgu-kurali.md"),
      "## Kesin kural: P3 bulgusu işi geri göndermez"),
     (os.path.join(HERE, "kurallar", "standart-uyumu-kurali.md"), "## Kesin kural: standart uyumu"),
+    (os.path.join(HERE, "kurallar", "yeni-is-yasagi-kurali.md"),
+     "## Kesin kural: yeni iş açılmaz, PR için ayrı tören işi açılmaz"),
+    (os.path.join(HERE, "kurallar", "engel-odagi-kurali.md"),
+     "## Kesin kural: önce engel açılır, kök neden çözülür"),
 ]
 
 
