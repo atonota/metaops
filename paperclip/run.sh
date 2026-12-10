@@ -68,6 +68,15 @@ if [ -z "${PAPERCLIP_RECOVER_SCRIPT+set}" ]; then
     [ -f "$PAPERCLIP_RECOVER_SCRIPT" ] || PAPERCLIP_RECOVER_SCRIPT="$HERE/../orkestrator/olu_calisma_kapat.cjs"
 fi
 
+# Rule L-2: recover agents stuck in the "pausing" state. A quota-cancelled run
+# makes the pause host step wait forever, so the agent never finishes pausing
+# and burns attempts each tick. There is no API transition out of pausing, so
+# the script resets the lifecycle row directly. Empty disables it.
+if [ -z "${PAPERCLIP_PAUSING_SCRIPT+set}" ]; then
+    PAPERCLIP_PAUSING_SCRIPT="$HERE/pausing_kurtar.cjs"
+    [ -f "$PAPERCLIP_PAUSING_SCRIPT" ] || PAPERCLIP_PAUSING_SCRIPT="$HERE/../orkestrator/pausing_kurtar.cjs"
+fi
+
 recover_dead_runs() {
     # Only runs started before this server are candidates. A run the new server
     # starts can end before its record is updated; it must not be cancelled.
@@ -81,15 +90,26 @@ recover_dead_runs() {
         fi
         sleep "$WAIT"
     done
-    if PAPERCLIP_API="http://$HOST:$PORT/api" OLU_CALISMA_MIN_SANIYE=0 OLU_CALISMA_ONCESI="$boot" \
-        "${PAPERCLIP_NODE:-node}" "$PAPERCLIP_RECOVER_SCRIPT" --apply >&2; then
-        echo "run.sh: recovery done" >&2
-    else
-        echo "run.sh: recovery failed, the server keeps running" >&2
+    if [ -n "$PAPERCLIP_RECOVER_SCRIPT" ]; then
+        if PAPERCLIP_API="http://$HOST:$PORT/api" OLU_CALISMA_MIN_SANIYE=0 OLU_CALISMA_ONCESI="$boot" \
+            "${PAPERCLIP_NODE:-node}" "$PAPERCLIP_RECOVER_SCRIPT" --apply >&2; then
+            echo "run.sh: recovery done" >&2
+        else
+            echo "run.sh: recovery failed, the server keeps running" >&2
+        fi
+    fi
+    # Rule L-2: recover agents stuck in "pausing" by resetting their lifecycle
+    # row in the database. A failure never stops the server.
+    if [ -n "$PAPERCLIP_PAUSING_SCRIPT" ]; then
+        if "${PAPERCLIP_NODE:-node}" "$PAPERCLIP_PAUSING_SCRIPT" --apply >&2; then
+            echo "run.sh: pausing recovery done" >&2
+        else
+            echo "run.sh: pausing recovery failed, the server keeps running" >&2
+        fi
     fi
 }
 
-if [ -n "$PAPERCLIP_RECOVER_SCRIPT" ]; then
+if [ -n "$PAPERCLIP_RECOVER_SCRIPT" ] || [ -n "$PAPERCLIP_PAUSING_SCRIPT" ]; then
     (set +e; recover_dead_runs) </dev/null &
 fi
 

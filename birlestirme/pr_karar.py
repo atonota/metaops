@@ -40,6 +40,32 @@ PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
 MERGED_PULL_REQUEST = re.compile(r"^Merge pull request #\d+")
 
 
+def latest_checks(checks):
+    """Keep only the latest result of each check name in a statusCheckRollup list (AJA-7034).
+
+    GitHub keeps a cancelled older run next to the newer run of the same check. The REST
+    path already asks for `filter=latest`. A check is the workflow name plus the job name,
+    or the status context. A group with a missing start time keeps every result.
+    """
+    def key(check):
+        if check.get("context") is not None and check.get("name") is None:
+            return ("status", check.get("context"))
+        return ("run", check.get("workflowName") or "", check.get("name") or "")
+
+    groups = {}
+    for check in checks:
+        groups.setdefault(key(check), []).append(check)
+    keep = set()
+    for group in groups.values():
+        times = [check.get("startedAt") for check in group]
+        if len(group) == 1 or not all(isinstance(t, str) and t for t in times):
+            keep.update(id(check) for check in group)
+            continue
+        newest = max(times)
+        keep.update(id(check) for check in group if check.get("startedAt") == newest)
+    return [check for check in checks if id(check) in keep]
+
+
 def load_settings(path=RULES_FILE):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)["settings"]
@@ -222,7 +248,7 @@ def decide(pr, settings, main_ci_red=False):
     if not safe_ref(base):
         return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
     labels = set(pr.get("labels") or [])
-    checks = pr.get("checks") or []
+    checks = latest_checks(pr.get("checks") or [])
     paths = pr.get("paths") or []
     legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []
@@ -256,6 +282,13 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-02", "Çakışmayı yalnız ProPR çözer. ProPR çözemezse Committer engeli kaydeder. "
                         "Team SAFe RTE engeli izler.", "ProPR")
     red = sorted({c.get("name") or "?" for c in checks if (c.get("conclusion") or "") in FAILED})
+    # onay-kapisi is red until SecOps approves the newest commit of a K-09 pull request.
+    # The author cannot fix that, so K-09 decides below. After the approval the label
+    # event runs the check again, so a red result then only waits (AJA-7239).
+    if red == [GATE_CHECK] and risky_changed_paths(paths, pr.get("repo"), settings):
+        if pr.get("secops_at_head") is True:
+            return decision("K-04", "Beklenir. SecOps onayı yazıldı. `%s` denetimi yeniden koşar." % GATE_CHECK, "Kimse")
+        red = []
     if red:
         return decision("K-03", "Yazar kırmızı denetimi aynı dalda düzeltir.", "Geliştirici", checks=red)
     if any((c.get("status") or "") in PENDING for c in checks):
@@ -725,6 +758,7 @@ def comparison_paths(comparison, *, allow_added):
 
 
 SECOPS_CONTEXT = "secops/approval"
+GATE_CHECK = "onay-kapisi"
 
 
 def secops_description(number, base):
@@ -740,17 +774,25 @@ def secops_at_head(pr, label):
     """
     if label not in pr["labels"]:
         return False
+    return secops_status_at_head(pr["repo"], pr["number"], pr["head"], pr.get("base", "main"))
+
+
+def secops_status_at_head(repo, number, head, base="main"):
+    """True only when the newest commit carries a success `secops/approval` status for this pull request.
+
+    The label is not read. The onay-kapisi CI check uses this alone (AJA-7239).
+    """
     try:
-        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (pr["repo"], pr["head"]))
+        status = gh("api", "repos/%s/commits/%s/status?per_page=100" % (repo, head))
         statuses = status["statuses"]
         # The combined status lists the newest status of each name. A cut list proves nothing.
-        if status["sha"] != pr["head"] or type(statuses) is not list:
+        if status["sha"] != head or type(statuses) is not list:
             return False
         if type(status["total_count"]) is not int or status["total_count"] != len(statuses):
             return False
         approvals = [item for item in statuses if item["context"] == SECOPS_CONTEXT]
         return (len(approvals) == 1 and approvals[0]["state"] == "success"
-                and approvals[0]["description"] == secops_description(pr["number"], pr.get("base", "main")))
+                and approvals[0]["description"] == secops_description(number, base))
     except READ_ERRORS:
         return False
 
@@ -829,6 +871,7 @@ REPOSITORY_RENAMES = {
     "metafrappe/backend": "atonota/corecore",
     "metafrappe/frontend": "atonota/corecore-web",
     "metafrappe/safeboard": "atonota/safeboard",
+    "karacaismail/metaops": "atonota/metaops",
 }
 CI_PATHS = (".github/**", ".propr/**", ".circleci/**", ".gitlab-ci.yml", "Jenkinsfile",
             "Makefile", "**/Makefile", "package.json", "**/package.json", "pyproject.toml",
@@ -955,9 +998,17 @@ def trusted_registry():
         return json.load(source)
 
 
+def registry_entry(mapping, repo, suffix=""):
+    """Entry for a repository in an operator map. Old names count; the current name wins."""
+    for name in marker_repository_names(repo):
+        if f"{name}{suffix}" in mapping:
+            return mapping[f"{name}{suffix}"]
+    raise KeyError(f"{repo}{suffix}")
+
+
 def protected_ci_inputs(repo):
     try:
-        paths = trusted_registry()["ci_inputs"][repo]
+        paths = registry_entry(trusted_registry()["ci_inputs"], repo)
         if isinstance(paths, list) and paths and all(
                 isinstance(path, str) and path.strip() for path in paths):
             return tuple(paths)
@@ -969,7 +1020,7 @@ def protected_ci_inputs(repo):
 def check_aliases(repo):
     """Trusted map from a check name on the target branch to its name on a pull request."""
     try:
-        names = trusted_registry()["check_aliases"][repo]
+        names = registry_entry(trusted_registry()["check_aliases"], repo)
         # Two branch names for one pull request name would let one green check stand for both.
         if (isinstance(names, dict) and len(set(names.values())) == len(names) and all(
                 isinstance(name, str) and name.strip() for pair in names.items() for name in pair)):
@@ -1037,7 +1088,7 @@ def author_record_survives(pr, recorded):
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     try:
-        record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
+        record = registry_entry(trusted_registry(), pr["repo"], f"#{pr['number']}")
         author = record["author_agent_id"]
         if not isinstance(author, str) or not author:
             return "unknown"
@@ -1090,14 +1141,24 @@ def apply_paperclip_evidence(pr, settings, transition=None):
             pr["qa_at_head"] = qa_at_head(pr)
 
 
-def weakens_checks(files, ci_inputs):
-    """Reject CI edits and test changes that remove lines or add skip markers."""
-    if any(path_matches(path, CI_PATHS + ci_inputs) for file in files
+def weakens_checks(files, ci_inputs, secops_approved=False):
+    """Reject CI edits and test changes that remove lines or add skip markers.
+
+    A SecOps approval of the newest commit opens two cases (AJA-7376): a protected CI input may
+    change, and lines of a test file may change while the file does not get shorter.
+    CI files, skip markers and missing or cut patches stay rejected.
+    """
+    protected = CI_PATHS if secops_approved is True else CI_PATHS + tuple(ci_inputs)
+    if any(path_matches(path, protected) for file in files
            for path in (file["filename"], file.get("previous_filename", file["filename"]))):
         return True
     for file in files:
         old = file.get("previous_filename", file["filename"])
         new = file["filename"]
+        # The approval never covers a protected input that is deleted, renamed or moved in.
+        if file.get("status") in {"removed", "renamed"} and (
+                path_matches(old, ci_inputs) or path_matches(new, ci_inputs)):
+            return True
         patch = file.get("patch")
         if not patch:
             return True
@@ -1107,7 +1168,9 @@ def weakens_checks(files, ci_inputs):
         if (len(added) != file["additions"] or len(removed) != file["deletions"]):
             return True
         if path_matches(old, TEST_PATHS) or path_matches(new, TEST_PATHS):
-            if removed or any(TEST_BYPASS.search(line) for line in added):
+            if any(TEST_BYPASS.search(line) for line in added):
+                return True
+            if removed and (secops_approved is not True or len(removed) > len(added)):
                 return True
     return False
 
@@ -1219,7 +1282,9 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
                    and path_matches(file.get("previous_filename", file["filename"]), CI_PATHS + ci_inputs + TEST_PATHS)]
         if deleted and "secops-onay" not in pr["labels"]:
             return {**evidence, "deleted_sensitive": deleted}
-        if deleted or weakens_checks(files, ci_inputs):
+        # main() reads the approval before this call: the label and the status of the newest commit.
+        approved = "secops-onay" in pr["labels"] and pr.get("secops_at_head") is True
+        if deleted or weakens_checks(files, ci_inputs, approved):
             return evidence
         if gh("api", f"{root}/branches/{base}")["commit"]["sha"] != main:
             return {**evidence, "unreadable": True}

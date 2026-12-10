@@ -26,7 +26,17 @@ CANLI_KURULUM_BASLIK = "### RM için ek kural: canlı kurulum"
 CANLI_KURULUM_YOL = "/kurulum/canli-kurulum-kurali.md"
 HAVUZ_AYARI_BASLIK = "### RTE için ek kural: havuz ayarı"
 HAVUZ_AYARI_YOL = "/claude-havuz/havuz-ayari-kurali.md"
+NOBET_BASLIK = "### RTE için ek kural: nöbet görevi"
+NOBET_KOMUT = "python3 -I {metaops}/nobet/nobet.py"
 BEKLENEN_SAYI = 47
+KURALLAR = os.path.join(os.path.dirname(ROOT), "paperclip", "kurallar")
+# Ortak kesin kurallar (AJA-6888). Sıra, kesin_kurallar_ekle.py betiğindeki sıradır.
+ORTAK_KESIN_KURALLAR = [
+    ("is-sirasi-kurali", "## Kesin kural: iş sırası"),
+    ("talep-yolu-kurali", "## Kesin kural: talepler SAFe takımı üzerinden akar"),
+    ("p3-bulgu-kurali", "## Kesin kural: P3 bulgusu işi geri göndermez"),
+    ("standart-uyumu-kurali", "## Kesin kural: standart uyumu"),
+]
 URUN_ADLARI_BASLIK = "## Ürün adları ve alan adları"
 URUN_ADLARI_METIN = """## Ürün adları ve alan adları
 
@@ -150,6 +160,22 @@ class Uretim(unittest.TestCase):
             self.assertEqual(kural, [KURAL_16], yol)
 
 
+    def test_ortak_kesin_kurallar_her_dosyanin_sonunda_bir_kez_gecer(self):
+        # uret.py çıktısı ortak kuralları silmez (AJA-6888, AJA-7225).
+        beklenen = []
+        for ad, baslik in ORTAK_KESIN_KURALLAR:
+            with open(os.path.join(ROOT, "sablon", ad + ".md"), encoding="utf-8") as fh:
+                metin = fh.read().rstrip("\n")
+            self.assertEqual(metin.split("\n")[0], baslik, ad)
+            beklenen.append(metin)
+        son = "\n\n" + "\n\n".join(beklenen) + "\n"
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            for _, baslik in ORTAK_KESIN_KURALLAR:
+                self.assertEqual(metin.split("\n").count(baslik), 1, (yol, baslik))
+            self.assertTrue(metin.endswith(son), yol)
+
     def test_bekleme_kurali_basligi_tam_bir_kez_gecer(self):
         # Canlı talimat dosyalarındaki "Bekleme kuralı" bölümünün şablondaki karşılığıdır.
         for yol in self.dosyalar():
@@ -221,8 +247,53 @@ class Uretim(unittest.TestCase):
     def test_havuz_ayari_bolumu_yalniz_rte_dosyasinda(self):
         self._rol_bolumu(HAVUZ_AYARI_BASLIK, HAVUZ_AYARI_YOL, "team-safe-rte")
 
+    def test_nobet_bolumu_yalniz_rte_dosyasinda(self):
+        # AJA-4279: nöbet görevi yalnız RTE talimatında durur.
+        with open(ORNEK, encoding="utf-8") as fh:
+            metaops = json.load(fh)["degiskenler"]["METAOPS_DIZINI"]
+        for yol in self.dosyalar():
+            with open(yol, encoding="utf-8") as fh:
+                metin = fh.read()
+            satirlar = metin.split("\n")
+            if os.path.basename(os.path.dirname(yol)) != "team-safe-rte":
+                self.assertNotIn(NOBET_BASLIK, satirlar, yol)
+                self.assertNotIn("nobet/nobet.py", metin, yol)
+                self.assertNotIn("hepsi-dolu.bildirildi", metin, yol)
+                continue
+            self.assertEqual(satirlar.count(NOBET_BASLIK), 1, yol)
+            # Bölüm "Bekleme kuralı" bölümünün ekidir. Sonraki "## " başlığında biter.
+            bas = satirlar.index(NOBET_BASLIK)
+            self.assertLess(satirlar.index(BEKLEME_BASLIK), bas, yol)
+            son = next(i for i in range(bas + 1, len(satirlar)) if satirlar[i].startswith("## "))
+            self.assertEqual(
+                [s for s in satirlar[satirlar.index(BEKLEME_BASLIK) + 1:bas] if s.startswith("## ")], [], yol
+            )
+            bolum = "\n".join(satirlar[bas:son])
+            self.assertIn(NOBET_KOMUT.format(metaops=metaops), bolum, yol)
+            self.assertIn('"DİKKAT"', bolum, yol)
+            # Tek kart kuralı: kartı havuz açar, RTE ikinci kartı açmaz.
+            self.assertIn("durum/hepsi-dolu.bildirildi", bolum, yol)
+            self.assertIn("yeni kart açmaz", bolum, yol)
+            self.assertIn("durum/01.olcum", bolum, yol)
+            self.assertIn("yalnız okur", bolum, yol)
+            self.assertIn("Zamanlanmış iş kurmayın.", bolum, yol)
+
 
 class ParcaGuvenligi(unittest.TestCase):
+    def test_ortak_kesin_kurallar_kural_dosyasiyla_ayni(self):
+        # Şablon ile paperclip/kurallar aynı metni taşır. Biri değişirse öteki de değişir.
+        for ad, _ in ORTAK_KESIN_KURALLAR:
+            with open(os.path.join(ROOT, "sablon", ad + ".md"), "rb") as fh:
+                sablon = fh.read()
+            with open(os.path.join(KURALLAR, ad + ".md"), "rb") as fh:
+                kural = fh.read()
+            self.assertEqual(sablon, kural, ad)
+
+    def test_her_rol_ortak_kesin_kurallari_sonda_tasir(self):
+        beklenen = [{"ortak": ad} for ad, _ in ORTAK_KESIN_KURALLAR]
+        for rol in uret.rolleri_oku():
+            self.assertEqual(rol["bolumler"][-len(beklenen):], beklenen, rol["anahtar"])
+
     def test_sablon_ve_rollerde_yerel_bilgi_yok(self):
         bulunan = []
         for yol in parca_dosyalari():
