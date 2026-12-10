@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.6",
+    "version": "1.2.12",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -44,7 +44,13 @@
       "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
       "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
-      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi."
+      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
+      "1.2.7 (AJA-6318): \"Birleşme adımı\" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.",
+      "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.",
+      "1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).",
+      "1.2.10 (AJA-7082): Çakışmayı yalnız ProPR çözer. İnceleme betiği geçmiş turları gösterir.",
+      "1.2.11 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).",
+      "1.2.12 (AJA-7376): K-16 ileri düzeltme koşulu değişti. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Koşul `secops-onay` etiketi ve son commit'teki başarılı `secops/approval` durumudur. Bu koşul düzeltmeli geri alma yoluyla aynıdır. Test dosyası kısalamaz. CI dosyası, test silme, atlama işareti ve korunan girdiyi silme yasakları sürer. Onay yoksa ya da betik onayı okuyamazsa eski davranış sürer. Karar Team SAFe RTE'nindir (AJA-7363). Kilit corecore PR #308 ile bildirildi."
     ]
   },
   "root_cause": {
@@ -108,13 +114,26 @@
   },
   "roles": [
     {
+      "id": "business_owner",
+      "name": "Business Owner",
+      "does": [
+        "Ürün hedefini ve önceliği belirler."
+      ]
+    },
+    {
+      "id": "pm",
+      "name": "PM",
+      "does": [
+        "Ürün kapsamını ve kapsam değişikliklerini yönetir."
+      ]
+    },
+    {
       "id": "developer",
       "name": "Geliştirici (Scrum takımı)",
       "does": [
         "Dal açar, commit atar, dalı GitHub'a gönderir ve PR açar.",
         "Kırmızı denetimi aynı dalda düzeltir.",
         "ProPR'ın bulgusunu düzeltir ya da gerekçeyle yanıtlar.",
-        "PR'da çakışma olursa çakışmayı yerelde çözer.",
         "Yasak satır taşıyan commit mesajını düzeltir."
       ],
       "never": [
@@ -153,34 +172,36 @@
       "id": "committer",
       "name": "Committer",
       "does": [
-        "QA geçince PR'ın son hâlini inceler.",
+        "Son commit'in Git kimliğini, hedef dalı, QA sonucunu ve zorunlu denetimleri doğrular.",
         "Uygunsa PR'a `auto-merge` etiketini koyar.",
         "Karar betiğini çalıştırır ve betiğin dediğini uygular.",
-        "Betik \"dalı güncelle\" derse dalı yerelde güncel main ile birleştirir ya da yazara verir.",
+        "Birleşme adımında dalı gerekiyorsa günceller. Çakışma çıkarsa yerel işlemi iptal eder (K-02).",
         "Betik \"ProPR ile birleştir\" derse birleştirmeyi ProPR'a yaptırır.",
         "Betik \"gh ile birleştir\" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.",
         "Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).",
         "Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).",
+        "ProPR bulgularını tek yorumda toplar ve B-1 ile B-5 kurallarına uyar.",
         "Birleşen işi Team SAFe RM ajanına bildirir."
       ],
       "never": [
         "Betik \"birleştir\" demeden birleştirmez.",
         "Dalı yerelde birleştirip main dalına göndermez.",
         "Kullanıcıya birleştirme sorusu sormaz.",
-        "Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8)."
+        "Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8).",
+        "Yalnız P3 bulgusu için işi geliştiriciye geri vermez (B-3)."
       ]
     },
     {
       "id": "propr",
       "name": "ProPR",
       "does": [
-        "Her PR'ı kendiliğinden inceler ve bulgularını yazar.",
+        "Bağlı depoda PR'ı kendiliğinden inceler ve bulgularını yazar.",
+        "Çakışmayı çözer.",
         "Committer tetikleyince PR'ı main dalına birleştirir.",
         "Committer `/ultrafix` yazınca Ultrafix döngüsünü çalıştırır ve bulduğu hatayı düzeltir (U-7)."
       ],
       "never": [
         "Özellik geliştirmez.",
-        "Çakışma çözmez.",
         "PR yorumuyla istenen kod değişikliğini yapmaz. Tek istisna Committer'ın başlattığı Ultrafix döngüsüdür (U-7).",
         "`.propr` klasörünü değiştiren PR'ı birleştirmez.",
         "Kabul almamış PR'ı birleştirmez."
@@ -190,8 +211,8 @@
       "id": "rte",
       "name": "RTE",
       "does": [
-        "Betiğin karar veremediği PR'ı çözer.",
-        "Üç denemede ilerlemeyen PR'ı çözer.",
+        "Betiğin karar veremediği PR için engeli inceler.",
+        "Değişmeyen engel için mevcut iş kaydını izler.",
         "Depolar arası birleşme sırasını belirler.",
         "Biten ama kapanmayan engelleri kapatır."
       ],
@@ -203,7 +224,7 @@
       "id": "po",
       "name": "PO",
       "does": [
-        "Takımın PR önceliğini belirler.",
+        "Takım işinin kabul ölçütünü belirler.",
         "Eskimiş PR için \"kapat\" ya da \"sürdür\" kararını verir."
       ],
       "never": [
@@ -226,7 +247,7 @@
       "name": "RM",
       "does": [
         "Sürüm notunu git kaydından yazar.",
-        "Sürüm etiketini hazırlar."
+        "Sürüm etiketini hazırlar. `main` dalına birleşen metaops çalışan kopyalarını kurar. Kapsamı `kurulum/canli-kurulum-kurali.md` belirler. RM ek onay istemez ve kuraldaki istisnayı uygular."
       ],
       "never": [
         "Canlıya çıkış kararı vermez."
@@ -247,7 +268,7 @@
       "id": "orchestrator",
       "name": "Orkestratör",
       "does": [
-        "İzler ve raporlar.",
+        "Sonucu ölçer ve yetkili işlemi yürütür.",
         "Karar betiğini ve erişimleri çalışır tutar.",
         "Engel kaldırır ve kapasite açar."
       ],
@@ -335,9 +356,9 @@
         "conditions": [
           "PR'da çakışma var."
         ],
-        "action": "Yazar çakışmayı yerelde `git merge origin/main` ile çözer ve gönderir.",
-        "owner": "developer",
-        "next": "ProPR çakışma çözmez. Çakışan PR'a `/merge` yorumu yazılmaz."
+        "action": "Çakışmayı yalnız ProPR çözer.",
+        "owner": "propr",
+        "next": "ProPR çözemezse Committer engeli kaydeder. Team SAFe RTE engeli izler."
       },
       {
         "id": "K-03",
@@ -363,7 +384,7 @@
           "Dal eski.",
           "Ya da PR'da CI sonucu yok."
         ],
-        "action": "Yazar ya da Committer dalı yerelde güncel main ile birleştirir ve GitHub'a gönderir.",
+        "action": "Geliştirici hedef dalı yerelde alır ve dalını gönderir. Çakışma çıkarsa işlemi iptal eder (K-02).",
         "owner": "developer",
         "limits": [
           "Bir depoda aynı anda en çok 5 dal güncellenir."
@@ -515,7 +536,7 @@
         "action": "Committer geri alma PR'ı açar. O depoda yeni birleştirme durur.",
         "owner": "committer",
         "next": "main yeşil olunca birleştirme sürer. RTE bilgilendirilir.",
-        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez. Düzeltme test silmez. Düzeltme teste atlama işareti eklemez. Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir. Bu durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. Etiket ya da durum yoksa düzeltmeli geri alma geçmez. Betik durumu okuyamazsa da düzeltmeli geri alma geçmez. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse K-16 sürer. Betik işi SecOps'a verir. Düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
+        "exception": "Bu duruş geri alma PR'ını kapsamaz. Koşul şudur: PR'ın ucu main dalını içerir ve son yeşil commit ile aynı içeriği taşır. Düzeltmeli geri alma da ana dalı içermelidir. PR içindeki bir commit son yeşil commit ile aynı içeriği taşımalıdır. PR'ın son commit'indeki tüm CI denetimleri yeşil olmalıdır. Düzeltme yalnız son yeşil commit ile main arasında değişen dosyalara dokunabilir. Düzeltme yeni dosya ekleyemez. Betik deponun CI dosyalarını güvenilen kayıttan okur. Düzeltme CI dosyasını değiştirmez. Örneğin `.github/workflows/**` dosyasını değiştirmez. Düzeltme test silmez. Düzeltme teste atlama işareti eklemez. Düzeltme korunan CI girdisine dokunabilir. Korunan CI girdisi, güvenilen kayıtta yazan dosya yoludur. Örneğin `dev/security/**` yolu böyledir. Bu durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. Etiket ya da durum yoksa düzeltmeli geri alma geçmez. Betik durumu okuyamazsa da düzeltmeli geri alma geçmez. Betik sonra ileri düzeltme koşullarına bakar. İleri düzeltme de geçmezse K-16 sürer. Betik işi SecOps'a verir. Düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme için güncel main ucu PR ucunda yer alır. Zorunlu denetimler ve main'de kırık olan denetimler PR ucunda yeşil geçer. İleri düzeltme CI dosyasını değiştirmez. İleri düzeltme test dosyasını silmez. İleri düzeltme teste atlama işareti eklemez. İleri düzeltme korunan CI girdisini silmez ve adını değiştirmez. İleri düzeltme korunan CI girdisine dokunabilir. İleri düzeltme test dosyasındaki satırı değiştirebilir. Bu iki durumda PR'da `secops-onay` etiketi olmalıdır. PR'ın son commit'inde `secops/approval` durumu başarılı olmalıdır. İleri düzeltme test dosyasını kısaltmaz. Onay yoksa ya da betik onayı okuyamazsa K-16 sürer. Betik denetimin zayıfladığı veya kanıtın eksik olduğu durumda birleştirmez."
       },
       {
         "id": "K-17",
@@ -534,6 +555,22 @@
       "Sonra en çok işi açan PR gelir.",
       "Sonra en eski hazır PR gelir."
     ]
+  },
+  "merge_step": {
+    "rules": [
+      "K-13",
+      "K-14",
+      "K-15"
+    ],
+    "owner": "committer",
+    "steps": [
+      "Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer yerel birleştirmeyi iptal eder ve ProPR'ı bekler (K-02).",
+      "Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç kırmızıysa PR yazara döner (K-03).",
+      "Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında `gh pr merge` kullanılır.",
+      "Committer hedef dalın CI sonucunu denetler: `pr_karar.py ana-ci <sahip/depo> --pr <numara>`. Komut birleşme commit'inin bütün denetimleri bitene kadar bekler. Sonuç kırmızıysa geri alma PR'ı açar (K-16).",
+      "Committer sürüm notu satırını ekler. Ürün PR'ında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir."
+    ],
+    "after_merge": "Birleşmeden sonra ayrı iş açılmaz. Birleşmiş PR için karar K-19 olur ve iş yoktur."
   },
   "ci_rules": [
     {
@@ -679,7 +716,7 @@
       {
         "id": "T-11",
         "rule": "K-02",
-        "text": "Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-1, U-2 ve U-3 kurallarına uyarak `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Çakışan PR'a `/merge` yorumu yazılmaz. ProPR çakışma çözmez ve dal güncellemez.",
+        "text": "Kimse PR yorumuyla ProPR'dan kod değişikliği istemez. Tek istisna U-7 kuralıdır. Committer U-7 koşullarıyla `/ultrafix` yazabilir. `/fix` yorumu yazılmaz. Paperclip ajanları `/review` veya `/merge` yorumu yazmaz.",
         "based_on": "ProPR kendi attığı commit'e \"Model:\" satırı yazar. Bu satır I-3 ilkesine aykırıdır. Karar Team SAFe RTE'nindir (AJA-3144). U-7 istisnası müşterinin Ultrafix kararına dayanır (AJA-3857, AJA-4010)."
       }
     ]
@@ -731,7 +768,7 @@
               "`.github` ya da `.propr` klasörünü değiştiren PR.",
               "Riskli yol değiştiren PR. Örneğin güvenlik, kimlik, yetki ve CI dosyaları riskli yoldur.",
               "K-16 kapsamındaki geri alma PR'ı.",
-              "Çakışması olan PR. Çakışmayı yazar yerelde çözer (K-02).",
+              "Çakışması olan PR. Committer ProPR sonucunu bekler (K-02).",
               "Taslak PR.",
               "Hatası test eksikliği olan PR. Testi yazar yazar.",
               "Canlı sunucu, dağıtım ya da veri taşıma içeren PR.",
@@ -820,10 +857,8 @@
           {
             "text": "Diğer her şey aynı kalır:",
             "items": [
-              "`/fix` yorumu yazılmaz.",
-              "Çakışan PR'a `/merge` yorumu yazılmaz.",
-              "ProPR çakışma çözmez.",
-              "ProPR dal güncellemez (T-9).",
+              "Paperclip ajanları `/review`, `/merge` veya `/fix` yorumu yazmaz.",
+              "Olağan dal güncellemesi T-9 kuralına uyar.",
               "Yazar ve QA hiçbir koşulda ProPR'dan kod değişikliği istemez."
             ],
             "ordered": false
@@ -843,6 +878,84 @@
             ],
             "ordered": true
           }
+        ]
+      }
+    ]
+  },
+  "review_rules": {
+    "note": "ProPR incelemeyi yürütür. Paperclip ajanları PR'a `/review` yorumu yazmaz. Geçmiş için `python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>` kullanılır. Betik yalnız izinli ekip hesaplarının yorumlarını sayar. Son turun yanıtını yalnız izinli ProPR hesabından okur.",
+    "items": [
+      {
+        "id": "R-1",
+        "title": "İnceleme turu sınırı",
+        "parts": [
+          {
+            "items": [
+              "Betik geçmiş turları sayar. Üçüncü turda yalnız P3 bulgusu kalırsa geliştirici bu bulguları ayrı işe yazar.",
+              "Dördüncü turda ciddi bulgu sürerse Team SAFe RTE engeli inceler."
+            ],
+            "ordered": false
+          }
+        ]
+      },
+      {
+        "id": "R-2",
+        "title": "Düzeltmeler toplanır",
+        "parts": [
+          {
+            "items": [
+              "Geliştirici bir turun bulgularını birlikte düzeltir.",
+              "Aynı commit için yeniden inceleme başlatılmaz.",
+              "Aynı engel sürüyorsa ekip mevcut kaydı kullanır."
+            ],
+            "ordered": false
+          }
+        ]
+      }
+    ]
+  },
+  "finding_rules": {
+    "note": "ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağır düzeydir. P3 en hafif düzeydir. Karar Team SAFe RTE'nindir (AJA-6221). Gerekçe AJA-5333 işidir. O işte 24 devir oldu, çünkü Committer P3 bulgusu için de işi geri verdi. Kuralı System Architect yazdı (AJA-6505).",
+    "items": [
+      {
+        "id": "B-1",
+        "title": "Bulgular tek yorumda toplanır",
+        "items": [
+          "Committer bütün ProPR bulgularını tek yorumda toplar.",
+          "Committer her bulgunun önem düzeyini yoruma yazar."
+        ]
+      },
+      {
+        "id": "B-2",
+        "title": "P0, P1 veya P2 bulgusu varsa iş bir kez döner",
+        "items": [
+          "Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.",
+          "Geliştirici bütün bulguları tek turda düzeltir."
+        ]
+      },
+      {
+        "id": "B-3",
+        "title": "Yalnız P3 bulgusu varsa akış sürer",
+        "items": [
+          "Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.",
+          "Committer P3 bulgularını PR'a not olarak yazar.",
+          "PR'ın akışı karar betiğinin dediği gibi sürer."
+        ]
+      },
+      {
+        "id": "B-4",
+        "title": "P3 bulgusu için izleme işi",
+        "items": [
+          "P3 bulgusu düzeltilmeye değerse Committer takımın PO ajanına tek bir izleme işi açar.",
+          "Committer bütün P3 bulgularını bu tek işe yazar."
+        ]
+      },
+      {
+        "id": "B-5",
+        "title": "Düzeltme turundan sonraki bulgular",
+        "items": [
+          "Düzeltme turundan sonra yeni çıkan P3 bulgusu da işi geri göndermez.",
+          "Committer bu bulguyu da B-3 ve B-4 kurallarına göre ele alır."
         ]
       }
     ]
@@ -972,6 +1085,11 @@
       "atonota/corecore-web",
       "atonota/safeboard"
     ],
+    "board_repositories": [
+      "atonota/corecore",
+      "atonota/corecore-web"
+    ],
+    "board_repositories_note": "Bu depolarda birleşme adımının 5. işi frappesetup panosundaki kaydı da yazar (P-1, AJA-6318).",
     "propr_merge_access": "pending",
     "propr_merge_access_note": "ProPR birleştirme izni betiğe bağlanınca bu değer \"ready\" olur. O zamana kadar K-15 kuralı çalışır.",
     "max_branch_updates_per_repository": 5,
@@ -992,6 +1110,20 @@
       "team-b": [
         "ccdf5fcc-a737-491b-b881-46c78b4af8fc"
       ]
-    }
+    },
+    "review_round_limit": 3,
+    "review_round_max": 4,
+    "review_extra_round_levels": [
+      "P0",
+      "P1",
+      "P2"
+    ],
+    "review_propr_bots": [
+      "atonota-propr-gate[bot]"
+    ],
+    "review_team_accounts": [
+      "karacaismail"
+    ],
+    "review_round_note": "R-1 ve R-2 (AJA-7073). Üç turdan sonra yeni tur yalnız P0, P1 ya da P2 bulgusu için açılır. Dördüncü turdan sonra yeni tur açılmaz. Eşikleri RTE Business Owner onayıyla değiştirir."
   }
 }

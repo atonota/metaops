@@ -29,6 +29,8 @@ jobs:
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
       - name: Waiting rule tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+      - name: Strict rules script tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
       - name: Workspace cleanup tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kapanis_temizligi.py
       - name: Legacy cost repair tests
@@ -45,6 +47,8 @@ jobs:
         run: python3 -I -B -m unittest discover -s klasor-kancasi/tests
       - name: Folder audit tests
         run: python3 -I -B -m unittest discover -s klasor-denetimi/tests
+      - name: Handoff tool tests
+        run: python3 -I -B -m unittest discover -s devir/tests
 
   test-zayiflatma:
     if: github.event_name == 'pull_request'
@@ -71,12 +75,19 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Paperclip ayrıştırıcısını kur
-        run: npm install --ignore-scripts --no-audit --no-fund --prefix "${RUNNER_TEMP}/paperclip-parser" @paperclipai/adapter-claude-local@2026.1117.0
+      # Kilit dosyası alt paketlerin sürümünü ve özetini sabitler (AJA-6605).
+      - name: Paperclip ayrıştırıcılarını kilit dosyasından kur
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix ci/paperclip-ayristirici
       - name: Havuz testlerini çalıştır
         env:
-          PAPERCLIP_CLAUDE_PARSE_JS: ${{ runner.temp }}/paperclip-parser/node_modules/@paperclipai/adapter-claude-local/dist/server/parse.js
+          PAPERCLIP_CLAUDE_PARSE_JS: ${{ github.workspace }}/ci/paperclip-ayristirici/node_modules/@paperclipai/adapter-claude-local/dist/server/parse.js
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           test -f "$PAPERCLIP_CLAUDE_PARSE_JS"
           python3 -B -m unittest discover -s claude-havuz/tests -v
+      - name: Kota geçişi testlerini çalıştır
+        env:
+          PAPERCLIP_CODEX_PARSE_JS: ${{ github.workspace }}/ci/paperclip-ayristirici/node_modules/@paperclipai/adapter-codex-local/dist/server/parse.js
+        run: |
+          test -f "$PAPERCLIP_CODEX_PARSE_JS"
+          python3 -I -B -m unittest discover -s paperclip/kota_gecisi/tests -v

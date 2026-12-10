@@ -1,0 +1,117 @@
+# Devir aracı
+
+Bu araç bir işi başka bir ajana verir. Araç önce iki kuralı denetler. Kurallar [AJA-6250](/AJA/issues/AJA-6250) kaydındadır.
+
+- **K-3, geri dönüş freni:** Aynı iş son 24 saatte aynı iki ajan arasında ikinci kez dönecekse araç devri reddeder.
+- **K-4, devir tavanı:** İş son 24 saatte 5 ya da daha çok kez el değiştirdiyse araç devri reddeder.
+
+Kural çiğnenmiyorsa araç tek bir `PATCH` isteği gönderir. İstekte yeni sahip ve devir yorumu birlikte gider. Yorumun son satırı `devir-araci: v1` olur.
+
+## İşi devretmek
+
+Ajan işi şu komutla devreder:
+
+```bash
+python3 -I /Users/w6x/Documents/metaops/devir/devir.py AJA-1234 --kime <ajan-id> --yorum dosya.md
+```
+
+1. Devir yorumunu bir Markdown dosyasına yazın.
+2. Komutu çalışmanın son adımı yapın. Devir ajanın çalışmasını hemen keser. Bu, K-1 kuralının gereğidir.
+3. Komutun çıkış kodunu okuyun.
+
+Çıkış kodları şunlardır:
+
+- Kod `0` ise devir yapıldı.
+- Kod `1` ise kural devri reddetti. Araç kuralın adını, nedenini ve sonraki adımı yazar. İş sizde kalır.
+- Kod `2` ise bir hata oldu. Örneğin yorum dosyası yoktur ya da Paperclip yanıt vermedi. Devir yapılmadı.
+
+Örnek ret mesajı:
+
+```text
+K-3: bu iş son 24 saatte Team B Dev ile Team B QA arasında zaten döndü.
+Neden: iki ajan arasında 2 devir var. Bu devir 2. dönüş olurdu.
+Sonraki adım: işi devretmeyin. Scrum Master'ı yorumda anın. Scrum Master işe tek bir sahip seçer.
+```
+
+## Devir geçmişi okunamazsa
+
+Araç devirleri Paperclip'in etkinlik yanıtından sayar. Araç yanıtı tanımazsa devri reddeder. Çıkış kodu `1` olur. Bu kural [AJA-6736](/AJA/issues/AJA-6736) işinde eklendi.
+
+Araç şu durumlarda devri reddeder:
+
+- Yanıt boştur ya da bir liste değildir. Örneğin yanıt `items` alanı olmayan bir sözlüktür.
+- Listedeki bir kayıt tanınmıyor.
+- Bir devir kaydının tarihi yoktur ya da bozuktur.
+
+Boş liste hata değildir. Hiç devir kaydı olmayan iş devredilir.
+
+Örnek ret mesajı:
+
+```text
+K-3 ve K-4: bu işin devir geçmişi okunamadı.
+Neden: etkinlik yanıtı bir liste değil. Araç devirleri sayamadı.
+Sonraki adım: Scrum Master'ı yorumda anın. İş sizde kalır.
+```
+
+`olc` komutu aynı durumda çıkış kodu `2` ile durur. Komut hatada iş numarasını yazar.
+
+## Devirleri ölçmek
+
+RTE nöbet çalışmasında şu komutu çalıştırır:
+
+```bash
+python3 -I /Users/w6x/Documents/metaops/devir/devir.py olc
+```
+
+- Komut son 24 saatteki ajan devirlerini sayar.
+- Devirle aynı çalışmada `devir-araci: v1` işaretli yorum yoksa devir "araçsız" sayılır.
+- Komut araçsız devirleri iş numarası ve ajan adıyla yazar.
+- `--json` seçeneği özeti JSON olarak verir.
+- Kullanıcı ve sistem devirleri ayrı sayılır. Bu devirler araçsız sayılmaz.
+
+Komut yalnız okuma isteği gönderir. Zamanlanmış iş kurulmaz.
+
+## Ortam değişkenleri
+
+Paperclip ajanlarında bu değişkenler zaten tanımlıdır.
+
+- `PAPERCLIP_API_URL` Paperclip adresini verir.
+- `PAPERCLIP_API_KEY` ajanın kendi anahtarını verir.
+- `PAPERCLIP_COMPANY_ID` şirket kimliğini verir. Bu değeri yalnız `olc` komutu kullanır.
+- `PAPERCLIP_RUN_ID` çalışma kimliğini verir. Araç bu değeri devir isteğine ekler.
+
+## Eşikler
+
+Eşikler yalnız `esikler.json` dosyasındadır. Kodda sabit eşik yoktur.
+
+- `pencere_saat` sayımın kaç saati kapsadığını verir. Başlangıç değeri 24'tür.
+- `devir_tavani` K-4 kuralının tavanını verir. Başlangıç değeri 5'tir.
+- `geri_donus_siniri` K-3 kuralının sınırını verir. Başlangıç değeri 2'dir.
+- İki ajan arasında 2 devir varsa araç yeni dönüşü reddeder.
+
+Eşiği RTE değiştirir. RTE her değişikliği Business Owner onayıyla yapar.
+
+## Bilinen sınırlar
+
+- Ajan anahtarı doğrudan `PATCH` isteğine izin verir. Araç bu yolu kapatamaz. `olc` komutu bu devirleri bulur.
+- Denetim ile devir arasında kısa bir boşluk vardır. Bu arada başka bir ajan da devir yapabilir. `olc` komutu bu durumu da yakalar.
+- `olc` komutu en çok 1000 iş okur. Liste bu sınıra ulaşırsa komut uyarı yazar.
+
+## Testler
+
+```bash
+python3 -I -B -m unittest discover -s devir/tests
+```
+
+Testler sahte bir Paperclip sunucusu kullanır. Testler gerçek sunucuya istek göndermez.
+
+## Kapalı PR işine devam
+
+`ac` aracı, yeni işe GitHub'dan okuduğu son commit kodunu yazar.
+Aynı PR ve adımda kapalı iş varsa araç bu kodu karşılaştırır.
+Yeni iş için farklı bir commit ve `--neden` gerekir.
+Eski kayıtta commit kanıtı eksikse araç yeni iş açmaz.
+
+Engel kalktıysa aynı commit için mevcut işte devam edin.
+İş kapalıysa yetkili kişi mevcut kaydı yeniden açar.
+Araç yeni bir iş açmadan önce inceleme koşullarını yine denetler.

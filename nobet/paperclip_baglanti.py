@@ -109,10 +109,9 @@ def get(path, timeout=40):
             return err.code, None
 
 
-def post(path, body=None):
-    """POST to the Paperclip API. Returns (status, decoded JSON body)."""
+def _send(method, path, body):
     data = json.dumps(body if body is not None else {}).encode()
-    req = urllib.request.Request(api_base() + path, data=data, method="POST",
+    req = urllib.request.Request(api_base() + path, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=40) as res:
@@ -120,6 +119,16 @@ def post(path, body=None):
             return res.status, json.loads(raw or b"{}")
     except urllib.error.HTTPError as err:
         return err.code, {"error": err.read()[:200].decode(errors="replace")}
+
+
+def post(path, body=None):
+    """POST to the Paperclip API. Returns (status, decoded JSON body)."""
+    return _send("POST", path, body)
+
+
+def patch(path, body):
+    """PATCH a Paperclip record. Returns (status, decoded JSON body)."""
+    return _send("PATCH", path, body)
 
 
 def find_pg_module():
