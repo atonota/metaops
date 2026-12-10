@@ -56,12 +56,32 @@ class DevirNotuTestleri(test_devir.DevirTestBase):
         for saat in (2, 48):
             with self.subTest(saat=saat):
                 self.yorumlari_ayarla(
-                    [{"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(saat + 1)}],
+                    [
+                        {"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(saat + 3)},
+                        {"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(saat + 1)},
+                        {
+                            "authorAgentId": "a",
+                            "body": "Sonraki turda çalıştım ama devir notu yazmadım.",
+                            "createdAt": test_devir.zaman(saat - 1),
+                        },
+                    ],
                     [
                         test_devir.devir_olayi("c", "a", saat),
                         test_devir.devir_olayi("a", "c", saat + 2),
-                        test_devir.devir_olayi("d", "a", saat + 3),
+                        test_devir.devir_olayi("d", "a", saat + 4),
                     ],
+                )
+                self.ret_bekle()
+
+    def test_ilk_sahibin_onceki_turdaki_notu_sayilmaz(self):
+        for olaylar in (
+            [test_devir.devir_olayi("a", "c", 2), test_devir.devir_olayi("c", "a", 1)],
+            [test_devir.devir_olayi("a", "c", 2)],
+        ):
+            with self.subTest(olay_sayisi=len(olaylar)):
+                self.yorumlari_ayarla(
+                    [{"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(3)}],
+                    olaylar,
                 )
                 self.ret_bekle()
 
