@@ -16,6 +16,7 @@ Paperclip bazı durumlarda kendini bilerek kapatır. Örneğin bilgisayar uykuda
 - Betik, başka bir Claude oturumuna ait değişkenleri siler.
 - Kapıda çalışan başka bir sunucu varsa betik bekler. İki sunucu aynı anda açılmaz.
 - Sunucu açılınca betik ölü çalışma kayıtlarını kapatır. Bu kuralın adı L-1'dir.
+- Sunucu açılınca betik "duraklatmada asılı" ajanları da açar. Bu kuralın adı L-2'dir.
 
 ## Ölü çalışma kaydı nedir?
 
@@ -33,19 +34,40 @@ Karar yalnız sürecin var olup olmadığına göre verilir. Bu kuralda süre s�
 
 Kapatma başarısız olursa sunucu yine çalışır. Betik hatayı bekçi kaydına yazar. Örneğin "recovery failed" satırı yazılır.
 
+## Duraklatmada asılı ajan nedir?
+
+Bir ajan kota sınırına takılabilir. O zaman Paperclip ajanın çalışmasını iptal eder. Bu iptal, işletim sistemi süreci hiç başlamadan olur. Böyle bir iptal kaydı "iş durdu mu" denetimini kalıcı olarak "durmadı" yapar.
+
+Sonra bir yetkili bu ajanı duraklatmak isterse ajan duraklatmayı hiç bitiremez. Ajan "duraklatılıyor" durumunda kalır. Paperclip bu duruma `pausing` der. Ajan her saniye yeniden dener ve deneme sayısı büyür. Ajan hiçbir iş yapmaz. Sunucu yeniden başlasa bile bu durum geçmez. Çünkü engel bellekte değil, veritabanı satırındadır.
+
+`pausing` durumundan çıkmak için desteklenen bir API komutu yoktur. Sürdürme komutu yalnız `paused`, `ready` ve `resuming` durumundan geçerlidir. Bu yüzden tek çözüm, yetkilinin elle uyguladığı düzeltmedir. Betik ajanın lifecycle satırını sağlıklı "idle/ready" durumuna döndürür. Betik `lifecycle_version` değerini 1 artırır. Böylece eski sürümle dönen takılı döngü, bir sonraki yazmada başarısız olur ve durur.
+
+Sunucu yanıt verince `run.sh` şu işi yapar:
+
+1. Betik `pausing_kurtar.cjs --apply` komutunu çalıştırır.
+2. Betik `pausing` durumunda ve deneme sayısı yüksek olan ajanları bulur.
+3. Betik bu ajanların lifecycle satırını sıfırlar ve ajanı hazır duruma getirir.
+
+Betik yalnız derin biçimde asılı ajanı açar. Eşik deneme sayısıdır. Varsayılan değer 120'dir. `PAUSING_EN_AZ_DENEME` değişkeni bu eşiği değiştirir. Normal bir duraklatma birkaç denemede biter. Bu yüzden betik normal duraklatan ajana dokunmaz. `--apply` olmadan betik yalnız listeler, hiçbir satırı değiştirmez.
+
+`pausing_kurtar.cjs` iki ortam değişkeni ister: `PAPERCLIP_PG_MODULE` ve `PAPERCLIP_DB_URL`. Açma başarısız olursa sunucu yine çalışır. Betik hatayı bekçi kaydına yazar.
+
 ## Dosyalar
 
 - `run.sh` dosyası sunucuyu başlatan betiktir.
+- `orkestrator/olu_calisma_kapat.cjs` dosyası ölü çalışma kayıtlarını kapatır (L-1).
+- `orkestrator/pausing_kurtar.cjs` dosyası duraklatmada asılı ajanları açar (L-2).
 - `paperclip.env.example` dosyası bir ayar dosyası örneğidir.
 - `macos-launchd.plist.ornek` dosyası macOS bekçi tanımının örneğidir.
 - `linux-systemd.service.ornek` dosyası Linux bekçi tanımının örneğidir.
-- `tests/test_run.py` dosyası betiğin testlerini içerir.
+- `tests/test_run.py` dosyası `run.sh` betiğinin testlerini içerir.
+- `tests/test_pausing_kurtar.py` dosyası L-2 betiğinin testlerini içerir.
 
 ## macOS kurulumu
 
 `launchd`, `~/Documents` altındaki betiği okuyamaz. Bu yüzden canlı kopya `~/.local/share/metapaperclip` klasöründe durur.
 
-1. `run.sh` dosyasını `~/.local/share/metapaperclip` klasörüne kopyalayın. `orkestrator/olu_calisma_kapat.cjs` dosyasını da aynı klasöre kopyalayın.
+1. `run.sh` dosyasını `~/.local/share/metapaperclip` klasörüne kopyalayın. `orkestrator/olu_calisma_kapat.cjs` ve `orkestrator/pausing_kurtar.cjs` dosyalarını da aynı klasöre kopyalayın.
 2. `paperclip.env.example` dosyasını aynı klasöre `paperclip.local.env` adıyla kopyalayın ve düzenleyin.
 3. `macos-launchd.plist.ornek` dosyasını `~/Library/LaunchAgents/com.metaops.paperclip.plist` adıyla kopyalayın. `HOME_DIR` yazan yerlere ev klasörünüzü yazın.
 4. Servisi yükleyin:
@@ -103,6 +125,30 @@ Bir döngüde betik engelin kendisini saymaz. Sayılar eşitse iş numarasına g
 python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
 ```
 
+## İş sırası ölçümü
+
+`is_sirasi_olc.py` aracı iş sırası kuralının altı sayısını ölçer. Kaynak AJA-6848 işindeki "karar" belgesidir. Belgenin 6. bölümü bu sayıları sayar. Araç AJA-6898 işinde yazıldı.
+
+```sh
+python3 -I paperclip/is_sirasi_olc.py
+```
+
+- Araç Paperclip adresini `PAPERCLIP_API_URL` değişkeninden alır.
+- Araç şirket kimliğini `PAPERCLIP_COMPANY_ID` değişkeninden alır. Anahtarı `PAPERCLIP_API_KEY` değişkeninden alır.
+- Araç görev panosunu frappesetup kopyasının `origin/main` dalından okur. Kopyanın yolunu `FRAPPESETUP_DEPO` değişkeni ya da `--frappesetup` seçeneği verir. Araç `git fetch` yapmaz.
+- Açık PR sayılarını `gh pr list` komutu verir.
+- Araç her sayının altına sayım kuralını yazar.
+- Bir PR işi kod işinden düşük öncelikteyse araç "DİKKAT" yazar.
+
+Araç varsayılan olarak yalnız okur. `--duzelt` bayrağı açık PR işlerinin önceliğini "high" yapar.
+
+- Bayrak "critical" ve "high" işlere dokunmaz. Bayrak önceliği hiç düşürmez.
+- Bayrak bir çalışmada en çok 20 işe yazar. Önce küçük numaralı iş yazılır.
+
+```sh
+python3 -I -B -m unittest discover -s paperclip/tests -p test_is_sirasi_olc.py
+```
+
 ## Bekleme kuralı betiği
 
 `bekleme_kurali_ekle.py` betiği "Bekleme kuralı" bölümünü ajan dosyalarına ekler. Kaynak işler AJA-3467 ve AJA-3479 kayıtlarıdır.
@@ -125,6 +171,36 @@ Testleri şöyle çalıştırın:
 
 ```bash
 python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+```
+
+## Kesin kurallar betiği
+
+`kesin_kurallar_ekle.py` betiği dört ortak kural bölümünü ajan dosyalarına ekler. Kaynak işler AJA-6888 ve AJA-7225 kayıtlarıdır.
+
+- İş sırası kuralının metni `kurallar/is-sirasi-kurali.md` dosyasındadır.
+- Talep yolu kuralının metni `kurallar/talep-yolu-kurali.md` dosyasındadır.
+- P3 bulgu kuralının metni `kurallar/p3-bulgu-kurali.md` dosyasındadır.
+- Standart uyumu kuralının metni `kurallar/standart-uyumu-kurali.md` dosyasındadır.
+- Betik metni yalnız bu dört dosyadan alır.
+- Aynı dört dosya `talimat/sablon/` klasöründe de durur. Talimat testi iki kopyanın aynı olduğunu denetler.
+- Bir kural metnini değiştirirseniz iki kopyayı birlikte değiştirin.
+- Betik hedefleri Paperclip ajan listesinden alır. Betik yol ya da joker kalıbı kabul etmez.
+- Betik yeni bölümleri dosyanın sonuna ekler.
+- Bölüm dosyada zaten varsa betik o bölümü ikinci kez eklemez. Bu dosya rapora `zaten-var` olarak yazılır.
+- Betik varsayılan olarak deneme kipinde çalışır. Deneme kipi hiçbir dosyayı değiştirmez.
+- Yazmak için `--yaz` bayrağını verin. Betik önce her dosyanın yedeğini alır.
+- Yol denetimi, yedek ve güvenli yazma `bekleme_kurali_ekle.py` betiğinden aynen gelir.
+
+Deneme kipini şöyle çalıştırın:
+
+```bash
+python3 -I paperclip/kesin_kurallar_ekle.py --fark
+```
+
+Testleri şöyle çalıştırın:
+
+```bash
+python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
 ```
 
 ## Ajan maliyet raporu

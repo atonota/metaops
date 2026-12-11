@@ -43,11 +43,24 @@ PY
 """
 
 
-# Stands in for the `pg` package. Rows come from FAKE_RUNS, a JSON list.
+# Stands in for the `pg` package. The dead-run query (heartbeat_runs) gets
+# FAKE_RUNS; the stuck-pausing query (agents) gets FAKE_PAUSING. Both default to
+# an empty list, so a test that sets only one is not disturbed by the other.
 FAKE_PG = """
+const fs = require('fs');
 class Client {
   async connect() { if (process.env.FAKE_PG_FAIL) throw new Error('database is down'); }
-  async query() { return { rows: JSON.parse(process.env.FAKE_RUNS || '[]') }; }
+  async query(text) {
+    if (text && text.indexOf('heartbeat_runs') !== -1)
+      return { rows: JSON.parse(process.env.FAKE_RUNS || '[]') };
+    if (text && text.indexOf('update agents') !== -1) {
+      fs.appendFileSync(process.env.FAKE_PAUSING_LOG || '/dev/null', 'UPDATE\\n');
+      return { rows: JSON.parse(process.env.FAKE_PAUSING || '[]') };
+    }
+    if (text && text.indexOf('from agents') !== -1)
+      return { rows: JSON.parse(process.env.FAKE_PAUSING || '[]') };
+    return { rows: [] };
+  }
   async end() {}
 }
 module.exports = { Client };
@@ -224,6 +237,22 @@ class RunScript(unittest.TestCase):
 
     def test_09_missing_recovery_script_does_not_stop_the_server(self):
         proc = self.start(self.env(PAPERCLIP_RECOVER_SCRIPT=os.path.join(self.tmp.name, "yok.cjs")))
+        self.assert_server_survives(proc)
+
+    def test_11_recovers_an_agent_stuck_in_pausing(self):
+        # Rule L-2: once the server answers, run.sh runs the pausing recovery,
+        # which issues the lifecycle reset UPDATE against the database.
+        pausing_log = os.path.join(self.tmp.name, "pausing.log")
+        agents = [{"name": "Team B PO", "attempts": 5000}]
+        self.start(self.env(FAKE_PAUSING=json.dumps(agents),
+                            FAKE_PAUSING_LOG=pausing_log))
+        self.assertTrue(
+            wait_for(lambda: os.path.exists(pausing_log), 15),
+            "stuck pausing agent was not recovered",
+        )
+
+    def test_12_missing_pausing_script_does_not_stop_the_server(self):
+        proc = self.start(self.env(PAPERCLIP_PAUSING_SCRIPT=os.path.join(self.tmp.name, "yok.cjs")))
         self.assert_server_survives(proc)
 
 

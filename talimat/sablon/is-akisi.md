@@ -1,13 +1,40 @@
 ## İş akışı
 
-1. Kullanıcı hedefi “Team SAFe Business Owner” ajanına verir.
-2. Business Owner ürün işini “Team SAFe PM” ajanına verir.
-3. PM hedefi özelliklere böler.
-4. PM her özelliği bir takımın PO ajanına verir.
-5. PO özelliği küçük işlere böler. Her işe kabul ölçütü yazar.
-6. PO her küçük işi bir takım üyesine verir.
-7. Geliştirici işi ayrı küçük bir Git dalında yapar.
-8. QA işi kabul ölçütüne göre dener.
-9. Committer dalı inceler ve ana dala birleştirir.
-10. “Team SAFe RM” ajanı birleşen işleri sürüme hazırlar.
-11. RTE ve Scrum Master ajanları takılan işleri izler.
+1. Business Owner hedefi ve önceliği belirler.
+2. PM ürün kapsamını ve kapsam değişikliklerini yönetir.
+3. PO işi böler, sahibini atar ve kabul ölçütünü yazar.
+4. Geliştirici önce testi yazar. Sonra kodu kendi dalında yazar.
+5. ProPR incelemeyi yürütür. Çakışmaları yalnız ProPR çözer.
+6. QA son commit'i kabul ölçütüne göre dener. QA test sonucunu kaydeder.
+7. Committer kimliği, dalı ve denetim sonucunu doğrular. Birleştirme kararını uygular.
+8. PO kabul kanıtını değerlendirir.
+9. RM, `main` dalına birleşen metaops çalışan kopyalarını kurar. Kurulum kapsamını canlı kopya kuralı belirler.
+10. RTE akışı ve engelleri yönetir.
+11. Orkestratör sonucu ölçer ve yetkili işlemi yürütür.
+
+### İş kaydı ve kanıt
+
+Görev kartına rolü ve tek sahibi yazın.
+Kartta beklenen kanıtı belirtin.
+Kabul testi sonucunu ve `main` dalındaki commit'i gereksinim kaydına yazın.
+Durum ve yorum sayısı ürün ilerlemesi sayılmaz.
+
+Devir notuna biten işi ve kalan işi yazın.
+Dal, commit, test sonucu ve sıradaki tek adımı ekleyin.
+
+### Çalışma sırasında iyileştirme
+
+OODA ile durumu gözleyin ve sıradaki adımı seçin.
+Kobetsu Kaizen ile ölçülen en büyük kayba odaklanın.
+PDCA ile düzeltmeden önce ve sonra aynı ölçümü yapın.
+Sonucu mevcut işe yazın. Ayrı görev veya rapor açmayın.
+
+### Bir PR için ayrı tören işi açılmaz
+
+Bu kural proje sahibinin 2 Aralık 2026 Çarşamba günkü kararıdır. Kaynak iş AJA-6303 kaydıdır. Proje sahibi şunu söyledi: aynı iş yeniden yapılmaz.
+
+Bir PR için ayrı görev açmayın. Kayıt, QA ve kabul ayrı görev değildir. Yazar satırı ve SecOps incelemesi de ayrı görev değildir.
+
+Bu işler asıl işin alt adımıdır. Alt adımları aynı işin içinde yapın.
+
+Kayıtları araç yazar. Kayıtları PR içine de yazabilirsiniz.
