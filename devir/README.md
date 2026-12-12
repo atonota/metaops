@@ -5,7 +5,7 @@ Bu araç bir işi başka bir ajana verir. Araç önce devir kurallarını denetl
 - **K-3, geri dönüş freni:** Aynı iş son 24 saatte aynı iki ajan arasında ikinci kez dönecekse araç devri reddeder.
 - **K-4, devir tavanı:** İş son 24 saatte 5 ya da daha çok kez el değiştirdiyse araç devri reddeder.
 
-- **D-1, devir notu:** Araç, işi bırakan ajanın yorumlarında `### Devir notu` başlığını arar. Başlık yorumun ilk satırında olmalıdır. Araç yorumları yalnız okur.
+- **D-1, devir notu:** Araç, işi bırakan ajanın yorumlarında `### Devir notu` başlığını arar. Başlık yorumun ilk satırında olmalıdır. Başlığın sonundaki boşluk sorun olmaz. Araç yalnız ajanın işi son aldığı andan sonraki notu sayar. Önceki turlardan kalan not geçmez. Araç yorumları yalnız okur.
 
 Kural çiğnenmiyorsa araç tek bir `PATCH` isteği gönderir. İstekte yeni sahip ve devir yorumu birlikte gider. Yorumun son satırı `devir-araci: v1` olur.
 
