@@ -160,8 +160,8 @@ def zaman_coz(metin):
     return an
 
 
-def devirler(olaylar, baslangic):
-    """Etkinlik kayıtlarından pencere içindeki sahip değişimlerini çıkarır."""
+def devirler(olaylar, baslangic=None):
+    """Sahip değişimlerini sıralar. Başlangıç verilirse eski kayıtları dışarıda bırakır."""
     sonuc = []
     for olay in olaylar:
         if not isinstance(olay, dict):
@@ -189,7 +189,7 @@ def devirler(olaylar, baslangic):
         an = zaman_coz(olay.get("createdAt"))
         if an is None:
             raise GecmisOkunamadi("bir devir kaydının tarihi yok ya da bozuk.")
-        if an < baslangic:
+        if baslangic is not None and an < baslangic:
             continue
         sonuc.append({
             "kimden": kimden,
@@ -213,7 +213,7 @@ def is_etkinligi(api, issue_id):
     return olaylar
 
 
-# --- K-3 ve K-4 -----------------------------------------------------------
+# --- Devir kuralları -----------------------------------------------------------
 
 
 def kurallari_denetle(gecmis, kimden, kime, esik, adlar):
@@ -240,6 +240,36 @@ def kurallari_denetle(gecmis, kimden, kime, esik, adlar):
             % (saat, len(gecmis), esik["devir_tavani"])
         )
     return retler
+
+
+def is_yorumlari(api, issue_id):
+    yorumlar = api.oku("/api/issues/%s/comments" % q(issue_id))
+    if isinstance(yorumlar, dict):
+        yorumlar = yorumlar.get("items")
+    return yorumlar if isinstance(yorumlar, list) else []
+
+
+def devir_notunu_denetle(yorumlar, kimden, son_devir=None):
+    for yorum in yorumlar:
+        if not isinstance(yorum, dict) or not kimden or yorum.get("authorAgentId") != kimden:
+            continue
+        if son_devir is not None:
+            yorum_ani = zaman_coz(yorum.get("createdAt"))
+            if yorum_ani is None or yorum_ani <= son_devir:
+                continue
+        metin = yorum.get("body")
+        if isinstance(metin, str) and metin.partition("\n")[0].rstrip() == "### Devir notu":
+            return []
+    return [
+        "D-1 uyarısı. İşi bırakan ajanın devir notu eksik.\n"
+        "İşi bırakan ajan, yoruma “### Devir notu” başlığıyla başlasın.\n"
+        "Notta şu beş bilgi yer alsın.\n"
+        "- Biten adımlar\n"
+        "- Kalan adımlar\n"
+        "- Dal ve commit\n"
+        "- Test sonucu\n"
+        "- Sıradaki tek adım"
+    ]
 
 
 def yorumu_hazirla(yol):
@@ -270,7 +300,7 @@ def devret(args, esik):
     baslangic = datetime.now(timezone.utc) - timedelta(hours=esik["pencere_saat"])
     etiket = is_kaydi.get("identifier") or args.is_no
     try:
-        gecmis = devirler(is_etkinligi(api, is_kaydi["id"]), baslangic)
+        tum_devirler = devirler(is_etkinligi(api, is_kaydi["id"]))
     except GecmisOkunamadi as hata:
         retler = [
             "K-3 ve K-4: bu işin devir geçmişi okunamadı.\n"
@@ -278,7 +308,17 @@ def devret(args, esik):
             "Sonraki adım: Scrum Master'ı yorumda anın. İş sizde kalır." % hata
         ]
     else:
+        gecmis = [devir for devir in tum_devirler if devir["an"] >= baslangic]
+        son_devir = next(
+            (
+                devir["an"]
+                for devir in reversed(tum_devirler)
+                if kimden in (devir["kimden"], devir["kime"])
+            ),
+            None,
+        )
         retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
+        retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden, son_devir))
     if retler:
         print("Devir reddedildi: %s" % etiket)
         for ret in retler:
@@ -301,11 +341,8 @@ def son_satir(metin):
 
 
 def aracli_runlar(api, issue_id):
-    yorumlar = api.oku("/api/issues/%s/comments" % q(issue_id))
-    if isinstance(yorumlar, dict):
-        yorumlar = yorumlar.get("items") or []
     runlar = set()
-    for yorum in yorumlar or []:
+    for yorum in is_yorumlari(api, issue_id):
         if not isinstance(yorum, dict) or son_satir(yorum.get("body")) != ISARET:
             continue
         for alan in ("createdByRunId", "derivedCreatedByRunId"):
