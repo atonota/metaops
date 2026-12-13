@@ -309,14 +309,7 @@ def devret(args, esik):
         ]
     else:
         gecmis = [devir for devir in tum_devirler if devir["an"] >= baslangic]
-        son_devir = next(
-            (
-                devir["an"]
-                for devir in reversed(tum_devirler)
-                if kimden in (devir["kimden"], devir["kime"])
-            ),
-            None,
-        )
+        son_devir = tum_devirler[-1]["an"] if tum_devirler else None
         retler = kurallari_denetle(gecmis, kimden, args.kime, esik, adlar)
         retler.extend(devir_notunu_denetle(is_yorumlari(api, is_kaydi["id"]), kimden, son_devir))
     if retler:

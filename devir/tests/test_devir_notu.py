@@ -14,6 +14,7 @@ NOT = """### Devir notu
 
 class DevirNotuTestleri(test_devir.DevirTestBase):
     def yorumlari_ayarla(self, yorumlar, olaylar=()):
+        self.fake.requests.clear()
         self.is_kaydi("a", list(olaylar))
         yol = f"/api/issues/{test_devir.ISSUE_ID}/comments"
         self.fake.get_responses[yol] = (200, yorumlar)
@@ -77,12 +78,23 @@ class DevirNotuTestleri(test_devir.DevirTestBase):
         for olaylar in (
             [test_devir.devir_olayi("a", "c", 2), test_devir.devir_olayi("c", "a", 1)],
             [test_devir.devir_olayi("a", "c", 2)],
+            [test_devir.devir_olayi("a", "c", 4), test_devir.devir_olayi("c", "d", 2)],
         ):
             with self.subTest(olay_sayisi=len(olaylar)):
                 self.yorumlari_ayarla(
                     [{"authorAgentId": "a", "body": NOT, "createdAt": test_devir.zaman(3)}],
                     olaylar,
                 )
+                self.ret_bekle()
+
+    def test_devir_gecmisi_varken_tarihsiz_ya_da_ayni_andaki_not_sayilmaz(self):
+        devir = test_devir.devir_olayi("c", "a", 2)
+        for yorum in (
+            {"authorAgentId": "a", "body": NOT},
+            {"authorAgentId": "a", "body": NOT, "createdAt": devir["createdAt"]},
+        ):
+            with self.subTest(created_at=yorum.get("createdAt")):
+                self.yorumlari_ayarla([yorum], [devir])
                 self.ret_bekle()
 
     def test_son_devirden_sonraki_not_gecer(self):
@@ -95,9 +107,11 @@ class DevirNotuTestleri(test_devir.DevirTestBase):
         self.assertEqual(len(self.fake.writes()), 1)
 
     def test_baslik_sonundaki_bosluk_notu_gecersiz_kilmaz(self):
-        self.yorumlari_ayarla([
-            {"authorAgentId": "a", "body": NOT.replace("### Devir notu", "### Devir notu ", 1)},
-        ])
-        sonuc = self.devret("b")
-        self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
-        self.assertEqual(len(self.fake.writes()), 1)
+        for baslik in ("### Devir notu ", "### Devir notu   \t\r"):
+            with self.subTest(baslik=repr(baslik)):
+                self.yorumlari_ayarla([
+                    {"authorAgentId": "a", "body": NOT.replace("### Devir notu", baslik, 1)},
+                ])
+                sonuc = self.devret("b")
+                self.assertEqual(sonuc.returncode, 0, self.cikti(sonuc))
+                self.assertEqual(len(self.fake.writes()), 1)
