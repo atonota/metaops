@@ -117,12 +117,13 @@ def main(argv=None):
     parser.add_argument("--env-file", default=os.path.join(HERE, "sunucu.secret.env"))
     parser.add_argument("--state", default=os.path.join(HERE, ".kurulu-surum"))
     parser.add_argument("--health-url", default="http://127.0.0.1:8790/health")
+    parser.add_argument("--version", help="Version name to install. Default: the checked out commit.")
     options = parser.parse_args(argv)
     code, text = run_command(["git", "-C", HERE, "rev-parse", "HEAD"])
     if code != 0:
         print("Bu klasör bir git kopyası değil.")
         return 2
-    return deploy(text.strip(), run=run_command, fetch=fetch_url, sleep=time.sleep,
+    return deploy(options.version or text.strip(), run=run_command, fetch=fetch_url, sleep=time.sleep,
                   state_path=options.state, health_url=options.health_url,
                   env={"ENV_DOSYASI": os.path.abspath(options.env_file)})
 

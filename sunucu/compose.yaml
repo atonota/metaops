@@ -20,7 +20,8 @@ services:
 
   kontrol:
     image: metaops/kontrol:${SURUM:?SURUM gerekli}
-    build: kontrol
+    # The rehearsal builds a broken copy from another folder. Normal installs use kontrol/.
+    build: ${KONTROL_KAYNAK:-kontrol}
     restart: unless-stopped
     env_file:
       - ${ENV_DOSYASI:?ENV_DOSYASI gerekli}
