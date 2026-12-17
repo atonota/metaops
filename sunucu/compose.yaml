@@ -3,7 +3,7 @@
 # Secrets live in sunucu.secret.env. That file never enters the repository.
 services:
   db:
-    image: postgres:16-alpine@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
     restart: unless-stopped
     env_file:
       - ${ENV_DOSYASI:?ENV_DOSYASI gerekli}
