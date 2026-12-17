@@ -1,0 +1,45 @@
+# Server stack of the agent line (Hetzner, Docker Engine).
+# Install it with kur.py, not by hand: kur.py checks health and returns to the last good version.
+# Secrets live in sunucu.secret.env. That file never enters the repository.
+services:
+  db:
+    image: postgres:16-alpine@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    restart: unless-stopped
+    env_file:
+      - ${ENV_DOSYASI:?ENV_DOSYASI gerekli}
+    environment:
+      POSTGRES_USER: kontrol
+      POSTGRES_DB: kontrol
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kontrol -d kontrol"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  kontrol:
+    image: metaops/kontrol:${SURUM:?SURUM gerekli}
+    build: kontrol
+    restart: unless-stopped
+    env_file:
+      - ${ENV_DOSYASI:?ENV_DOSYASI gerekli}
+    environment:
+      SURUM: ${SURUM}
+      PGHOST: db
+      PGUSER: kontrol
+      PGDATABASE: kontrol
+    depends_on:
+      db:
+        condition: service_healthy
+    # The port is reachable only from the server itself. Do not open it to the internet.
+    ports:
+      - "127.0.0.1:8790:8790"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8790/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  db-data:
