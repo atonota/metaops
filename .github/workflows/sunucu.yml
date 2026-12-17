@@ -1,0 +1,54 @@
+# Sunucu yığınının denetimleri.
+# sunucu-testleri kurulum aracının hızlı testlerini koşar. Docker kullanmaz.
+# sunucu-prova yığını gerçek kapsayıcılarla kurar ve bozuk sürümden geri dönüşü sınar.
+# Bu iş akışı sunucuya dağıtım yapmaz. Dağıtımı DevOps sorumlusu yapar (CD-5).
+name: Sunucu
+
+on:
+  pull_request:
+    paths:
+      - "sunucu/**"
+      - ".github/workflows/sunucu.yml"
+  push:
+    branches: [main]
+    paths:
+      - "sunucu/**"
+      - ".github/workflows/sunucu.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sunucu-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  sunucu-testleri:
+    name: sunucu-testleri
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kurulum aracı testleri
+        run: python3 -I -B -m unittest discover -s sunucu/tests -v
+
+  sunucu-prova:
+    name: sunucu-prova
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compose dosyası geçerli
+        env:
+          SURUM: prova
+          ENV_DOSYASI: ${{ github.workspace }}/sunucu/sunucu.env.example
+        run: docker compose -f sunucu/compose.yaml config --quiet
+      - name: Kurulum ve geri dönüş provası
+        run: sh sunucu/prova.sh
+      - name: Hata olursa kapsayıcı günlükleri
+        if: failure()
+        run: docker compose -p mo-sunucu logs --no-color --tail 80 || true

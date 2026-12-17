@@ -16,3 +16,5 @@ nobet.log
 .kilit
 # CI paket kurulumunun çıktısı depoya girmez.
 node_modules/
+# Kurulum aracının son iyi sürüm kaydı depoya girmez.
+.kurulu-surum
