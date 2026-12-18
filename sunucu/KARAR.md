@@ -12,7 +12,7 @@ Yapay zekâ ajanları dört ekip hâlinde küçük PR'lar yazar. Hat Hetzner sun
 
 | Katman | Karar | Neden |
 | --- | --- | --- |
-| Görev kaynağı | Plane, kendi sunucumuzda | Görevin tek kaynağı olur. İki günlük sprint Plane'in döngü özelliğidir |
+| Görev kaynağı | Plane, ayrı bir sunucuda | Görevin tek kaynağı olur. İki günlük sprint Plane'in döngü özelliğidir |
 | Görev içi konuşma | Plane yorumları | Konuşma görevin yanında durur |
 | Genel sohbet | Raven | Ekip Frappe'yi biliyor. Sohbet görevden ayrı bir yerde durur |
 | İş akışı motoru | DBOS, PostgreSQL üstünde | Ek sunucu istemez. Lisansı MIT'tir. İskelette denendi ve çalıştı |
@@ -22,6 +22,16 @@ Yapay zekâ ajanları dört ekip hâlinde küçük PR'lar yazar. Hat Hetzner sun
 | Pano | `atonota/safeboard` | Pano zaten var. Plane okuyucusu eklenecek |
 | Kurulum | `sunucu/kur.py` | Sürümü kurar ve bozuk sürümden geri döner |
 | Erişim | Özel ağ, portlar yalnız `127.0.0.1` | Servisler internete açılmaz |
+
+### Plane ayrı sunucuda durur
+
+Proje sahibi 18 Aralık 2026 Cuma günü bir kural koydu. Ajan sunucusunda yalnız ajanların çalıştığı altyapı durur. 1 GB'tan çok bellek isteyen araç ayrı sunucuya kurulur.
+
+- Plane'in belgesi en az 2 çekirdek ve 4 GB bellek ister. Belge canlı kullanım için 8 GB önerir.
+- Plane'in açık kaynak kurulumu 13 servis açar.
+- Bu yüzden Plane ajan sunucusuna kurulmaz. Plane ayrı bir sunucuya kurulur.
+- Ajanlar Plane'e özel ağ üzerinden ulaşır.
+- Bu sayılar belgeden alındı. Plane'in gerçek bellek kullanımı ölçülmedi.
 
 ## Elenen seçenekler
 
@@ -82,7 +92,7 @@ Her adım küçük bir PR'dır. Bir adım denenmeden sonraki adım başlamaz.
 
 1. İskelet, kurulum aracı ve CI.
 2. Kabul kuralları: sohbet, bütçe, derinlik, iş sınırı ve durdurma.
-3. Plane yığını ve iki ayrı anahtar: okuyan ve yazan.
+3. Plane yığını ayrı sunucuda ve iki ayrı anahtar: okuyan ve yazan.
 4. Ajan çalıştırıcı: önce tek hesap ve tek iş.
 5. ProPR'ın sunucuya taşınması ve `auto-merge` etiketinin denenmesi.
 6. Raven ve sohbet kapısı.
@@ -91,10 +101,10 @@ Her adım küçük bir PR'dır. Bir adım denenmeden sonraki adım başlamaz.
 
 ## Doğrulanmayanlar
 
-- Plane'in sunucuda istediği bellek ölçülmedi.
+- Plane'in gerçek bellek kullanımı ölçülmedi. Belgedeki en az değer 4 GB'tır.
 - Raven'ın lisansı ve bot arayüzü bu notta doğrulanmadı.
 - ProPR'ın masaüstü uygulaması olmadan Linux'ta kurulumu denenmedi.
 - ProPR'ın başka ajanın yazdığı PR'ı `auto-merge` etiketiyle birleştirdiği görülmedi.
 - Hesap oturumlarının sunucuda ne kadar açık kaldığı ölçülmedi.
 - Sağlayıcıların çok hesaplı kullanım koşulları doğrulanmadı. Bu konu proje sahibinin kararıdır.
-- Yığın yalnız Mac üstündeki Linux sanal makinesinde ve GitHub CI'da denendi. Hetzner sunucusunda denenmedi.
+- Plane'in kurulacağı ayrı sunucu henüz yok.
