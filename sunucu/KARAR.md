@@ -1,6 +1,8 @@
-# Ajan hattının yığın kararı
+# Agentix: ajan hattının yığın kararı
 
-Bu not ajan hattının hangi araçlarla kurulacağını yazar. Kararı proje sahibi 17 Aralık 2026 Perşembe günü ajana bıraktı. Karar deneme sonuçlarına göre güncellenir.
+Projenin adı Agentix'tir. Adı proje sahibi 18 Aralık 2026 Cuma günü verdi. Agentix, ajan ekiplerinin çalıştığı altyapıdır. Agentix bir ürün kodu değildir.
+
+Bu not Agentix'in hangi araçlarla kurulacağını yazar. Kararı proje sahibi 17 Aralık 2026 Perşembe günü ajana bıraktı. Karar deneme sonuçlarına göre güncellenir.
 
 ## Amaç
 
