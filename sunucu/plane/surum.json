@@ -1,0 +1,23 @@
+{
+  "release": "v1.5.2",
+  "source": "https://raw.githubusercontent.com/makeplane/plane/{release}/deployments/cli/community/{name}",
+  "files": {
+    "docker-compose.yml": "66c346ef4d9e5f4b20e37eb71d0d291167dc3491d93bc2bf5a302f7de7bc09d5",
+    "variables.env": "03936d14d0955629b1e6d45f44f5b7e67a06e489d212d567ba48998ba726c91f"
+  },
+  "images": {
+    "admin": "makeplane/plane-admin@sha256:738ad7966104582cfc1852ec94980de8bd3a8b92a9ec223556f844e47ac2379d",
+    "api": "makeplane/plane-backend@sha256:586d9c2214a3c1311c5c28cc306ff54316bcac7c17d058540d03c832d906b616",
+    "beat-worker": "makeplane/plane-backend@sha256:586d9c2214a3c1311c5c28cc306ff54316bcac7c17d058540d03c832d906b616",
+    "live": "makeplane/plane-live@sha256:a16309812284233a4cd200d0a68ae693427369ec8207fda9fe58be5dc064cd54",
+    "migrator": "makeplane/plane-backend@sha256:586d9c2214a3c1311c5c28cc306ff54316bcac7c17d058540d03c832d906b616",
+    "plane-db": "postgres@sha256:468d34fefd6338031787c7b8e94078975b3aaf4d66c7ead25c39cd3ba46a15c6",
+    "plane-minio": "pgsty/silo@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46",
+    "plane-mq": "rabbitmq@sha256:611107e29cce05c2acd968325d5dcbde7e2fee404970f1ead75fdb22be2821b3",
+    "plane-redis": "valkey/valkey@sha256:10328d00120dc14fbc87b2ed61b7677ddbb0d011e705361b4788329a0ec69a93",
+    "proxy": "makeplane/plane-proxy@sha256:80b7dbd580a51245d7fcd2dc266b23396678923a58a56956e156d46f0e035151",
+    "space": "makeplane/plane-space@sha256:f801ae34a5d79a750fe11ad326385ba5a878912c98b5f5e99f6f67ac0a308b68",
+    "web": "makeplane/plane-frontend@sha256:8ac1953b7a4d8d3d0ab0081677a4a12aaac8aa8297ca29faaba443ef0cea8b1e",
+    "worker": "makeplane/plane-backend@sha256:586d9c2214a3c1311c5c28cc306ff54316bcac7c17d058540d03c832d906b616"
+  }
+}
