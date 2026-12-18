@@ -31,7 +31,8 @@ Proje sahibi 18 Aralık 2026 Cuma günü bir kural koydu. Ajan sunucusunda yaln�
 - Plane'in açık kaynak kurulumu 13 servis açar.
 - Bu yüzden Plane ajan sunucusuna kurulmaz. Plane ayrı bir sunucuya kurulur.
 - Ajanlar Plane'e özel ağ üzerinden ulaşır.
-- Bu sayılar belgeden alındı. Plane'in gerçek bellek kullanımı ölçülmedi.
+- Plane boşta yaklaşık 1,3 GB bellek kullandı. Ölçüm 18 Aralık 2026 Cuma günü boş kurulumda yapıldı.
+- Ölçüm Mac üstündeki Linux sanal makinesinde yapıldı. Kullanım altındaki bellek ölçülmedi.
 
 ## Elenen seçenekler
 
@@ -101,7 +102,7 @@ Her adım küçük bir PR'dır. Bir adım denenmeden sonraki adım başlamaz.
 
 ## Doğrulanmayanlar
 
-- Plane'in gerçek bellek kullanımı ölçülmedi. Belgedeki en az değer 4 GB'tır.
+- Plane'in kullanım altındaki belleği ölçülmedi. Boşta ölçülen değer yaklaşık 1,3 GB'tır.
 - Raven'ın lisansı ve bot arayüzü bu notta doğrulanmadı.
 - ProPR'ın masaüstü uygulaması olmadan Linux'ta kurulumu denenmedi.
 - ProPR'ın başka ajanın yazdığı PR'ı `auto-merge` etiketiyle birleştirdiği görülmedi.
