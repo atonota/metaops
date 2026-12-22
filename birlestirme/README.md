@@ -16,6 +16,9 @@ Bu klasör commit, PR, birleştirme, CI ve CD kurallarını tutar. Kullanıcı k
 - `tests/test_secops_onay.py` dosyası bu aracın testlerini içerir.
 - `onay_kapisi.py` dosyası CI'daki `onay-kapisi` denetimidir.
 - `tests/test_onay_kapisi.py` dosyası bu denetimin testlerini içerir.
+- `ihlal_dalgasi.py` dosyası açık PR'lardaki `K-07` ve `K-08` ihlallerini ölçer ve beşerli dalgalara böler.
+- `tests/test_ihlal_dalgasi.py` dosyası dalga aracının ve plan belgesinin testlerini içerir.
+- `ihlal-dalga-plani.md` dosyası güncel ölçümü ve beşerli dalga listesini tutar.
 
 ## Betik ne yapar?
 
@@ -69,6 +72,14 @@ Denetimi yerelde de çalıştırabilirsiniz:
 gh api repos/<sahip/depo>/pulls/<numara>/commits --paginate > commits.json
 python3 -I birlestirme/pr_karar.py denetim --commits commits.json
 ```
+
+Açık PR'lardaki bütün `K-07` ve `K-08` ihlallerini ölçüp beşerli düzeltme dalgası üretmek için:
+
+```bash
+python3 -I birlestirme/ihlal_dalgasi.py
+```
+
+Güncel ölçüm ve dalga listesi `birlestirme/ihlal-dalga-plani.md` dosyasındadır.
 
 ## ProPR erişimi
 
