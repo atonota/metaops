@@ -88,6 +88,12 @@ class SayfaTest(unittest.TestCase):
         # Remaining work is running plus waiting tasks.
         self.assertIn("Kalan görev sayısı 186. Bunlardan 2 görev çalışıyor ve 184 görev sırada bekliyor.", h)
 
+    def test_biten_ve_kalan_kutulari(self):
+        h = self.sayfa()
+        self.assertIn("<b>80</b>Biten", h)
+        self.assertIn("<b>186</b>Kalan", h)
+        self.assertLess(h.index("<b>186</b>Kalan"), h.index("Çalışıyor</li>"))
+
     def test_ci_duzeltme_basligi(self):
         d = durum(calisan=["AJA-1762-ci"])
         h = self.sayfa(d)

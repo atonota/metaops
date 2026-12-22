@@ -145,14 +145,26 @@ def sayfa(d, basliklar, prler, simdi):
     biten = sum(sayilar.values())
     yuzde = (100 * biten // toplam) if toplam else 0
     sonuclar = d.get("sonuclar") or {}
+    calisan_sayisi = len(d.get("calisan") or [])
+    bekleyen = int(d.get("bekleyen") or 0)
+    kalan = calisan_sayisi + bekleyen
     parca = [
         "<h1>Görev kuyruğu</h1>",
         '<p class="soluk">Son okuma: %s. Sayfa her dakika kendini yeniler.</p>' % _e(tarih_yaz(simdi)),
         _durum_cumlesi(d),
         "<p>%d görevden %d görev bitti.</p>" % (toplam, biten),
         "<p>Kalan görev sayısı %d. Bunlardan %d görev çalışıyor ve %d görev sırada bekliyor.</p>"
-        % (len(d.get("calisan") or []) + int(d.get("bekleyen") or 0), len(d.get("calisan") or []), int(d.get("bekleyen") or 0)),
+        % (kalan, calisan_sayisi, bekleyen),
         '<div class="cubuk" role="img" aria-label="Yüzde %d bitti"><span style="width:%d%%"></span></div>' % (yuzde, yuzde),
+        "<h2>Genel durum</h2>",
+        '<ul class="sayilar">',
+        "<li><b>%d</b>Toplam</li>" % toplam,
+        "<li><b>%d</b>Biten</li>" % biten,
+        "<li><b>%d</b>Kalan</li>" % kalan,
+        "<li><b>%d</b>Çalışıyor</li>" % calisan_sayisi,
+        "<li><b>%d</b>Sırada</li>" % bekleyen,
+        "</ul>",
+        "<h2>Biten görevlerin sonucu</h2>",
         '<ul class="sayilar">',
         "<li><b>%d</b>PR açıldı</li>" % sayilar.get("pr", 0),
         "<li><b>%d</b>Birleşen PR</li>" % sum(1 for v in prler.values() if v == "birlesti"),
@@ -160,8 +172,6 @@ def sayfa(d, basliklar, prler, simdi):
         "<li><b>%d</b>Kapsam dışı</li>" % sayilar.get("kapsam_disi", 0),
         "<li><b>%d</b>Engelde</li>" % sayilar.get("engel", 0),
         "<li><b>%d</b>Hata</li>" % sayilar.get("hata", 0),
-        "<li><b>%d</b>Çalışıyor</li>" % len(d.get("calisan") or []),
-        "<li><b>%d</b>Sırada</li>" % int(d.get("bekleyen") or 0),
         "</ul>",
     ]
 
