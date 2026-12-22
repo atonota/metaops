@@ -247,3 +247,13 @@ class EngelTest(unittest.TestCase):
             kuyruk.yeniden_denenecekler(sonuclar),
             [{"kimlik": "AJA-1", "engel": "Bekliyor."}, {"kimlik": "AJA-2", "engel": "Çöktü."}],
         )
+
+
+class YalnizCorecoreTest(unittest.TestCase):
+    # Owner, 22 Aralık 2026: tasks develop only corecore; no other development or task.
+    def test_istem_yalniz_corecore_gelistirmesine_izin_verir(self):
+        for g in ({"kimlik": "AJA-5", "baslik": "İş"}, {"kimlik": "AJA-5", "baslik": "İş", "engel": "Bekliyor."}):
+            istem = kuyruk.istem_yaz(g)
+            self.assertIn("Yalnız corecore yazılımını geliştir.", istem)
+            self.assertIn("süreç, hesap, sunucu", istem)
+            self.assertIn("TQ_SONUC: KAPSAM_DISI", istem)

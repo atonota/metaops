@@ -109,6 +109,9 @@ ORTAK_KURALLAR = """
 Depo kuralı:
 - Yalnız atonota/corecore deposunda çalış. Bu deponun eski adı metafrappe/backend idi.
 - Görev başka bir depoyu değiştirmeyi istiyorsa hiçbir şey değiştirme. Son satıra "TQ_SONUC: KAPSAM_DISI <depo ve neden>" yaz.
+- Yalnız corecore yazılımını geliştir. Görev corecore'un kodunu, testini ya da kendi belgesini değiştirmiyorsa onu yapma.
+- Şu işler de kapsam dışıdır: süreç, hesap, sunucu, ProPR, Paperclip ve başka depolardaki PR'lar. Örneğin başka depodaki PR'ları temizlemek kapsam dışıdır.
+- Kapsam dışı görevde hiçbir şey değiştirme. Son satıra "TQ_SONUC: KAPSAM_DISI <neden>" yaz.
 
 Genel kurallar:
 - Deponun AGENTS.md ve CLAUDE.md dosyalarını oku ve uygula.
@@ -177,7 +180,7 @@ Engel kuralları:
 - Paperclip kapandı. Paperclip'teki inceleme, PO ve SecOps adımlarını bekleme. Bu adımları atladığını PR açıklamasına yaz.
 - Geçerli bir ürün kararı işi MVP dışında tutuyorsa kararı değiştirme. Örneğin O-45 ve AJA-4564 böyle kararlardır. Bu durumda son satıra "TQ_SONUC: GEREKSIZ Ertelendi: <karar ve neden>" yaz.
 - Görev başka bir işin ana dala girmesini bekliyorsa önce o işin açık PR'ını bul. Açık PR varsa yeni dalını o PR'ın dalından aç. PR açıklamasına "Önce #<numara> birleşmeli." yaz.
-- Beklenen iş hiç yapılmadıysa ve küçükse aynı PR'da yap. İş büyükse son satıra "PROPR_BLOCKED: <eksik iş>" yaz.
+- Beklenen iş corecore içinde ve küçükse aynı PR'da yap. İş büyükse son satıra "PROPR_BLOCKED: <eksik iş>" yaz.
 - Sunucuya bağlanma. Canlı sunucu denemesi gerekiyorsa aynı denemeyi yerel Colima ortamında yap. Denemeyi test olarak yaz.
 - Düşen test bu PR'dan gelmiyorsa ve kararsızsa önce denetimi yeniden çalıştır. Komut: gh run rerun <çalışma kimliği> --failed. Test yine düşerse testi kararlı yap.
 """
