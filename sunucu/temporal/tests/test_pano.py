@@ -1,7 +1,9 @@
 """Tests for the Turkish progress page of the task queue."""
 
 import os
+import re
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -73,6 +75,11 @@ class PrDurumuTest(unittest.TestCase):
         self.assertEqual(pano.pr_durumlari({}), {})
 
 
+def kart(h, ad):
+    m = re.search(r'data-kart="%s".*?<b>(\d+)</b>' % ad, h, re.S)
+    return int(m.group(1)) if m else None
+
+
 class SayfaTest(unittest.TestCase):
     def sayfa(self, d=None, prler=None):
         return pano.sayfa(d or durum(), BASLIKLAR, pano.pr_durumlari(ARAMA) if prler is None else prler, SIMDI)
@@ -88,11 +95,24 @@ class SayfaTest(unittest.TestCase):
         # Remaining work is running plus waiting tasks.
         self.assertIn("Kalan görev sayısı 186. Bunlardan 2 görev çalışıyor ve 184 görev sırada bekliyor.", h)
 
-    def test_biten_ve_kalan_kutulari(self):
+    def test_genel_durum_kartlari(self):
         h = self.sayfa()
-        self.assertIn("<b>80</b>Biten", h)
-        self.assertIn("<b>186</b>Kalan", h)
-        self.assertLess(h.index("<b>186</b>Kalan"), h.index("Çalışıyor</li>"))
+        self.assertEqual(kart(h, "toplam"), 269)
+        self.assertEqual(kart(h, "biten"), 80)
+        self.assertEqual(kart(h, "kalan"), 186)
+        self.assertEqual(kart(h, "calisan"), 2)
+        self.assertEqual(kart(h, "sirada"), 184)
+        self.assertLess(h.index('data-kart="kalan"'), h.index('data-kart="calisan"'))
+
+    def test_sonuc_kartlari(self):
+        d = durum()
+        d["sayilar"]["kapsam_disi"] = 7
+        h = self.sayfa(d)
+        self.assertEqual(kart(h, "pr"), 9)
+        self.assertEqual(kart(h, "birlesen"), 1)
+        self.assertEqual(kart(h, "kapsam_disi"), 7)
+        self.assertIn("Kapsam dışı", h)
+        self.assertIn("269 görevden 87 görev bitti.", h)
 
     def test_ci_duzeltme_basligi(self):
         d = durum(calisan=["AJA-1762-ci"])
@@ -106,19 +126,20 @@ class SayfaTest(unittest.TestCase):
         self.assertIn('href="https://github.com/atonota/corecore/pull/447"', h)
         self.assertIn("Vergi kabul denemesi", h)
 
-    def test_engel_nedeni_gorunur(self):
+    def test_engel_nedeni_acilir_bolumde(self):
         h = self.sayfa()
+        self.assertIn("<details", h)
         self.assertIn("Canlı sunucu denemesi gerekiyor.", h)
         self.assertIn("MVP kalemleri", h)
 
-    def test_kapsam_disi_sayisi(self):
-        d = durum()
-        d["sayilar"]["kapsam_disi"] = 7
+    def test_calisan_gorev_hesabi_ve_suresi(self):
+        d = durum(calisan_ayrinti=[{"kimlik": "AJA-38", "hesap": "agy-opus", "basladi": "2026-12-22T13:28:00+03:00"}])
         h = self.sayfa(d)
-        self.assertIn("<b>7</b>Kapsam dışı", h)
-        self.assertIn("269 görevden 87 görev bitti.", h)
+        self.assertIn("Panel testi", h)
+        self.assertIn("Antigravity Opus", h)
+        self.assertIn("12 dakikadır çalışıyor", h)
 
-    def test_calisan_gorevler(self):
+    def test_calisan_gorevler_ayrintisiz(self):
         self.assertIn("Panel testi", self.sayfa())
 
     def test_durma_nedeni(self):
@@ -140,7 +161,7 @@ class SayfaTest(unittest.TestCase):
         self.assertNotIn('href="javascript', h)
 
     def test_github_okunamazsa_uyari(self):
-        h = self.sayfa(prler=None or {})
+        h = self.sayfa(prler={})
         self.assertIn("Bilinmiyor", h)
 
     def test_sayfa_kendini_yeniler_ve_kucuk_yazi_yok(self):
@@ -148,15 +169,83 @@ class SayfaTest(unittest.TestCase):
         self.assertIn('http-equiv="refresh" content="60"', h)
         self.assertIn("Outfit", h)
         self.assertNotRegex(h, r"font-size:\s*(?:1[0-3]|[0-9])px")
+        self.assertNotRegex(h, r"font-size:\s*0?\.[0-7]\d*rem")
+
+    def test_grafikler_ve_hareket_tercihi(self):
+        h = self.sayfa()
+        self.assertIn('<script src="/static/echarts.min.js" defer></script>', h)
+        self.assertIn('id="grafik-verisi"', h)
+        self.assertIn("prefers-reduced-motion", h)
+        for ad in ("grafik-ilerleme", "grafik-dagilim", "grafik-hesap", "grafik-saat"):
+            self.assertIn('id="%s"' % ad, h)
+
+    def test_pastel_tokenlar_ve_vurgu_cizgisi_yok(self):
+        self.assertIn("--pastel-nane", pano.CSS)
+        self.assertNotRegex(pano.CSS, r"border-(?:left|right|top|bottom)\s*:\s*[2-9]px")
 
     def test_uzun_neden_satira_sarilir(self):
         # Long links in reasons must wrap, or a 320 px phone scrolls sideways.
-        self.assertRegex(pano.CSS, r"\.liste \.soluk \{[^}]*overflow-wrap: anywhere")
+        self.assertRegex(pano.CSS, r"\.neden \{[^}]*overflow-wrap: anywhere")
 
     def test_sorgu_hatasi_sayfasi(self):
         h = pano.hata_sayfasi("bağlantı yok", SIMDI)
         self.assertIn("Kuyruğun durumu okunamadı.", h)
         self.assertIn("bağlantı yok", h)
+
+
+class GrafikVerisiTest(unittest.TestCase):
+    def veri(self, d=None):
+        return pano.grafik_verisi(d or durum(), pano.pr_durumlari(ARAMA), SIMDI)
+
+    def test_ilerleme(self):
+        self.assertEqual(self.veri()["ilerleme"], {"biten": 80, "toplam": 269})
+
+    def test_dagilim_sifirlari_atar(self):
+        dagilim = self.veri()["dagilim"]
+        self.assertEqual([x["ad"] for x in dagilim], ["PR açıldı", "Gereksiz çıktı", "Engelde"])
+        self.assertEqual([x["deger"] for x in dagilim], [9, 66, 5])
+
+    def test_hesaplar(self):
+        self.assertEqual(
+            self.veri()["hesaplar"], [{"ad": "Claude 02", "deger": 2}, {"ad": "Claude 04", "deger": 2}]
+        )
+        self.assertEqual(pano.hesap_adi("agy-gemini"), "Antigravity Gemini")
+
+    def test_saatlik(self):
+        d = durum()
+        d["sonuclar"]["AJA-1409"]["bitti"] = "2026-12-22T13:10:00+03:00"
+        d["sonuclar"]["AJA-2200"]["bitti"] = "2026-12-22T09:20:00Z"
+        saatlik = self.veri(d)["saatlik"]
+        self.assertEqual(len(saatlik["saatler"]), 12)
+        self.assertEqual(saatlik["saatler"][-1], "13:00")
+        self.assertEqual(saatlik["degerler"][-1], 1)
+        self.assertEqual(saatlik["degerler"][saatlik["saatler"].index("12:00")], 1)
+        self.assertEqual(sum(saatlik["degerler"]), 2)
+
+    def test_gomulu_json_kacisi(self):
+        self.assertNotIn("<", pano.json_gom({"a": "</script><b>"}))
+
+
+class StatikTest(unittest.TestCase):
+    def test_yol(self):
+        self.assertTrue(pano.statik_dosya("/static/echarts.min.js").endswith("echarts.min.js"))
+        self.assertIsNone(pano.statik_dosya("/static/../pano.py"))
+        self.assertIsNone(pano.statik_dosya("/static/baska.js"))
+
+
+class IkonTest(unittest.TestCase):
+    def test_ikon_yuklenir(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "check-circle.svg"), "w") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M1"/></svg>')
+            pano.ikonlari_yukle(d)
+            try:
+                i = pano.ikon("check-circle")
+                self.assertIn('aria-hidden="true"', i)
+                self.assertIn('class="ikon"', i)
+                self.assertEqual(pano.ikon("yok-boyle"), "")
+            finally:
+                pano.ikonlari_yukle(None)
 
 
 if __name__ == "__main__":

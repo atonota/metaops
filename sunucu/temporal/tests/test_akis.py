@@ -170,6 +170,20 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
             sonuc = await h.result()
         self.assertEqual(sonuc["toplam"], 2)
 
+    async def test_bitis_zamani_ve_calisan_ayrintisi(self):
+        kapi = asyncio.Event()
+        ajan = SahteAjan(bekle=kapi)
+        worker, veri = await self.calistir(ajan, girdi(2, hesaplar=("02",)))
+        async with worker:
+            h = await self.baslat(veri)
+            d = await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            self.assertEqual(d["calisan_ayrinti"][0]["kimlik"], "AJA-1")
+            self.assertEqual(d["calisan_ayrinti"][0]["hesap"], "02")
+            self.assertRegex(d["calisan_ayrinti"][0]["basladi"], r"^\d{4}-\d{2}-\d{2}T")
+            kapi.set()
+            sonuc = await h.result()
+        self.assertRegex(sonuc["sonuclar"]["AJA-1"]["bitti"], r"^\d{4}-\d{2}-\d{2}T")
+
     async def test_ardisik_hatada_durur(self):
         hata = {"tur": "hata", "ayrinti": "sonuç satırı yok"}
         plan = {"AJA-%d" % i: [hata] for i in range(1, 4)}

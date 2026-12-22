@@ -1,8 +1,13 @@
 """Read-only Turkish progress page for the Agentix task queue.
 
 Every page load reads the queue state from Temporal and the PR states from
-GitHub. Nothing runs on a timer: a GitHub answer is reused for five minutes
-so the public search limit is not hit. The page cannot change the queue.
+GitHub. Nothing runs on a timer on the server: a GitHub answer is reused for
+five minutes so the public search limit is not hit. The page cannot change
+the queue.
+
+The page works without JavaScript. With JavaScript, ECharts draws the charts.
+ECharts and the Phosphor icons are served from this container; the page makes
+no request to another site.
 """
 
 import asyncio
@@ -28,46 +33,123 @@ DURMA_NEDENI = {
     "ardisik_hata": "Üst üste birkaç görev hata ile bitti.",
     "elle": "Kuyruk elle duraklatıldı.",
 }
-PR_ETIKETI = {"birlesti": "Birleşti", "acik": "Açık", "kapandi": "Kapandı"}
+PR_ETIKETI = {"birlesti": "Birleşti", "acik": "Açık", "kapandi": "Kapandı", "bilinmiyor": "Bilinmiyor"}
+PR_RENGI = {"birlesti": "nane", "acik": "limon", "kapandi": "gri", "bilinmiyor": "gri"}
+PR_IKONU = {"birlesti": "git-merge", "acik": "git-pull-request", "kapandi": "x-circle", "bilinmiyor": "git-pull-request"}
+
+# Result type, label, pastel colour and icon. The order is the chart order.
+SONUC_TURLERI = (
+    ("pr", "PR açıldı", "gok", "git-pull-request"),
+    ("gereksiz", "Gereksiz çıktı", "gri", "recycle"),
+    ("kapsam_disi", "Kapsam dışı", "lavanta", "prohibit"),
+    ("engel", "Engelde", "seftali", "warning-circle"),
+    ("hata", "Hata", "gul", "x-circle"),
+)
 
 CSS = """
 :root {
-  --yuzey: #f6f4ef; --yuzey-ikinci: #ebe7de; --murekkep: #1d2433; --soluk: #4a5263;
-  --vurgu: #0f6e66; --uyari: #7a4f00; --tehlike: #a3242a; --odak-zemin: #fde7a6;
+  --yuzey: #f7f5f0; --yuzey-kart: #ffffff; --murekkep: #1d2433; --soluk: #4d5566; --cizgi: #e6e1d6;
+  --pastel-nane: #dff3ea; --koyu-nane: #1f6b52;
+  --pastel-lavanta: #ebe6f8; --koyu-lavanta: #5b4a9e;
+  --pastel-seftali: #fde7da; --koyu-seftali: #9a4a1c;
+  --pastel-gok: #dcebf8; --koyu-gok: #245d8f;
+  --pastel-limon: #faf2cf; --koyu-limon: #6f5400;
+  --pastel-gul: #f9e1e5; --koyu-gul: #9b2c3e;
+  --pastel-gri: #eceae4; --koyu-gri: #4d5566;
+  --odak-zemin: #fde7a6;
   --yazi: Outfit, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --boy-govde: 1rem; --boy-kucuk: 0.9375rem; --boy-baslik: 1.5rem; --boy-alt: 1.125rem;
+  --boy-govde: max(16px, 1rem); --boy-kucuk: max(14px, 0.9375rem); --boy-alt: 1.125rem;
+  --boy-baslik: 1.625rem; --boy-sayi: 1.75rem;
   --bosluk-1: 0.5rem; --bosluk-2: 1rem; --bosluk-3: 1.5rem; --bosluk-4: 2.5rem;
+  --yaricap: 16px; --yaricap-hap: 999px;
+  --golge: 0 1px 2px rgba(29, 36, 51, 0.06), 0 6px 20px rgba(29, 36, 51, 0.06);
+  --boy-ikon: 1.5rem; --boy-grafik: 260px;
+  --sure-grafik: 600ms; --egri: cubic-bezier(.65, 0, .35, 1);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--yuzey); color: var(--murekkep); font-family: var(--yazi);
-  font-size: max(16px, var(--boy-govde)); line-height: 1.55; }
-main { max-width: 40rem; margin: 0 auto; padding: var(--bosluk-3) var(--bosluk-2) var(--bosluk-4); }
-h1 { font-size: var(--boy-baslik); margin: 0 0 var(--bosluk-1); }
-h2 { font-size: var(--boy-alt); margin: var(--bosluk-4) 0 var(--bosluk-2); }
+  font-size: var(--boy-govde); line-height: 1.55; }
+main { max-width: 64rem; margin: 0 auto; padding: var(--bosluk-3) var(--bosluk-2) var(--bosluk-4); }
+h1 { font-size: var(--boy-baslik); line-height: 1.2; margin: 0; }
+h2 { font-size: var(--boy-alt); margin: var(--bosluk-4) 0 var(--bosluk-2); display: flex; align-items: center;
+  gap: var(--bosluk-1); }
+h3 { font-size: var(--boy-govde); margin: 0 0 var(--bosluk-1); }
 p { margin: 0 0 var(--bosluk-2); }
-.soluk { color: var(--soluk); font-size: max(14px, var(--boy-kucuk)); }
-.durum { font-weight: 600; }
-.durum.dur { color: var(--tehlike); }
-.cubuk { height: 0.75rem; background: var(--yuzey-ikinci); margin: var(--bosluk-1) 0 var(--bosluk-3); }
-.cubuk > span { display: block; height: 100%; background: var(--vurgu); }
-.sayilar { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--bosluk-2);
+.soluk { color: var(--soluk); font-size: var(--boy-kucuk); }
+.ikon { width: var(--boy-ikon); height: var(--boy-ikon); flex: none; vertical-align: middle; }
+.ust { display: flex; flex-direction: column; gap: var(--bosluk-1); margin-bottom: var(--bosluk-3); }
+.zaman { display: flex; align-items: center; gap: var(--bosluk-1); }
+.bant { display: flex; align-items: center; gap: var(--bosluk-2); padding: var(--bosluk-2); border-radius: var(--yaricap);
+  font-weight: 600; }
+.bant .ikon { width: 2rem; height: 2rem; }
+.bant p { margin: 0; }
+.bant .neden { font-weight: 400; }
+.pastel-nane { background: var(--pastel-nane); color: var(--murekkep); }
+.pastel-nane .ikon { color: var(--koyu-nane); }
+.pastel-lavanta { background: var(--pastel-lavanta); }
+.pastel-lavanta .ikon { color: var(--koyu-lavanta); }
+.pastel-seftali { background: var(--pastel-seftali); }
+.pastel-seftali .ikon { color: var(--koyu-seftali); }
+.pastel-gok { background: var(--pastel-gok); }
+.pastel-gok .ikon { color: var(--koyu-gok); }
+.pastel-limon { background: var(--pastel-limon); }
+.pastel-limon .ikon { color: var(--koyu-limon); }
+.pastel-gul { background: var(--pastel-gul); }
+.pastel-gul .ikon { color: var(--koyu-gul); }
+.pastel-gri { background: var(--pastel-gri); }
+.pastel-gri .ikon { color: var(--koyu-gri); }
+.ilerleme { display: grid; gap: var(--bosluk-2); align-items: center; background: var(--yuzey-kart);
+  border-radius: var(--yaricap); box-shadow: var(--golge); padding: var(--bosluk-2); margin-top: var(--bosluk-3); }
+.ilerleme .grafik { height: 220px; }
+.cubuk { height: 0.75rem; background: var(--pastel-gri); }
+.cubuk > span { display: block; height: 100%; background: var(--koyu-nane); }
+.kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--bosluk-2);
   margin: 0; padding: 0; list-style: none; }
-.sayilar li { background: var(--yuzey-ikinci); padding: var(--bosluk-2); }
-.sayilar b { display: block; font-size: var(--boy-baslik); line-height: 1.2; }
-.liste { list-style: none; margin: 0; padding: 0; }
-.liste li { padding: var(--bosluk-2) 0; }
-.liste li + li { border-top: 1px solid var(--yuzey-ikinci); }
-.liste .soluk { overflow-wrap: anywhere; }
+.kart { border-radius: var(--yaricap); padding: var(--bosluk-2); display: flex; flex-direction: column;
+  gap: var(--bosluk-1); }
+.kart-ikon { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center;
+  border-radius: var(--yaricap-hap); background: rgba(255, 255, 255, 0.7); }
+.kart b { font-size: var(--boy-sayi); line-height: 1.1; }
+.grafikler { display: grid; gap: var(--bosluk-2); grid-template-columns: 1fr; }
+.panel { background: var(--yuzey-kart); border-radius: var(--yaricap); box-shadow: var(--golge);
+  padding: var(--bosluk-2); min-width: 0; }
+.panel .grafik { height: var(--boy-grafik); }
+.liste { list-style: none; margin: 0; padding: 0; background: var(--yuzey-kart); border-radius: var(--yaricap);
+  box-shadow: var(--golge); }
+.liste > li { padding: var(--bosluk-2); display: flex; gap: var(--bosluk-2); align-items: flex-start; }
+.liste > li + li { border-top: 1px solid var(--cizgi); }
+.liste .govde { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--bosluk-1); }
+.liste .satir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bosluk-1); }
 .kimlik { font-weight: 600; }
-.etiket { font-weight: 600; }
-.etiket.birlesti { color: var(--vurgu); }
-.etiket.kapandi, .etiket.bilinmiyor { color: var(--soluk); }
-.etiket.acik { color: var(--uyari); }
-a { color: var(--vurgu); text-underline-offset: 0.2em; }
-a:focus { outline: none; }
-[data-klavye] a:focus-visible { background: var(--odak-zemin); text-decoration-thickness: 3px; }
+.hap { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.75rem;
+  border-radius: var(--yaricap-hap); font-size: var(--boy-kucuk); font-weight: 600; }
+.hap .ikon { width: 1.125rem; height: 1.125rem; }
+.neden { overflow-wrap: anywhere; color: var(--soluk); font-size: var(--boy-kucuk); }
+details { background: var(--yuzey-kart); border-radius: var(--yaricap); box-shadow: var(--golge); }
+details + details { margin-top: var(--bosluk-1); }
+summary { cursor: pointer; padding: var(--bosluk-2); display: flex; gap: var(--bosluk-1); align-items: flex-start;
+  list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary .ok { margin-left: auto; transition: transform var(--sure-grafik) var(--egri); }
+details[open] summary .ok { transform: rotate(180deg); }
+details .icerik { padding: 0 var(--bosluk-2) var(--bosluk-2); }
+.bos { background: var(--yuzey-kart); border-radius: var(--yaricap); padding: var(--bosluk-2); box-shadow: var(--golge); }
+a { color: var(--koyu-gok); text-underline-offset: 0.2em; display: inline-flex; align-items: center; gap: 0.25rem; }
+a .ikon { width: 1.125rem; height: 1.125rem; }
+a:focus, summary:focus { outline: none; }
+[data-klavye] a:focus-visible, [data-klavye] summary:focus-visible { background: var(--odak-zemin);
+  text-decoration-thickness: 3px; }
 @media (forced-colors: active) {
-  [data-klavye] a:focus-visible { outline: 2px solid CanvasText; }
+  [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible { outline: 2px solid CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  summary .ok { transition-duration: 1ms; }
+}
+@media (min-width: 720px) {
+  .ust { flex-direction: row; align-items: flex-end; justify-content: space-between; }
+  .ilerleme { grid-template-columns: 240px 1fr; }
+  .grafikler { grid-template-columns: 1fr 1fr; }
+  .grafikler .genis { grid-column: 1 / -1; }
 }
 """
 
@@ -82,10 +164,119 @@ document.addEventListener('keydown', function (e) {
 });
 """
 
+# Charts read their colours and timing from the CSS tokens above.
+GRAFIK_JS = """
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.echarts) return;
+  var veri = JSON.parse(document.getElementById('grafik-verisi').textContent);
+  var css = getComputedStyle(document.documentElement);
+  function t(ad) { return css.getPropertyValue(ad).trim(); }
+  var azHareket = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var ortak = { animation: !azHareket, animationDuration: parseInt(t('--sure-grafik'), 10) || 600,
+    animationEasing: 'cubicInOut', textStyle: { fontFamily: t('--yazi'), fontSize: 14, color: t('--murekkep') } };
+  var yazi = { fontFamily: t('--yazi'), fontSize: 14, color: t('--soluk') };
+  var grafikler = [];
+  function ciz(id, secenek) {
+    var kutu = document.getElementById(id);
+    if (!kutu) return;
+    kutu.textContent = '';
+    var g = echarts.init(kutu, null, { renderer: 'svg' });
+    g.setOption(Object.assign({}, ortak, secenek));
+    grafikler.push(g);
+  }
+  var yuzde = veri.ilerleme.toplam ? Math.round(100 * veri.ilerleme.biten / veri.ilerleme.toplam) : 0;
+  ciz('grafik-ilerleme', { series: [{ type: 'gauge', startAngle: 220, endAngle: -40, min: 0, max: 100,
+    progress: { show: true, width: 18, roundCap: true, itemStyle: { color: t('--koyu-nane') } },
+    axisLine: { roundCap: true, lineStyle: { width: 18, color: [[1, t('--pastel-gri')]] } },
+    pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+    anchor: { show: false }, title: { offsetCenter: [0, '28%'], fontSize: 14, color: t('--soluk') },
+    detail: { valueAnimation: !azHareket, offsetCenter: [0, '-4%'], fontSize: 32, fontWeight: 600,
+      color: t('--murekkep'), formatter: '%{value}' },
+    data: [{ value: yuzde, name: 'bitti' }] }] });
+  var renk = function (ad) { return t('--koyu-' + ad); };
+  ciz('grafik-dagilim', { tooltip: { trigger: 'item', textStyle: yazi },
+    legend: { bottom: 0, textStyle: yazi, itemWidth: 14, itemHeight: 14 },
+    series: [{ type: 'pie', radius: ['46%', '70%'], center: ['50%', '42%'], avoidLabelOverlap: true,
+      itemStyle: { borderColor: t('--yuzey-kart'), borderWidth: 3, borderRadius: 6 },
+      label: { show: true, formatter: '{c}', fontSize: 14, color: t('--murekkep') },
+      data: veri.dagilim.map(function (x) { return { name: x.ad, value: x.deger, itemStyle: { color: renk(x.renk) } }; })
+    }] });
+  ciz('grafik-hesap', { grid: { left: 8, right: 40, top: 8, bottom: 8, containLabel: true },
+    xAxis: { type: 'value', minInterval: 1, axisLabel: yazi, splitLine: { lineStyle: { color: t('--cizgi') } } },
+    yAxis: { type: 'category', inverse: true, axisLabel: yazi, axisTick: { show: false },
+      data: veri.hesaplar.map(function (x) { return x.ad; }) },
+    series: [{ type: 'bar', barMaxWidth: 22, itemStyle: { color: renk('lavanta'), borderRadius: [0, 8, 8, 0] },
+      label: { show: true, position: 'right', fontSize: 14, color: t('--murekkep') },
+      data: veri.hesaplar.map(function (x) { return x.deger; }) }] });
+  ciz('grafik-saat', { grid: { left: 8, right: 8, top: 24, bottom: 8, containLabel: true },
+    tooltip: { trigger: 'axis', textStyle: yazi },
+    xAxis: { type: 'category', data: veri.saatlik.saatler, axisLabel: yazi, axisTick: { show: false } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: yazi, splitLine: { lineStyle: { color: t('--cizgi') } } },
+    series: [{ type: 'bar', barMaxWidth: 26, itemStyle: { color: renk('gok'), borderRadius: [8, 8, 0, 0] },
+      label: { show: true, position: 'top', fontSize: 14, color: t('--murekkep'),
+        formatter: function (p) { return p.value ? p.value : ''; } },
+      data: veri.saatlik.degerler }] });
+  window.addEventListener('resize', function () { grafikler.forEach(function (g) { g.resize(); }); });
+});
+"""
+
+# ---- Icons and static files ----------------------------------------------
+
+_IKONLAR = {}
+STATIK_KLASOR = os.environ.get("TQ_STATIK", "/app/static")
+STATIK_IZINLI = {"echarts.min.js": "application/javascript; charset=utf-8"}
+
+
+def ikonlari_yukle(klasor):
+    """Load Phosphor duotone icons (<name>.svg) from a folder. None clears them."""
+    _IKONLAR.clear()
+    if not klasor or not os.path.isdir(klasor):
+        return
+    for ad in os.listdir(klasor):
+        if ad.endswith(".svg"):
+            with open(os.path.join(klasor, ad), encoding="utf-8") as f:
+                _IKONLAR[ad[:-4]] = f.read().strip()
+
+
+def ikon(ad):
+    svg = _IKONLAR.get(ad)
+    if not svg:
+        return ""
+    return svg.replace("<svg ", '<svg class="ikon" aria-hidden="true" focusable="false" ', 1)
+
+
+def statik_dosya(yol):
+    """Path of an allowed static file, or None."""
+    if not yol.startswith("/static/"):
+        return None
+    ad = yol[len("/static/"):]
+    if ad not in STATIK_IZINLI:
+        return None
+    return os.path.join(STATIK_KLASOR, ad)
+
+
+ikonlari_yukle(os.environ.get("TQ_IKONLAR", "/app/ikonlar"))
+
+# ---- Data helpers ---------------------------------------------------------
+
 
 def tarih_yaz(an):
     an = an.astimezone(TR)
     return "%d %s %d %s, %02d:%02d" % (an.day, AYLAR[an.month - 1], an.year, GUNLER[an.weekday()], an.hour, an.minute)
+
+
+def hesap_adi(hesap):
+    if hesap and hesap.isdigit():
+        return "Claude %s" % hesap
+    return {"agy-opus": "Antigravity Opus", "agy-gemini": "Antigravity Gemini"}.get(hesap, hesap or "Bilinmiyor")
+
+
+def _zaman_oku(metin):
+    try:
+        an = datetime.fromisoformat(metin)
+    except (TypeError, ValueError):
+        return None
+    return an if an.tzinfo else an.replace(tzinfo=timezone.utc)
 
 
 def pr_durumlari(arama):
@@ -104,6 +295,51 @@ def pr_durumlari(arama):
     return sonuc
 
 
+def grafik_verisi(d, prler, simdi):
+    sayilar = d.get("sayilar") or {}
+    sonuclar = d.get("sonuclar") or {}
+    dagilim = [
+        {"ad": etiket, "deger": sayilar.get(tur, 0), "renk": renk}
+        for tur, etiket, renk, _ in SONUC_TURLERI
+        if sayilar.get(tur, 0)
+    ]
+    hesap_sayisi = {}
+    for v in sonuclar.values():
+        ad = hesap_adi(v.get("hesap"))
+        hesap_sayisi[ad] = hesap_sayisi.get(ad, 0) + 1
+    hesaplar = [{"ad": ad, "deger": n} for ad, n in sorted(hesap_sayisi.items(), key=lambda x: (-x[1], x[0]))]
+
+    son_saat = simdi.astimezone(TR).replace(minute=0, second=0, microsecond=0)
+    saatler = [son_saat - timedelta(hours=k) for k in range(11, -1, -1)]
+    degerler = [0] * 12
+    for v in sonuclar.values():
+        an = _zaman_oku(v.get("bitti"))
+        if an is None:
+            continue
+        saat = an.astimezone(TR).replace(minute=0, second=0, microsecond=0)
+        if saat in saatler:
+            degerler[saatler.index(saat)] += 1
+    return {
+        "ilerleme": {"biten": sum(sayilar.values()), "toplam": int(d.get("toplam") or 0)},
+        "dagilim": dagilim,
+        "hesaplar": hesaplar,
+        "saatlik": {"saatler": ["%02d:00" % s.hour for s in saatler], "degerler": degerler},
+    }
+
+
+def json_gom(veri):
+    """JSON that is safe inside a <script> element."""
+    return (
+        json.dumps(veri, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+
+
+# ---- HTML -----------------------------------------------------------------
+
+
 def _e(metin):
     return html.escape(str(metin), quote=True)
 
@@ -116,27 +352,58 @@ def _baslik(kimlik, basliklar):
     return '<span class="kimlik">%s</span>%s' % (_e(kimlik), (" " + _e(b)) if b else "")
 
 
-def _iskelet(govde):
+def _iskelet(govde, grafik_veri=None):
+    grafik = ""
+    if grafik_veri is not None:
+        grafik = (
+            '<script type="application/json" id="grafik-verisi">%s</script>'
+            '<script src="/static/echarts.min.js" defer></script><script>%s</script>'
+            % (json_gom(grafik_veri), GRAFIK_JS)
+        )
     return (
         '<!doctype html><html lang="tr"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta http-equiv="refresh" content="60">'
         "<title>Görev kuyruğu</title><style>%s</style></head><body><main>%s</main>"
-        "<script>%s</script></body></html>" % (CSS, govde, KLAVYE_JS)
+        "<script>%s</script>%s</body></html>" % (CSS, govde, KLAVYE_JS, grafik)
     )
 
 
-def _durum_cumlesi(d):
+def _bant(d):
     if d.get("durdur_istendi"):
-        return '<p class="durum dur">Kuyruk kapanıyor. Çalışan görevler bitince kuyruk kapanır.</p>'
+        return "gul", "stop-circle", "Kuyruk kapanıyor.", "Çalışan görevler bitince kuyruk kapanır."
     neden = d.get("duraklatma_nedeni")
     if neden:
-        return '<p class="durum dur">Kuyruk durdu. %s Kuyruğu "devam" komutu sürdürür.</p>' % _e(
-            DURMA_NEDENI.get(neden, neden)
+        return "gul", "pause-circle", "Kuyruk durdu.", '%s Kuyruğu "devam" komutu sürdürür.' % DURMA_NEDENI.get(
+            neden, neden
         )
     if not d.get("bekleyen") and not d.get("calisan"):
-        return '<p class="durum">Kuyruk bitti.</p>'
-    return '<p class="durum">Kuyruk çalışıyor.</p>'
+        return "gok", "flag-checkered", "Kuyruk bitti.", "Bütün görevler bitti."
+    return "nane", "play-circle", "Kuyruk çalışıyor.", "Ajanlar görevleri sırayla yürütüyor."
+
+
+def _kart(anahtar, sayi, etiket, renk, ikon_adi):
+    return '<li class="kart pastel-%s" data-kart="%s"><span class="kart-ikon">%s</span><b>%d</b><span>%s</span></li>' % (
+        renk,
+        anahtar,
+        ikon(ikon_adi),
+        sayi,
+        _e(etiket),
+    )
+
+
+def _hap(metin, renk, ikon_adi=None):
+    return '<span class="hap pastel-%s">%s%s</span>' % (renk, ikon(ikon_adi) if ikon_adi else "", _e(metin))
+
+
+def _sure_yaz(basladi, simdi):
+    an = _zaman_oku(basladi)
+    if an is None:
+        return ""
+    dk = max(0, int((simdi - an).total_seconds() // 60))
+    if dk >= 60:
+        return "%d saat %d dakikadır çalışıyor" % (dk // 60, dk % 60)
+    return "%d dakikadır çalışıyor" % dk
 
 
 def sayfa(d, basliklar, prler, simdi):
@@ -145,93 +412,136 @@ def sayfa(d, basliklar, prler, simdi):
     biten = sum(sayilar.values())
     yuzde = (100 * biten // toplam) if toplam else 0
     sonuclar = d.get("sonuclar") or {}
-    calisan_sayisi = len(d.get("calisan") or [])
+    calisan = d.get("calisan") or []
+    calisan_sayisi = len(calisan)
     bekleyen = int(d.get("bekleyen") or 0)
     kalan = calisan_sayisi + bekleyen
-    parca = [
-        "<h1>Görev kuyruğu</h1>",
-        '<p class="soluk">Son okuma: %s. Sayfa her dakika kendini yeniler.</p>' % _e(tarih_yaz(simdi)),
-        _durum_cumlesi(d),
-        "<p>%d görevden %d görev bitti.</p>" % (toplam, biten),
-        "<p>Kalan görev sayısı %d. Bunlardan %d görev çalışıyor ve %d görev sırada bekliyor.</p>"
-        % (kalan, calisan_sayisi, bekleyen),
-        '<div class="cubuk" role="img" aria-label="Yüzde %d bitti"><span style="width:%d%%"></span></div>' % (yuzde, yuzde),
-        "<h2>Genel durum</h2>",
-        '<ul class="sayilar">',
-        "<li><b>%d</b>Toplam</li>" % toplam,
-        "<li><b>%d</b>Biten</li>" % biten,
-        "<li><b>%d</b>Kalan</li>" % kalan,
-        "<li><b>%d</b>Çalışıyor</li>" % calisan_sayisi,
-        "<li><b>%d</b>Sırada</li>" % bekleyen,
-        "</ul>",
-        "<h2>Biten görevlerin sonucu</h2>",
-        '<ul class="sayilar">',
-        "<li><b>%d</b>PR açıldı</li>" % sayilar.get("pr", 0),
-        "<li><b>%d</b>Birleşen PR</li>" % sum(1 for v in prler.values() if v == "birlesti"),
-        "<li><b>%d</b>Gereksiz çıktı</li>" % sayilar.get("gereksiz", 0),
-        "<li><b>%d</b>Kapsam dışı</li>" % sayilar.get("kapsam_disi", 0),
-        "<li><b>%d</b>Engelde</li>" % sayilar.get("engel", 0),
-        "<li><b>%d</b>Hata</li>" % sayilar.get("hata", 0),
-        "</ul>",
-    ]
+    birlesen = sum(1 for v in prler.values() if v == "birlesti")
+    renk, ikon_adi, durum_metni, durum_ayrinti = _bant(d)
 
-    calisan = d.get("calisan") or []
-    parca.append("<h2>Şu an çalışan görevler</h2>")
+    p = [
+        '<header class="ust"><div><h1>Görev kuyruğu</h1>'
+        '<p class="soluk">Agentix görev kuyruğu. Kuyruk yalnız corecore deposunda çalışır.</p></div>'
+        '<p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler.</p></header>'
+        % (ikon("clock"), _e(tarih_yaz(simdi))),
+        '<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
+        % (renk, ikon(ikon_adi), _e(durum_metni), _e(durum_ayrinti)),
+        '<section class="ilerleme" aria-label="İlerleme">'
+        '<div class="grafik" id="grafik-ilerleme" role="img" aria-label="Yüzde %d bitti">'
+        '<div class="cubuk"><span style="width:%d%%"></span></div></div>'
+        "<div><p><b>%d görevden %d görev bitti.</b></p>"
+        "<p>Kalan görev sayısı %d. Bunlardan %d görev çalışıyor ve %d görev sırada bekliyor.</p></div></section>"
+        % (yuzde, yuzde, toplam, biten, kalan, calisan_sayisi, bekleyen),
+        "<h2>%sGenel durum</h2>" % ikon("list-checks"),
+        '<ul class="kartlar">',
+        _kart("toplam", toplam, "Toplam", "gri", "list-checks"),
+        _kart("biten", biten, "Biten", "nane", "check-circle"),
+        _kart("kalan", kalan, "Kalan", "limon", "hourglass-medium"),
+        _kart("calisan", calisan_sayisi, "Çalışıyor", "gok", "circle-notch"),
+        _kart("sirada", bekleyen, "Sırada", "lavanta", "queue"),
+        "</ul>",
+        "<h2>%sBiten görevlerin sonucu</h2>" % ikon("chart-donut"),
+        '<ul class="kartlar">',
+        _kart("pr", sayilar.get("pr", 0), "PR açıldı", "gok", "git-pull-request"),
+        _kart("birlesen", birlesen, "Birleşen PR", "nane", "git-merge"),
+    ]
+    for tur, etiket, r, i in SONUC_TURLERI[1:]:
+        p.append(_kart(tur, sayilar.get(tur, 0), etiket, r, i))
+    p.append("</ul>")
+
+    p.append("<h2>%sGrafikler</h2>" % ikon("chart-line-up"))
+    p.append(
+        '<div class="grafikler">'
+        '<section class="panel"><h3>Sonuçların dağılımı</h3>'
+        '<div class="grafik" id="grafik-dagilim" role="img" aria-label="Biten görevlerin sonuca göre dağılımı">'
+        '<p class="soluk">Grafik yükleniyor.</p></div></section>'
+        '<section class="panel"><h3>Hesaplara göre biten görev</h3>'
+        '<div class="grafik" id="grafik-hesap" role="img" aria-label="Her hesabın bitirdiği görev sayısı">'
+        '<p class="soluk">Grafik yükleniyor.</p></div></section>'
+        '<section class="panel genis"><h3>Son 12 saatte biten görev</h3>'
+        '<div class="grafik" id="grafik-saat" role="img" aria-label="Saat saat biten görev sayısı">'
+        '<p class="soluk">Grafik yükleniyor.</p></div>'
+        "</section>"
+        "</div>"
+    )
+
+    ayrinti = {x.get("kimlik"): x for x in d.get("calisan_ayrinti") or []}
+    p.append("<h2>%sŞu an çalışan görevler</h2>" % ikon("cpu"))
     if calisan:
-        parca.append('<ul class="liste">%s</ul>' % "".join("<li>%s</li>" % _baslik(k, basliklar) for k in calisan))
+        satirlar = []
+        for k in calisan:
+            a = ayrinti.get(k, {})
+            ekler = []
+            if a.get("hesap"):
+                ekler.append(_hap(hesap_adi(a["hesap"]), "lavanta"))
+            sure = _sure_yaz(a.get("basladi"), simdi)
+            if sure:
+                ekler.append('<span class="soluk">%s</span>' % _e(sure))
+            satirlar.append(
+                '<li>%s<div class="govde"><div>%s</div><div class="satir">%s</div></div></li>'
+                % (ikon("spinner-gap"), _baslik(k, basliklar), "".join(ekler))
+            )
+        p.append('<ul class="liste">%s</ul>' % "".join(satirlar))
     else:
-        parca.append("<p>Şu an çalışan görev yok.</p>")
+        p.append('<p class="bos">Şu an çalışan görev yok.</p>')
 
     pr_sonuclari = [(k, v) for k, v in sonuclar.items() if v.get("tur") == "pr"]
-    parca.append("<h2>Açılan PR'lar</h2>")
+    p.append("<h2>%sAçılan PR'lar</h2>" % ikon("git-pull-request"))
     if pr_sonuclari:
         if not prler:
-            parca.append('<p class="soluk">GitHub şu an okunamadı. PR durumları "Bilinmiyor" görünür.</p>')
+            p.append('<p class="soluk">GitHub şu an okunamadı. PR durumları "Bilinmiyor" görünür.</p>')
         satirlar = []
         for kimlik, v in reversed(pr_sonuclari):
             url = v.get("ayrinti", "")
-            durum_kodu = prler.get(url, "bilinmiyor")
-            etiket = PR_ETIKETI.get(durum_kodu, "Bilinmiyor")
-            baglanti = (' <a href="%s">PR\'ı aç</a>' % _e(url)) if GITHUB_RE.match(url) else ""
-            satirlar.append(
-                '<li>%s<br><span class="etiket %s">%s</span>%s</li>'
-                % (_baslik(kimlik, basliklar), durum_kodu, etiket, baglanti)
+            kod = prler.get(url, "bilinmiyor")
+            baglanti = (
+                '<a href="%s">PR\'ı aç%s</a>' % (_e(url), ikon("arrow-square-out")) if GITHUB_RE.match(url) else ""
             )
-        parca.append('<ul class="liste">%s</ul>' % "".join(satirlar))
-    else:
-        parca.append("<p>Henüz PR açılmadı.</p>")
-
-    for tur, baslik_metni, bos in (
-        ("engel", "Engelde kalan görevler", "Engelde kalan görev yok."),
-        ("hata", "Hata ile biten görevler", "Hata ile biten görev yok."),
-    ):
-        ogeler = [(k, v) for k, v in sonuclar.items() if v.get("tur") == tur]
-        parca.append("<h2>%s</h2>" % baslik_metni)
-        if ogeler:
-            parca.append(
-                '<ul class="liste">%s</ul>'
-                % "".join(
-                    '<li>%s<br><span class="soluk">%s</span></li>' % (_baslik(k, basliklar), _e(v.get("ayrinti", "")))
-                    for k, v in reversed(ogeler)
+            satirlar.append(
+                '<li>%s<div class="govde"><div>%s</div><div class="satir">%s%s</div></div></li>'
+                % (
+                    ikon(PR_IKONU[kod]),
+                    _baslik(kimlik, basliklar),
+                    _hap(PR_ETIKETI[kod], PR_RENGI[kod]),
+                    baglanti,
                 )
             )
-        else:
-            parca.append("<p>%s</p>" % bos)
+        p.append('<ul class="liste">%s</ul>' % "".join(satirlar))
+    else:
+        p.append('<p class="bos">Henüz PR açılmadı.</p>')
 
-    parca.append(
-        '<p class="soluk">Gereksiz çıkan görevler bu sayfada tek tek listelenmez. '
+    for tur, baslik_metni, bos, ikon_adi, r in (
+        ("engel", "Engelde kalan görevler", "Engelde kalan görev yok.", "warning-circle", "seftali"),
+        ("hata", "Hata ile biten görevler", "Hata ile biten görev yok.", "x-circle", "gul"),
+    ):
+        ogeler = [(k, v) for k, v in sonuclar.items() if v.get("tur") == tur]
+        p.append("<h2>%s%s</h2>" % (ikon(ikon_adi), baslik_metni))
+        if not ogeler:
+            p.append('<p class="bos">%s</p>' % bos)
+            continue
+        p.append('<p class="soluk">Nedeni görmek için göreve dokunun.</p>')
+        for k, v in reversed(ogeler):
+            p.append(
+                '<details><summary><span class="kart-ikon pastel-%s">%s</span><span>%s</span>'
+                '<span class="ok">%s</span></summary><div class="icerik"><p class="neden">%s</p></div></details>'
+                % (r, ikon(ikon_adi), _baslik(k, basliklar), ikon("caret-down"), _e(v.get("ayrinti", "")))
+            )
+
+    p.append(
+        '<p class="soluk" style="margin-top: var(--bosluk-4)">Gereksiz çıkan görevler bu sayfada tek tek listelenmez. '
         "Bu görevlerin işi zaten yapılmıştı ya da artık geçerli değildi.</p>"
         '<p class="soluk">Kapsam dışı görevler corecore dışındaki bir depoyu istiyordu. '
         "Kuyruk yalnız corecore deposunda çalışır.</p>"
     )
-    return _iskelet("".join(parca))
+    return _iskelet("".join(p), grafik_verisi(d, prler, simdi))
 
 
 def hata_sayfasi(neden, simdi):
     return _iskelet(
-        "<h1>Görev kuyruğu</h1>"
-        '<p class="soluk">Son deneme: %s. Sayfa her dakika yeniden dener.</p>'
-        '<p class="durum dur">Kuyruğun durumu okunamadı.</p><p class="soluk">%s</p>' % (_e(tarih_yaz(simdi)), _e(neden))
+        '<header class="ust"><div><h1>Görev kuyruğu</h1></div>'
+        '<p class="soluk zaman">%sSon deneme: %s. Sayfa her dakika yeniden dener.</p></header>'
+        '<div class="bant pastel-gul" role="status">%s<p>Kuyruğun durumu okunamadı. <span class="neden">%s</span></p></div>'
+        % (ikon("clock"), _e(tarih_yaz(simdi)), ikon("warning-circle"), _e(neden))
     )
 
 
@@ -240,6 +550,7 @@ def hata_sayfasi(neden, simdi):
 _GITHUB = {"zaman": 0.0, "veri": {}}
 _KILIT = threading.Lock()
 GITHUB_SURE = 300
+CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
 
 
 def _github_oku():
@@ -282,7 +593,27 @@ def _basliklar():
 
 
 class Isleyici(BaseHTTPRequestHandler):
+    def _gonder(self, veri, tur, onbellek):
+        self.send_response(200)
+        self.send_header("Content-Type", tur)
+        self.send_header("Cache-Control", onbellek)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(veri)))
+        self.end_headers()
+        self.wfile.write(veri)
+
     def do_GET(self):
+        yol = statik_dosya(self.path)
+        if yol:
+            try:
+                with open(yol, "rb") as f:
+                    veri = f.read()
+            except OSError:
+                self.send_error(404)
+                return
+            self._gonder(veri, STATIK_IZINLI[os.path.basename(yol)], "public, max-age=86400")
+            return
         if self.path not in ("/", "/index.html"):
             self.send_error(404)
             return
@@ -292,14 +623,7 @@ class Isleyici(BaseHTTPRequestHandler):
             govde = sayfa(d, _basliklar(), _github_oku(), simdi)
         except Exception as e:
             govde = hata_sayfasi("Neden: %s" % e, simdi)
-        veri = govde.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
-        self.send_header("Content-Length", str(len(veri)))
-        self.end_headers()
-        self.wfile.write(veri)
+        self._gonder(govde.encode("utf-8"), "text/html; charset=utf-8", "no-store")
 
     def log_message(self, fmt, *args):
         pass

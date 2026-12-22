@@ -26,6 +26,7 @@ class KuyrukAkisi:
         self.hesaplar = []
         self.bekleyen = deque()
         self.calisan = {}  # account -> (task id, asyncio.Task)
+        self.basladi = {}  # account -> start time of its running task
         self.sonuclar = {}
         self.dolu = set()
         self.ardisik_hata = 0
@@ -75,6 +76,7 @@ class KuyrukAkisi:
                 return
             i = self.bekleyen.popleft()
             self.calisan[h] = (i, asyncio.ensure_future(self._calistir(self.gorevler[i], h)))
+            self.basladi[h] = workflow.now().isoformat()
         if self.bekleyen and not self.calisan and not self._bos_hesaplar():
             self.duraklatma_nedeni = "kota"
 
@@ -101,7 +103,7 @@ class KuyrukAkisi:
                 self.dolu.add(hesap)
                 self.bekleyen.appendleft(i)
                 continue
-            self.sonuclar[kimlik] = dict(sonuc, hesap=hesap)
+            self.sonuclar[kimlik] = dict(sonuc, hesap=hesap, bitti=workflow.now().isoformat())
             if sonuc["tur"] in BASARILI:
                 self.ardisik_hata = 0
             else:
@@ -153,6 +155,10 @@ class KuyrukAkisi:
             "toplam": len(self.gorevler),
             "bekleyen": len(self.bekleyen),
             "calisan": sorted(self.gorevler[i]["kimlik"] for i, _ in self.calisan.values()),
+            "calisan_ayrinti": [
+                {"kimlik": self.gorevler[i]["kimlik"], "hesap": h, "basladi": self.basladi.get(h)}
+                for h, (i, _) in sorted(self.calisan.items())
+            ],
             "sayilar": dict(Counter(s["tur"] for s in self.sonuclar.values())),
             "sonuclar": self.sonuclar,
             "hesaplar": list(self.hesaplar),
