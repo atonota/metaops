@@ -124,6 +124,7 @@ CI kuralları:
 3. Düzeltmeyi aynı dala commit et ve gönder. Sonra denetimleri yeniden bekle.
 4. Düzeltmeyi en çok 3 tur yap.
 5. onay-kapisi denetimi SecOps onayı bekler. Bu denetimi düzeltmeye çalışma.
+   security denetimi yalnız Pillow uyarısı GHSA-rr9w-vmjp-9cg9 yüzünden düşüyorsa bunu düzeltmeye çalışma. Bu uyarıyı corecore PR #468 kaldırır. Bu düşüşü engel sayma.
 6. Öteki bütün denetimler geçince son satıra "TQ_SONUC: PR <PR adresi>" yaz.
 7. 3 turdan sonra bir denetim hâlâ düşüyorsa son satıra "PROPR_BLOCKED: CI düşüyor. <denetim adı>: <neden>. PR: <PR adresi>" yaz.
 
@@ -164,15 +165,46 @@ Adımlar:
 """ + ORTAK_KURALLAR
 
 
+ENGEL_EKI = """
+Bu görev daha önce bir engelde durdu. Senin işin engeli kaldırıp görevi bitirmek.
+
+Önceki engel: {engel}
+
+Engel kuralları:
+- Bu görev için daha önce açılmış bir PR varsa yeni PR açma. O PR'ın dalında çalış. Komut: gh pr checkout <PR adresi>
+- Proje sahibi kararları ajana bıraktı (D-10). Karar gerekiyorsa en güvenli ve en yalın seçeneği seç. Kararı gerekçesiyle PR açıklamasına yaz. Gerekirse docs/kararlar/ klasörüne karar notu yaz.
+- Kullanıcıya soru sorma. "Kullanıcı karar vermeli" diye durma.
+- Paperclip kapandı. Paperclip'teki inceleme, PO ve SecOps adımlarını bekleme. Bu adımları atladığını PR açıklamasına yaz.
+- Geçerli bir ürün kararı işi MVP dışında tutuyorsa kararı değiştirme. Örneğin O-45 ve AJA-4564 böyle kararlardır. Bu durumda son satıra "TQ_SONUC: GEREKSIZ Ertelendi: <karar ve neden>" yaz.
+- Görev başka bir işin ana dala girmesini bekliyorsa önce o işin açık PR'ını bul. Açık PR varsa yeni dalını o PR'ın dalından aç. PR açıklamasına "Önce #<numara> birleşmeli." yaz.
+- Beklenen iş hiç yapılmadıysa ve küçükse aynı PR'da yap. İş büyükse son satıra "PROPR_BLOCKED: <eksik iş>" yaz.
+- Sunucuya bağlanma. Canlı sunucu denemesi gerekiyorsa aynı denemeyi yerel Colima ortamında yap. Denemeyi test olarak yaz.
+- Düşen test bu PR'dan gelmiyorsa ve kararsızsa önce denetimi yeniden çalıştır. Komut: gh run rerun <çalışma kimliği> --failed. Test yine düşerse testi kararlı yap.
+"""
+
+
 def istem_yaz(gorev):
     if gorev.get("duzelt_pr"):
-        return DUZELTME_ISTEMI.format(pr=gorev["duzelt_pr"], baslik=gorev.get("baslik") or "(başlık yok)")
-    return ISTEM.format(
-        kimlik=gorev["kimlik"],
-        baslik=gorev["baslik"],
-        aciklama=gorev.get("aciklama") or "(açıklama yok)",
-        dal=gorev["kimlik"].lower(),
-    )
+        istem = DUZELTME_ISTEMI.format(pr=gorev["duzelt_pr"], baslik=gorev.get("baslik") or "(başlık yok)")
+    else:
+        istem = ISTEM.format(
+            kimlik=gorev["kimlik"],
+            baslik=gorev["baslik"],
+            aciklama=gorev.get("aciklama") or "(açıklama yok)",
+            dal=gorev["kimlik"].lower(),
+        )
+    if gorev.get("engel"):
+        istem += ENGEL_EKI.format(engel=gorev["engel"])
+    return istem
+
+
+def yeniden_denenecekler(sonuclar):
+    """Retry entries for blocked and failed tasks. The retry keeps the task id."""
+    return [
+        {"kimlik": kimlik, "engel": v.get("ayrinti") or "(neden yazılmadı)"}
+        for kimlik, v in sonuclar.items()
+        if v.get("tur") in ("engel", "hata")
+    ]
 
 
 def duzeltme_gorevleri(sonuclar, kirmizi_urller, basliklar, depo=None):

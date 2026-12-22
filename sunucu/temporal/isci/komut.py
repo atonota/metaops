@@ -103,6 +103,19 @@ async def ci_duzelt(a):
     print("%d düzeltme görevi eklendi: %s" % (len(gorevler), " ".join(g["kimlik"] for g in gorevler)))
 
 
+async def engel_kaldir(a):
+    c = await _istemci()
+    h = c.get_workflow_handle(KUYRUK_KIMLIGI)
+    d = await h.query("durum")
+    girdiler = kuyruk.yeniden_denenecekler(d["sonuclar"])
+    if a.kimlikler:
+        istenen = set(a.kimlikler)
+        girdiler = [g for g in girdiler if g["kimlik"] in istenen]
+    if girdiler:
+        await h.signal("yeniden_dene", girdiler)
+    print("%d görev yeniden sıraya girdi: %s" % (len(girdiler), " ".join(g["kimlik"] for g in girdiler)))
+
+
 async def bitir(a):
     c = await _istemci()
     await c.get_workflow_handle(KUYRUK_KIMLIGI).terminate(reason=a.neden)
@@ -129,6 +142,8 @@ def main(argv=None):
         s.add_argument("hesap")
     s = alt.add_parser("ci-duzelt", help="Denetimi düşen corecore PR'ları için düzeltme görevi ekler")
     s.add_argument("--basliklar", help="kimlik ve başlık eşlemesi olan JSON dosyası")
+    s = alt.add_parser("engel-kaldir", help="Engelde ve hatada kalan görevleri engel notuyla yeniden sıraya koyar")
+    s.add_argument("kimlikler", nargs="*", help="yalnız bu görevler (boşsa hepsi)")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")
     a = p.parse_args(argv)
@@ -137,7 +152,7 @@ def main(argv=None):
     if a.komut in ("duraklat", "devam", "durdur"):
         return asyncio.run(sinyal(a))
     islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
-             "ci-duzelt": ci_duzelt}
+             "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir}
     return asyncio.run(islev[a.komut](a))
 
 

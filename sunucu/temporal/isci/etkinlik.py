@@ -7,6 +7,7 @@ goes to cikti.log there and the parsed result to sonuc.json.
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 import time
@@ -177,11 +178,29 @@ def ajan_calistir_yerel(gorev, hesap):
     sonuc = kuyruk.sonuc_oku(cikti)
     if donus_kodu not in (0, None) and sonuc["tur"] == "hata":
         sonuc["ayrinti"] = "çıkış kodu %s. %s" % (donus_kodu, sonuc["ayrinti"])
+    if sonuc["tur"] == "pr":
+        sonuc["etiket"] = _propr_etiketi(sonuc["ayrinti"])
     sonuc["sure_dk"] = round((time.time() - baslangic) / 60, 1)
     sonuc["log"] = log_yolu
     with open(os.path.join(klasor, "sonuc.json"), "w", encoding="utf-8") as f:
         json.dump(sonuc, f, ensure_ascii=False, indent=2)
     return sonuc
+
+
+def _propr_etiketi(url):
+    """Label a queue PR in the queue repository so that ProPR may merge it.
+
+    ProPR merges only a pull request with the "propr" label. A failure is logged and does not
+    change the result: the owner can still add the label by hand.
+    """
+    if not re.fullmatch(r"https://github\.com/%s/pull/\d+" % re.escape(kuyruk.DEPO), url or ""):
+        return False
+    gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
+    try:
+        r = subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
 
 
 @activity.defn(name="ajan_calistir")

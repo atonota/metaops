@@ -76,7 +76,8 @@ CSS = """
   --boy-ikon: 1.5rem; --boy-grafik: 260px; --boy-grafik-ilerleme: 220px;
   --boy-grafik-yazi: 14px; --boy-grafik-buyuk: 32px; --kalinlik-halka: 18px; --yaricap-cubuk: 8px;
   --zemin-ikon: rgba(255, 255, 255, 0.7); --bosluk-hap: 0.125rem 0.75rem;
-  --sure-grafik: 600ms; --sure-cekme: 200ms; --egri: cubic-bezier(.65, 0, .35, 1);
+  --sure-grafik: 600ms; --sure-cekme: 200ms; --sure-pencere: 280ms;
+  --perde: rgba(29, 36, 51, 0.45); --boy-dokunma: 44px; --pencere-yukseklik: 88dvh; --pencere-genislik: 40rem; --egri: cubic-bezier(.65, 0, .35, 1);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--yuzey); color: var(--murekkep); font-family: var(--yazi);
@@ -172,9 +173,46 @@ a:focus, summary:focus, .dugme:focus { outline: none; }
 [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible {
   background: var(--odak-zemin); text-decoration-thickness: 3px; }
 @media (forced-colors: active) {
-  [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible {
+  [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible,
+  [data-klavye] button.kart:focus-visible {
     outline: 2px solid CanvasText; }
 }
+.kart-oge { display: flex; }
+.kart-oge > .kart { flex: 1; }
+button.kart { font: inherit; color: inherit; text-align: left; border: 0; width: 100%; cursor: pointer;
+  min-height: var(--boy-dokunma); -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--sure-cekme) var(--egri), transform var(--sure-cekme) var(--egri); }
+button.kart:hover { box-shadow: var(--golge); }
+button.kart:active { transform: scale(0.98); }
+button.kart:focus { outline: none; }
+.kart .ac { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: auto; color: var(--soluk);
+  font-size: var(--boy-kucuk); font-weight: 600; }
+.kart .ac .ikon { width: 1.125rem; height: 1.125rem; }
+[data-klavye] button.kart:focus-visible { background: var(--odak-zemin); }
+html:has(dialog[open]) { overflow: hidden; }
+.pencere { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%;
+  max-height: var(--pencere-yukseklik); padding: 0; border: 0; border-radius: var(--yaricap) var(--yaricap) 0 0;
+  background: var(--yuzey); color: var(--murekkep); box-shadow: var(--golge); flex-direction: column; }
+.pencere[open] { display: flex; animation: pencere-ac var(--sure-pencere) var(--egri); }
+.pencere.kapaniyor { animation: pencere-kapa var(--sure-pencere) var(--egri) forwards; }
+.pencere[data-surukleniyor] { animation: none; }
+.pencere::backdrop { background: var(--perde); }
+@keyframes pencere-ac { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes pencere-kapa { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes pencere-ac-masa { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes pencere-kapa-masa { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.96); } }
+.pencere-ust { padding: 0 var(--bosluk-2) var(--bosluk-1); touch-action: none; }
+.tutamak { display: block; width: 2.5rem; height: 5px; margin: var(--bosluk-1) auto; border-radius: var(--yaricap-hap);
+  background: var(--cizgi); }
+.pencere-baslik { display: flex; align-items: center; gap: var(--bosluk-1); }
+.pencere-baslik h2 { margin: 0; flex: 1; font-size: var(--boy-alt); }
+.pencere-ust p { margin: var(--bosluk-1) 0 0; }
+.kapat { min-width: var(--boy-dokunma); justify-content: center; padding: var(--bosluk-1); }
+.pencere-govde { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: var(--bosluk-1) var(--bosluk-2) calc(var(--bosluk-3) + env(safe-area-inset-bottom)); }
+.pencere-govde summary { min-height: var(--boy-dokunma); }
+.pencere-govde .kimlik-blok { min-width: 0; overflow-wrap: break-word; }
+.pencere-govde .satir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bosluk-1); }
 .cekme { position: fixed; top: max(var(--bosluk-1), env(safe-area-inset-top)); left: 50%; z-index: 10;
   display: flex; align-items: center; gap: var(--bosluk-1); padding: var(--bosluk-1) var(--bosluk-2);
   border-radius: var(--yaricap-hap); background: var(--yuzey-kart); box-shadow: var(--golge);
@@ -185,6 +223,7 @@ a:focus, summary:focus, .dugme:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .cekme { transition-duration: 1ms; }
   summary .ok { transition-duration: 1ms; }
+  .pencere, .pencere[open], .pencere.kapaniyor, button.kart { animation-duration: 1ms; transition-duration: 1ms; }
 }
 @media (min-width: 720px) {
   .ust { flex-direction: row; align-items: flex-end; justify-content: space-between; }
@@ -192,6 +231,12 @@ a:focus, summary:focus, .dugme:focus { outline: none; }
   .ilerleme .bd-metin { grid-column: 1 / -1; }
   .grafikler { grid-template-columns: 1fr 1fr; }
   .grafikler .genis { grid-column: 1 / -1; }
+  .pencere { inset: 0; margin: auto; width: min(var(--pencere-genislik), calc(100% - 4rem)); height: fit-content;
+    max-height: 80vh; border-radius: var(--yaricap); }
+  .pencere[open] { animation-name: pencere-ac-masa; }
+  .pencere.kapaniyor { animation-name: pencere-kapa-masa; }
+  .tutamak { display: none; }
+  .pencere-ust { padding-top: var(--bosluk-2); touch-action: auto; }
 }
 """
 
@@ -308,7 +353,7 @@ YENILEME_JS = """
   }
   setInterval(function () {
     if (dur || document.hidden) return;
-    if (document.querySelector('details[open]')) return;
+    if (document.querySelector('details[open], dialog[open]')) return;
     if (document.documentElement.hasAttribute('data-klavye')) return;
     var etkin = document.activeElement;
     if (etkin && etkin !== document.body && etkin !== dugme) return;
@@ -329,7 +374,7 @@ CEKME_JS = """
   var yazi = kutu.lastChild, esik = 100, bas = null, fark = 0;
   function konum(px) { kutu.style.transform = 'translate(-50%, calc(-160% + ' + px + 'px))'; }
   document.addEventListener('touchstart', function (e) {
-    if (window.scrollY > 0 || e.touches.length !== 1) { bas = null; return; }
+    if (window.scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]')) { bas = null; return; }
     bas = e.touches[0].clientY; fark = 0;
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
@@ -611,6 +656,72 @@ def _baslik(kimlik, basliklar):
     return '<span class="kimlik">%s</span>%s' % (_e(kimlik), (" " + _e(b)) if b else "")
 
 
+# Task list windows. A card opens its list; Escape, the close button, a tap on the
+# backdrop or a downward swipe on the top bar closes it. Both directions animate.
+LISTE_JS = """
+(function () {
+  var acan = null;
+  function sure(p) {
+    var s = getComputedStyle(p).animationDuration || '0s';
+    return parseFloat(s) * (s.indexOf('ms') > -1 ? 1 : 1000) || 0;
+  }
+  function kapat(p) {
+    if (!p.open || p.classList.contains('kapaniyor')) return;
+    p.removeAttribute('data-surukleniyor');
+    p.style.transform = '';
+    p.classList.add('kapaniyor');
+    var bitti = false;
+    function son() {
+      if (bitti) return;
+      bitti = true;
+      p.classList.remove('kapaniyor');
+      p.close();
+    }
+    p.addEventListener('animationend', son, { once: true });
+    setTimeout(son, sure(p) + 50);
+  }
+  document.querySelectorAll('button[aria-controls^="liste-"]').forEach(function (d) {
+    d.addEventListener('click', function () {
+      var p = document.getElementById(d.getAttribute('aria-controls'));
+      if (!p || !p.showModal) return;
+      acan = d;
+      p.showModal();
+      var g = p.querySelector('.pencere-govde');
+      if (g) g.scrollTop = 0;
+    });
+  });
+  document.querySelectorAll('dialog.pencere').forEach(function (p) {
+    p.addEventListener('cancel', function (e) { e.preventDefault(); kapat(p); });
+    p.addEventListener('click', function (e) { if (e.target === p) kapat(p); });
+    p.addEventListener('close', function () { if (acan) acan.focus(); });
+    var k = p.querySelector('.kapat');
+    if (k) k.addEventListener('click', function () { kapat(p); });
+    var ust = p.querySelector('.pencere-ust'), bas = null, fark = 0;
+    if (!ust) return;
+    ust.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || e.target.closest('.kapat')) { bas = null; return; }
+      bas = e.touches[0].clientY; fark = 0;
+    }, { passive: true });
+    ust.addEventListener('touchmove', function (e) {
+      if (bas === null) return;
+      fark = Math.max(0, e.touches[0].clientY - bas);
+      p.setAttribute('data-surukleniyor', '');
+      p.style.transform = 'translateY(' + fark + 'px)';
+    }, { passive: true });
+    function birak() {
+      if (bas === null) return;
+      bas = null;
+      if (fark > 80) { kapat(p); return; }
+      p.removeAttribute('data-surukleniyor');
+      p.style.transform = '';
+    }
+    ust.addEventListener('touchend', birak);
+    ust.addEventListener('touchcancel', birak);
+  });
+})();
+"""
+
+
 def _iskelet(govde, grafik_veri=None):
     grafik = ""
     if grafik_veri is not None:
@@ -628,8 +739,8 @@ def _iskelet(govde, grafik_veri=None):
         "<title>Görev kuyruğu</title><style>%s</style></head><body>"
         '<div class="cekme" id="cekme" role="status" aria-live="polite">%s<span>Yenilemek için çekin</span></div>'
         "<main>%s</main>"
-        "<script>%s</script><script>%s</script><script>%s</script>%s</body></html>"
-        % (CSS, ikon("arrow-clockwise"), govde, KLAVYE_JS, YENILEME_JS, CEKME_JS, grafik)
+        "<script>%s</script><script>%s</script><script>%s</script><script>%s</script>%s</body></html>"
+        % (CSS, ikon("arrow-clockwise"), govde, KLAVYE_JS, YENILEME_JS, CEKME_JS, LISTE_JS, grafik)
     )
 
 
@@ -646,14 +757,75 @@ def _bant(d):
     return "nane", "play-circle", "Kuyruk çalışıyor.", "Ajanlar görevleri sırayla yürütüyor."
 
 
-def _kart(anahtar, sayi, etiket, renk, ikon_adi, alt=""):
-    return '<li class="kart pastel-%s" data-kart="%s"><span class="kart-ikon">%s</span><b>%d</b><span>%s</span>%s</li>' % (
-        renk,
-        anahtar,
+def _kart(anahtar, sayi, etiket, renk, ikon_adi, alt="", pencere=False):
+    ic = '<span class="kart-ikon">%s</span><b>%d</b><span>%s</span>%s' % (
         ikon(ikon_adi),
         sayi,
         _e(etiket),
         ("<small>%s</small>" % _e(alt)) if alt else "",
+    )
+    if pencere:
+        return (
+            '<li class="kart-oge"><button type="button" class="kart pastel-%s" data-kart="%s" '
+            'aria-haspopup="dialog" aria-controls="liste-%s">%s<span class="ac">Listeyi aç%s</span></button></li>'
+            % (renk, anahtar, anahtar, ic, ikon("caret-right"))
+        )
+    return '<li class="kart pastel-%s" data-kart="%s">%s</li>' % (renk, anahtar, ic)
+
+
+def teslim_ogeleri(sonuclar, prler):
+    """Group finished tasks by the keys of teslim_dagilimi, newest first."""
+    bilinen = {tur for tur, _, _, _ in SONUC_TURLERI}
+    gruplar = {}
+    for kimlik, v in sonuclar.items():
+        tur = v.get("tur")
+        if tur == "pr":
+            kod = prler.get(v.get("ayrinti") or "")
+            anahtar = {"birlesti": "teslim", "kapandi": "kapandi"}.get(kod, "bekliyor")
+        else:
+            anahtar = tur if tur in bilinen else "diger"
+        gruplar.setdefault(anahtar, []).append((kimlik, v))
+    for liste in gruplar.values():
+        liste.sort(key=lambda x: str(x[1].get("bitti") or ""), reverse=True)
+    return gruplar
+
+
+def _pencere(anahtar, etiket, renk, ikon_adi, sayi, alt, ogeler, basliklar, prler, simdi):
+    satirlar = []
+    for kimlik, v in ogeler:
+        ayrinti = v.get("ayrinti") or ""
+        ekler = []
+        govde = ""
+        if v.get("tur") == "pr" and GITHUB_RE.fullmatch(ayrinti):
+            kod = prler.get(ayrinti, "bilinmiyor")
+            ekler.append(_hap(PR_ETIKETI[kod], PR_RENGI[kod], PR_IKONU[kod]))
+            ekler.append('<a href="%s">PR\'ı aç%s</a>' % (_e(ayrinti), ikon("arrow-square-out")))
+        elif ayrinti:
+            govde = '<p class="neden">%s</p>' % _e(ayrinti)
+        if v.get("hesap"):
+            ekler.append(_hap(hesap_adi(v["hesap"]), "lavanta"))
+        an = _zaman_oku(v.get("bitti"))
+        if an is not None:
+            ekler.append('<span class="soluk">%s</span>' % _e(tarih_yaz(an)))
+        satirlar.append(
+            '<details><summary><span class="kimlik-blok">%s</span><span class="ok">%s</span></summary>'
+            '<div class="icerik">%s<div class="satir">%s</div></div></details>'
+            % (_baslik(kimlik, basliklar), ikon("caret-down"), govde, "".join(ekler))
+        )
+    if sayi > len(ogeler):
+        satirlar.append('<p class="soluk">%d görevin ayrıntısı kayıtta yok.</p>' % (sayi - len(ogeler)))
+    return (
+        '<dialog id="liste-%s" class="pencere" aria-labelledby="liste-%s-baslik">'
+        '<div class="pencere-ust"><span class="tutamak" aria-hidden="true"></span>'
+        '<div class="pencere-baslik"><span class="kart-ikon pastel-%s">%s</span>'
+        '<h2 id="liste-%s-baslik">%s: %d görev</h2>'
+        '<button type="button" class="dugme kapat" aria-label="Kapat">%s</button></div>%s</div>'
+        '<div class="pencere-govde">%s</div></dialog>'
+        % (
+            anahtar, anahtar, renk, ikon(ikon_adi), anahtar, _e(etiket), sayi, ikon("x"),
+            ('<p class="soluk">%s</p>' % _e(alt)) if alt else "",
+            "".join(satirlar),
+        )
     )
 
 
@@ -702,7 +874,6 @@ def sayfa(d, basliklar, prler, simdi):
         '<span class="serit-%s" style="flex-grow:%d" title="%s: %d görev"></span>' % (r_, n, _e(e), n)
         for e, r_, n in serit
     )
-    serit_satir = ["%s: %d görev" % (e, n) for e, _, n in serit]
     renk, ikon_adi, durum_metni, durum_ayrinti = _bant(d)
     bos_grafik = '<p class="soluk">Grafik bu tarayıcıda çizilemedi. Sayılar aşağıdaki listededir.</p>'
     bd = gv["burndown"]
@@ -749,14 +920,20 @@ def sayfa(d, basliklar, prler, simdi):
         "<h2>%sTeslim durumu</h2>" % ikon("chart-donut"),
         '<p>Bakılan görev teslim edilmiş sayılmaz. Bir görev yalnız PR\'ı birleşince teslim edilir.</p>',
         serit_html,
-        _veri_listesi(serit_satir),
         '<ul class="kartlar">',
     ]
+    gruplar = teslim_ogeleri(sonuclar, prler)
+    pencereler = []
     for anahtar, etiket, r, i, n, alt in teslim:
         if anahtar == "kapandi" and not n:
             continue
-        p.append(_kart(anahtar, n, etiket, r, i, alt))
+        p.append(_kart(anahtar, n, etiket, r, i, alt, pencere=bool(n)))
+        if n:
+            pencereler.append(
+                _pencere(anahtar, etiket, r, i, n, alt, gruplar.get(anahtar, []), basliklar, prler, simdi)
+            )
     p.append("</ul>")
+    p.extend(pencereler)
 
     p.append("<h2>%sGrafikler</h2>" % ikon("chart-line-up"))
     dagilim_satir = ["%s: %d görev" % (x["ad"], x["deger"]) for x in gv["dagilim"]]
@@ -869,7 +1046,7 @@ GITHUB_SURE = 300
 CSP = (
     "default-src 'none'; script-src 'self' %s; style-src 'unsafe-inline'; img-src data:; font-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS))
+    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS, LISTE_JS))
 )
 KUYRUK_ZAMAN_ASIMI = 10
 

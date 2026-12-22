@@ -213,3 +213,37 @@ class HesapTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngelTest(unittest.TestCase):
+    def test_engel_istemi_onceki_engeli_ve_karar_kuralini_tasir(self):
+        g = {"kimlik": "AJA-5", "baslik": "İş", "aciklama": "Ayrıntı", "oncelik": "high", "engel": "PR #78 birleşmedi."}
+        istem = kuyruk.istem_yaz(g)
+        self.assertIn("Önceki engel: PR #78 birleşmedi.", istem)
+        self.assertIn("D-10", istem)
+        self.assertIn("gh pr checkout", istem)
+        self.assertIn("Sunucuya bağlanma", istem)
+
+    def test_duzeltme_gorevinde_de_engel_eki_var(self):
+        g = {"kimlik": "AJA-5-ci", "baslik": "İş", "duzelt_pr": "https://github.com/atonota/corecore/pull/1", "engel": "Kararsız test."}
+        istem = kuyruk.istem_yaz(g)
+        self.assertIn("gh pr checkout https://github.com/atonota/corecore/pull/1", istem)
+        self.assertIn("Önceki engel: Kararsız test.", istem)
+
+    def test_engelsiz_istemde_ek_yok(self):
+        self.assertNotIn("Önceki engel", kuyruk.istem_yaz({"kimlik": "AJA-5", "baslik": "İş"}))
+
+    def test_pillow_uyarisi_engel_sayilmaz(self):
+        self.assertIn("GHSA-rr9w-vmjp-9cg9", kuyruk.ORTAK_KURALLAR)
+
+    def test_yeniden_denenecek_gorevler(self):
+        sonuclar = {
+            "AJA-1": {"tur": "engel", "ayrinti": "Bekliyor."},
+            "AJA-2": {"tur": "hata", "ayrinti": "Çöktü."},
+            "AJA-3": {"tur": "pr", "ayrinti": "https://x/pull/3"},
+            "AJA-4": {"tur": "gereksiz", "ayrinti": "Zaten var."},
+        }
+        self.assertEqual(
+            kuyruk.yeniden_denenecekler(sonuclar),
+            [{"kimlik": "AJA-1", "engel": "Bekliyor."}, {"kimlik": "AJA-2", "engel": "Çöktü."}],
+        )

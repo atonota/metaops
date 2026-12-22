@@ -139,6 +139,9 @@ class SayfaTest(unittest.TestCase):
         self.assertIn('class="serit"', h)
         self.assertIn("Teslim edildi: 1 görev", h)
         self.assertIn("Henüz bakılmadı: 189 görev", h)
+        # The owner asked to remove the text list under the strip; the cards show the same numbers.
+        serit_sonrasi = h[h.index('class="serit"'):]
+        self.assertNotIn('class="veri"', serit_sonrasi[: serit_sonrasi.index('class="kartlar"')])
 
     def test_sonuc_kartlari_bitene_esit(self):
         d = durum()
@@ -289,6 +292,62 @@ class SayfaTest(unittest.TestCase):
         self.assertIn("location.reload()", h)
         self.assertIn("Kuyruğun durumu okunamadı.", h)
         self.assertIn("bağlantı yok", h)
+
+
+class ListePenceresiTest(unittest.TestCase):
+    # The owner asked (22 Aralık 2026): a tap on a card opens its task list in a window.
+    # Each task in the list opens like an accordion.
+    def sayfa(self):
+        d = durum()
+        d["sonuclar"]["AJA-1409"]["bitti"] = "2026-12-22T09:00:00Z"
+        return pano.sayfa(d, BASLIKLAR, pano.pr_durumlari(ARAMA), SIMDI)
+
+    def pencere(self, h, ad):
+        bas = h.index('<dialog id="liste-%s"' % ad)
+        return h[bas : h.index("</dialog>", bas)]
+
+    def test_kart_dugmedir_ve_pencereyi_gosterir(self):
+        h = self.sayfa()
+        self.assertRegex(h, r'<button type="button" class="kart pastel-seftali"[^>]*data-kart="engel"[^>]*'
+                            r'aria-haspopup="dialog" aria-controls="liste-engel"')
+        self.assertIn('<dialog id="liste-engel"', h)
+
+    def test_bos_kart_dugme_degildir(self):
+        h = self.sayfa()
+        self.assertIn('<li class="kart pastel-gul" data-kart="hata"', h)
+        self.assertNotIn('<dialog id="liste-hata"', h)
+
+    def test_pencerede_akordeon_ogeler(self):
+        p = self.pencere(self.sayfa(), "engel")
+        self.assertIn('aria-labelledby="liste-engel-baslik"', p)
+        self.assertIn("Engelde: 5 görev", p)
+        self.assertIn("<details", p)
+        self.assertIn("AJA-2200", p)
+        self.assertIn("MVP kalemleri", p)
+        self.assertIn("Canlı sunucu denemesi gerekiyor.", p)
+        self.assertIn('aria-label="Kapat"', p)
+
+    def test_pr_penceresinde_baglanti_ve_durum(self):
+        h = self.sayfa()
+        p = self.pencere(h, "bekliyor")
+        self.assertIn('href="https://github.com/atonota/corecore/pull/447"', p)
+        self.assertIn("Açık", p)
+        self.assertIn("https://github.com/karacaismail/frappesetup/pull/244", self.pencere(h, "teslim"))
+
+    def test_pencere_betigi_ve_guvenlik(self):
+        h = self.sayfa()
+        self.assertIn(pano.LISTE_JS, h)
+        self.assertIn(pano.betik_ozeti(pano.LISTE_JS), pano.CSP)
+        self.assertIn("dialog[open]", pano.YENILEME_JS)
+        self.assertIn("dialog[open]", pano.CEKME_JS)
+
+    def test_telefonda_alttan_acilir(self):
+        css = pano.CSS
+        self.assertIn(".pencere {", css)
+        self.assertIn("env(safe-area-inset-bottom)", css)
+        self.assertIn("overscroll-behavior: contain", css)
+        az = css[css.index("@media (prefers-reduced-motion: reduce)") :]
+        self.assertIn(".pencere.kapaniyor", az[: az.index("\n}")])
 
 
 class GrafikVerisiTest(unittest.TestCase):

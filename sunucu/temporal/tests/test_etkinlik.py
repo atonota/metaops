@@ -32,7 +32,9 @@ echo "$SAHTE_CIKTI"
 """
 
 SAHTE_GH = """#!/bin/sh
+test -n "$SAHTE_GH_KAYIT" && printf '%s\\n' "$*" >> "$SAHTE_GH_KAYIT"
 test "$1 $2" = "auth token" && echo sahte-belirtec
+exit 0
 """
 
 
@@ -76,6 +78,21 @@ class EtkinlikTest(unittest.TestCase):
         self.assertIn("hesap=" + os.path.join(self.ortam["TQ_HESAP_KOK"], "03"), log)
         with open(os.path.join(klasor, "istem.txt"), encoding="utf-8") as f:
             self.assertIn("AJA-7", f.read())
+
+    def test_corecore_prina_propr_etiketi(self):
+        # ProPR merges only a pull request with the "propr" label (owner, 22 Aralık 2026).
+        kayit = os.path.join(self.d.name, "gh.txt")
+        with mock.patch.dict(os.environ, {"SAHTE_GH_KAYIT": kayit}):
+            sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/470")
+        self.assertEqual(sonuc["tur"], "pr")
+        with open(kayit, encoding="utf-8") as f:
+            self.assertIn("pr edit https://github.com/atonota/corecore/pull/470 --add-label propr", f.read())
+
+    def test_baska_depoya_etiket_konmaz(self):
+        kayit = os.path.join(self.d.name, "gh.txt")
+        with mock.patch.dict(os.environ, {"SAHTE_GH_KAYIT": kayit}):
+            self.calistir("TQ_SONUC: PR https://github.com/atonota/metaops/pull/9")
+        self.assertFalse(os.path.exists(kayit))
 
     def test_argumanlar(self):
         self.calistir("TQ_SONUC: PR https://x/pull/9")

@@ -134,6 +134,22 @@ class KuyrukAkisi:
             self.bekleyen.appendleft(len(self.gorevler) - 1)
 
     @workflow.signal
+    def yeniden_dene(self, girdiler):
+        """Put finished tasks back at the front with extra fields, under the same task id.
+
+        Only a finished task is retried. Its old result is removed, so the total stays the same
+        and the new result replaces the old one. Unknown, waiting and running tasks are skipped.
+        """
+        yer = {g["kimlik"]: i for i, g in enumerate(self.gorevler)}
+        for g in reversed(girdiler):
+            i = yer.get(g.get("kimlik"))
+            if i is None or g["kimlik"] not in self.sonuclar:
+                continue
+            self.gorevler[i] = dict(self.gorevler[i], **g)
+            del self.sonuclar[g["kimlik"]]
+            self.bekleyen.appendleft(i)
+
+    @workflow.signal
     def hesap_ekle(self, hesap):
         if hesap not in self.hesaplar:
             self.hesaplar.append(hesap)

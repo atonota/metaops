@@ -28,6 +28,7 @@ class SahteAjan:
     def __init__(self, plan=None, bekle=None):
         self.plan = {k: list(v) for k, v in (plan or {}).items()}
         self.cagrilar = []
+        self.gorev_kayit = []
         self.esanli = 0
         self.en_cok_esanli = 0
         self.bekle = bekle
@@ -35,6 +36,7 @@ class SahteAjan:
     @activity.defn(name="ajan_calistir")
     async def ajan_calistir(self, gorev, hesap):
         self.cagrilar.append((gorev["kimlik"], hesap))
+        self.gorev_kayit.append(dict(gorev))
         self.esanli += 1
         self.en_cok_esanli = max(self.en_cok_esanli, self.esanli)
         try:
@@ -157,6 +159,31 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
             sonuc = await h.result()
         self.assertEqual(sonuc["sayilar"], {"pr": 4})
         self.assertEqual([k for k, _ in ajan.cagrilar][:2], ["AJA-1", "AJA-9-ci"])
+
+    async def test_engelde_kalan_gorev_ayni_kimlikle_yeniden_denenir(self):
+        # The owner asked to remove every blocker (22 Aralık 2026). The retry keeps the task id,
+        # so the total does not grow and the new result replaces the blocker.
+        kapi = asyncio.Event()
+        ajan = SahteAjan(bekle=kapi)
+        veri = girdi(3, hesaplar=("02",))
+        veri["sonuclar"] = {"AJA-1": {"tur": "engel", "ayrinti": "PR #5 bekleniyor"}}
+        worker, veri = await self.calistir(ajan, veri)
+        async with worker:
+            h = await self.baslat(veri)
+            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-2"])
+            await h.signal(
+                akis.KuyrukAkisi.yeniden_dene,
+                [{"kimlik": "AJA-1", "engel": "PR #5 bekleniyor"}, {"kimlik": "AJA-2"}, {"kimlik": "AJA-77"}],
+            )
+            d = await durum_bekle(h, lambda d: "AJA-1" not in d["sonuclar"])
+            self.assertEqual((d["toplam"], d["bekleyen"]), (3, 2))
+            kapi.set()
+            sonuc = await h.result()
+        self.assertEqual(sonuc["toplam"], 3)
+        self.assertEqual(sonuc["sayilar"], {"pr": 3})
+        self.assertEqual([k for k, _ in ajan.cagrilar], ["AJA-2", "AJA-1", "AJA-3"])
+        tekrar = ajan.gorev_kayit[1]
+        self.assertEqual((tekrar["baslik"], tekrar["engel"]), ("İş 1", "PR #5 bekleniyor"))
 
     async def test_ayni_gorev_iki_kez_eklenmez(self):
         kapi = asyncio.Event()

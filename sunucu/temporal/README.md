@@ -62,6 +62,10 @@ CI, PR açılınca GitHub'da çalışan otomatik denetimlerdir.
 
 `ci-duzelt` komutu denetimi düşen açık corecore PR'larını bulur. Komut her PR için sıranın başına bir düzeltme görevi ekler. Bir PR için en çok bir düzeltme görevi eklenir.
 
+`engel-kaldir` komutu engelde ya da hatada kalan görevleri yeniden sıraya koyar. Görev aynı kimlikle sıranın başına girer. Bu yüzden toplam görev sayısı artmaz. Görevin yeni sonucu eski engelin yerine geçer. Ajan istemine önceki engelin nedeni eklenir. Ajan kararı D-10 kuralına göre kendisi verir. Ajan sunucuya yine bağlanmaz.
+
+ProPR yalnız `propr` etiketi taşıyan PR'ı birleştirir. Bu yüzden işçi, ajanın açtığı her corecore PR'ına bu etiketi koyar. Etiket konamazsa sonuçta `etiket` alanı `false` olur. Bu durumda etiketi elle ekleyin.
+
 ## Kuyruk ne zaman durur
 
 - Bir hesabın kotası dolarsa ya da girişi düşerse o hesap kapanır. Görev kuyruğa geri döner.
@@ -125,6 +129,7 @@ Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233
 - `hesap-ekle <hesap>` çalışan kuyruğa hesap ekler. Örneğin `hesap-ekle agy-gemini` yazın.
 - `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
 - `ci-duzelt --basliklar basliklar.json` denetimi düşen PR'lar için düzeltme görevi ekler.
+- `engel-kaldir [görev kimlikleri]` engelde ve hatada kalan görevleri yeniden sıraya koyar. Kimlik verilmezse hepsini koyar.
 
 Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
 
