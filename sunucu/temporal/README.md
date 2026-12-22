@@ -138,7 +138,9 @@ Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` ç
 - Sayfa açık kaldıkça tarayıcı sayfayı her dakika yeniler. Sunucuda zamanlanmış iş yoktur.
 - Sayfa yalnız okur. Sayfadan kuyruk durdurulamaz ve görev değiştirilemez.
 - Sayfa grafikleri ECharts ile çizer. İkonlar Phosphor ikon setindendir.
-- ECharts Apache-2.0, Phosphor MIT lisanslıdır. İki paket derleme sırasında npm'den indirilir. Derleme, paketin SHA-256 özeti tutmazsa durur.
+- Sayfa Outfit yazı tipini de kendisi sunar. ECharts Apache-2.0, Phosphor MIT, Outfit OFL-1.1 lisanslıdır.
+- Üç paket derleme sırasında npm'den indirilir. Derleme, paketin SHA-256 özeti tutmazsa durur.
+- Okur bir bölümü açtıysa ya da klavyeyle geziniyorsa sayfa kendini yenilemez. "Otomatik yenilemeyi durdur" düğmesi yenilemeyi kapatır.
 - Sayfa başka bir siteye istek göndermez. Grafik kitaplığı ve ikonlar aynı kapsayıcıdan gelir.
 
 Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.

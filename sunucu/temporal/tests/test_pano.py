@@ -51,6 +51,11 @@ ARAMA = {
             "pull_request": {"merged_at": "2026-12-22T12:00:00Z"},
         },
         {
+            "html_url": "https://github.com/atonota/corecore/pull/500",
+            "state": "closed",
+            "pull_request": {"merged_at": "2026-12-22T12:30:00Z"},
+        },
+        {
             "html_url": "https://github.com/atonota/corecore/pull/9",
             "state": "closed",
             "pull_request": {"merged_at": None},
@@ -109,10 +114,67 @@ class SayfaTest(unittest.TestCase):
         d["sayilar"]["kapsam_disi"] = 7
         h = self.sayfa(d)
         self.assertEqual(kart(h, "pr"), 9)
-        self.assertEqual(kart(h, "birlesen"), 1)
         self.assertEqual(kart(h, "kapsam_disi"), 7)
+        # Merged PRs are part of the PR card, so the cards add up to "Biten".
+        self.assertIn("1 PR birleşti.", h)
+        self.assertNotIn('data-kart="birlesen"', h)
         self.assertIn("Kapsam dışı", h)
         self.assertIn("269 görevden 87 görev bitti.", h)
+
+    def test_sonuc_kartlari_bitene_esit(self):
+        d = durum()
+        d["sayilar"]["yeni_tur"] = 3
+        h = self.sayfa(d)
+        toplam = sum(kart(h, k) or 0 for k in ("pr", "gereksiz", "kapsam_disi", "engel", "hata", "diger"))
+        self.assertEqual(toplam, kart(h, "biten"))
+        self.assertEqual(kart(h, "diger"), 3)
+
+    def test_birlesen_yalniz_kuyrugun_prlari(self):
+        self.assertEqual(pano.birlesen_sayisi(durum()["sonuclar"], pano.pr_durumlari(ARAMA)), 1)
+
+    def test_yuzde_tek_yerde_ve_sinirli(self):
+        self.assertEqual(pano.yuzde_hesapla(80, 269), 30)
+        self.assertEqual(pano.yuzde_hesapla(300, 269), 100)
+        self.assertEqual(pano.yuzde_hesapla(1, 0), 0)
+        h = self.sayfa()
+        self.assertIn('aria-label="Yüzde 30 bitti"', h)
+
+    def test_grafiklerin_metin_karsiligi(self):
+        h = self.sayfa()
+        self.assertIn("Claude 02: 2 görev", h)
+        self.assertIn("PR açıldı: 9 görev", h)
+
+    def test_bozuk_kayit_sayfayi_bozmaz(self):
+        d = durum(calisan_ayrinti=[{"kimlik": "AJA-38", "hesap": 5, "basladi": 7}])
+        d["sonuclar"]["AJA-1762"] = {"tur": "pr", "ayrinti": None, "hesap": 4}
+        d["sonuclar"]["AJA-2200"] = {"tur": "engel", "ayrinti": None}
+        h = pano.sayfa(d, ["liste"], pano.pr_durumlari(ARAMA), SIMDI)
+        self.assertIn("Görev kuyruğu", h)
+
+    def test_satir_sonlu_adres_baglanti_olmaz(self):
+        d = durum()
+        d["sonuclar"]["AJA-1762"]["ayrinti"] = "https://github.com/atonota/corecore/pull/447\nx"
+        self.assertNotIn('href="https://github.com/atonota/corecore/pull/447', self.sayfa(d))
+
+    def test_yenileme_okurken_durur(self):
+        h = self.sayfa()
+        self.assertIn("details[open]", h)
+        self.assertIn('id="yenileme"', h)
+        self.assertIn("Otomatik yenilemeyi durdur", h)
+        self.assertIn('<noscript><meta http-equiv="refresh" content="60"></noscript>', h)
+
+    def test_csp_ozetle_ve_dar(self):
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", pano.CSP)
+        for betik in (pano.KLAVYE_JS, pano.GRAFIK_JS, pano.YENILEME_JS):
+            self.assertIn("'%s'" % pano.betik_ozeti(betik), pano.CSP)
+        for parca in ("base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'", "font-src 'self'"):
+            self.assertIn(parca, pano.CSP)
+
+    def test_outfit_yazi_tipi_sunulur(self):
+        self.assertIn("@font-face", pano.CSS)
+        self.assertIn("/static/outfit-latin-ext.woff2", pano.CSS)
+        self.assertTrue(pano.statik_dosya("/static/outfit-latin.woff2"))
+        self.assertTrue(pano.statik_dosya("/static/echarts.min.js?v=1"))
 
     def test_ci_duzeltme_basligi(self):
         d = durum(calisan=["AJA-1762-ci"])
@@ -189,6 +251,7 @@ class SayfaTest(unittest.TestCase):
 
     def test_sorgu_hatasi_sayfasi(self):
         h = pano.hata_sayfasi("bağlantı yok", SIMDI)
+        self.assertIn("location.reload()", h)
         self.assertIn("Kuyruğun durumu okunamadı.", h)
         self.assertIn("bağlantı yok", h)
 
@@ -198,7 +261,7 @@ class GrafikVerisiTest(unittest.TestCase):
         return pano.grafik_verisi(d or durum(), pano.pr_durumlari(ARAMA), SIMDI)
 
     def test_ilerleme(self):
-        self.assertEqual(self.veri()["ilerleme"], {"biten": 80, "toplam": 269})
+        self.assertEqual(self.veri()["ilerleme"], {"biten": 80, "toplam": 269, "yuzde": 30})
 
     def test_dagilim_sifirlari_atar(self):
         dagilim = self.veri()["dagilim"]
