@@ -41,9 +41,26 @@ Ajanın son satırı sonucu söyler:
 
 - `TQ_SONUC: PR <adres>` satırı açılan PR'ı gösterir.
 - `TQ_SONUC: GEREKSIZ <neden>` satırı görevin gereksiz olduğunu gösterir.
+- `TQ_SONUC: KAPSAM_DISI <neden>` satırı görevin başka bir depoyu istediğini gösterir.
 - `PROPR_BLOCKED: <engel>` satırı görevin bir engel yüzünden bitmediğini gösterir.
 
 Bu satır yoksa görev "hata" sayılır.
+
+## Depo sınırı
+
+Kuyruk yalnız `atonota/corecore` deposunda çalışır. Bu, proje sahibinin 22 Aralık 2026 Salı günkü kararıdır. Görev başka bir depoyu istiyorsa ajan hiçbir şey değiştirmez. Ajan son satıra `TQ_SONUC: KAPSAM_DISI <neden>` yazar.
+
+## CI denetimleri
+
+CI, PR açılınca GitHub'da çalışan otomatik denetimlerdir.
+
+1. Ajan PR'ı açınca denetimlerin bitmesini bekler.
+2. Bir denetim düşerse ajan nedenini okur ve aynı PR'da düzeltir.
+3. Ajan en çok 3 tur düzeltir.
+4. `onay-kapisi` denetimi SecOps onayı bekler. Ajan bu denetimi düzeltmez.
+5. Denetim 3 turdan sonra hâlâ düşüyorsa görev "engel" olur.
+
+`ci-duzelt` komutu denetimi düşen açık corecore PR'larını bulur. Komut her PR için sıranın başına bir düzeltme görevi ekler. Bir PR için en çok bir düzeltme görevi eklenir.
 
 ## Kuyruk ne zaman durur
 
@@ -107,6 +124,7 @@ Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233
 - `bitir` kuyruğu hemen sonlandırır.
 - `hesap-ekle <hesap>` çalışan kuyruğa hesap ekler. Örneğin `hesap-ekle agy-gemini` yazın.
 - `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
+- `ci-duzelt --basliklar basliklar.json` denetimi düşen PR'lar için düzeltme görevi ekler.
 
 Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
 

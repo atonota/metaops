@@ -95,6 +95,13 @@ class SayfaTest(unittest.TestCase):
         self.assertIn("Canlı sunucu denemesi gerekiyor.", h)
         self.assertIn("MVP kalemleri", h)
 
+    def test_kapsam_disi_sayisi(self):
+        d = durum()
+        d["sayilar"]["kapsam_disi"] = 7
+        h = self.sayfa(d)
+        self.assertIn("<b>7</b>Kapsam dışı", h)
+        self.assertIn("269 görevden 87 görev bitti.", h)
+
     def test_calisan_gorevler(self):
         self.assertIn("Panel testi", self.sayfa())
 

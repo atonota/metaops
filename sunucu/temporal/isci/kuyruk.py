@@ -13,7 +13,10 @@ IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
 ACIK_DURUMLAR = ("todo", "backlog", "blocked", "in_progress", "in_review")
 ONCELIK_SIRASI = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
-SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ)\s*(.*)$", re.M)
+SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI)\s*(.*)$", re.M)
+SONUC_TURU = {"PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
+# The only repository the queue may change (owner decision, 22 December 2026).
+DEPO = "atonota/corecore"
 ENGEL_RE = re.compile(r"^\s*PROPR_BLOCKED:\s*(.*)$", re.M)
 LIMIT_RE = re.compile(
     r"hit your (?:[\w-]+ )?limit|usage limit reached|out of (?:extra )?usage|limit reached|"
@@ -39,7 +42,7 @@ def sonuc_oku(cikti):
     cikti = cikti or ""
     satirlar = []
     for m in SONUC_RE.finditer(cikti):
-        satirlar.append((m.start(), "pr" if m.group(1) == "PR" else "gereksiz", m.group(2).strip()))
+        satirlar.append((m.start(), SONUC_TURU[m.group(1)], m.group(2).strip()))
     for m in ENGEL_RE.finditer(cikti):
         satirlar.append((m.start(), "engel", m.group(1).strip()))
     if satirlar:
@@ -102,6 +105,32 @@ def hesaplari_dogrula(hesaplar):
     return list(hesaplar)
 
 
+ORTAK_KURALLAR = """
+Depo kuralı:
+- Yalnız atonota/corecore deposunda çalış. Bu deponun eski adı metafrappe/backend idi.
+- Görev başka bir depoyu değiştirmeyi istiyorsa hiçbir şey değiştirme. Son satıra "TQ_SONUC: KAPSAM_DISI <depo ve neden>" yaz.
+
+Genel kurallar:
+- Deponun AGENTS.md ve CLAUDE.md dosyalarını oku ve uygula.
+- Önce düşen testi yaz. Sonra kodu yaz. Testleri çalıştır.
+- Commit at. --no-verify kullanma. Yazar korumasını ve core.hooksPath ayarını değiştirme.
+- PR'ı birleştirme. gh pr merge komutunu çalıştırma. main dalına push etme. PR'ı ProPR inceler ve birleştirir.
+- GitHub'da yeni iş kaydı açma. İkinci bir PR açma.
+- Sunucuya bağlanma ve dağıtım yapma. Zamanlanmış iş kurma.
+
+CI kuralları:
+1. PR'ı gönderince CI denetimlerinin bitmesini bekle. Komut: gh pr checks <PR adresi> --watch
+2. Bir denetim düşerse nedenini oku. Örneğin: gh run view <çalışma kimliği> --log-failed
+3. Düzeltmeyi aynı dala commit et ve gönder. Sonra denetimleri yeniden bekle.
+4. Düzeltmeyi en çok 3 tur yap.
+5. onay-kapisi denetimi SecOps onayı bekler. Bu denetimi düzeltmeye çalışma.
+6. Öteki bütün denetimler geçince son satıra "TQ_SONUC: PR <PR adresi>" yaz.
+7. 3 turdan sonra bir denetim hâlâ düşüyorsa son satıra "PROPR_BLOCKED: CI düşüyor. <denetim adı>: <neden>. PR: <PR adresi>" yaz.
+
+Engel kuralı:
+- Görev başka bir engel yüzünden bitemezse yarım değişikliği geri al. Son satıra "PROPR_BLOCKED: <engel ve gereken şey>" yaz.
+"""
+
 ISTEM = """Sen Agentix görev kuyruğunun ajanısın. Aşağıdaki tek görevi yap.
 
 Görev kimliği: {kimlik}
@@ -110,28 +139,54 @@ Görev başlığı: {baslik}
 Görevin açıklaması:
 {aciklama}
 
-Kurallar:
+Adımlar:
 1. Bu görev 2 Aralık 2026 Çarşamba günü Paperclip'te yazıldı. Paperclip kapatıldı. Açıklamadaki Paperclip adımlarını uygulama.
 2. Önce görevin hâlâ gerekli olduğunu denetle. Güncel ana dala ve ilgili PR'lara bak.
 3. Görev gereksizse hiçbir şey değiştirme. Son satıra "TQ_SONUC: GEREKSIZ <neden>" yaz.
-4. Görev gerekliyse ilgili depoyu bu klasöre klonla. Depo çoğunlukla atonota/corecore, atonota/corecore-web, atonota/metaops ya da atonota/safeboard olur.
-5. Deponun AGENTS.md ve CLAUDE.md dosyalarını oku ve uygula.
-6. Yeni dal aç. Dal adı "tq/{dal}-" ile başlasın.
-7. Önce düşen testi yaz. Sonra kodu yaz. Testleri çalıştır.
-8. Commit at. --no-verify kullanma. Yazar korumasını ve core.hooksPath ayarını değiştirme.
-9. Dalı gönder ve main dalına tek bir PR aç. PR açıklamasına görev kimliğini, testleri ve her komutun sonucunu yaz.
-10. PR'ı birleştirme. gh pr merge komutunu çalıştırma. main dalına push etme. PR'ı ProPR inceler ve birleştirir.
-11. GitHub'da yeni iş kaydı açma. İkinci bir PR açma.
-12. Sunucuya bağlanma ve dağıtım yapma. Zamanlanmış iş kurma.
-13. İş bitince son satıra "TQ_SONUC: PR <PR adresi>" yaz.
-14. Görev bir engel yüzünden bitemezse yarım değişikliği geri al. Son satıra "PROPR_BLOCKED: <engel ve gereken şey>" yaz.
-"""
+4. Görev gerekliyse atonota/corecore deposunu bu klasöre klonla.
+5. Yeni dal aç. Dal adı "tq/{dal}-" ile başlasın.
+6. İşi yap. Dalı gönder ve main dalına tek bir PR aç. PR açıklamasına görev kimliğini, testleri ve her komutun sonucunu yaz.
+7. Aşağıdaki CI kurallarını uygula.
+""" + ORTAK_KURALLAR
+
+DUZELTME_ISTEMI = """Sen Agentix görev kuyruğunun ajanısın. Açık bir PR'ın düşen CI denetimlerini düzelt.
+
+PR: {pr}
+PR'ın görevi: {baslik}
+
+Adımlar:
+1. atonota/corecore deposunu bu klasöre klonla.
+2. PR'ın dalına geç. Komut: gh pr checkout {pr}
+3. Yalnız bu PR'ın dalında çalış. Başka dal ve başka PR oluşturma.
+4. Önce ana dalı dala birleştir. Komut: git merge origin/main. Çakışma çıkarsa çöz.
+5. Düşen denetimlerin nedenini oku ve düzelt. PR'ın amacını değiştirme.
+6. Aşağıdaki CI kurallarını uygula.
+""" + ORTAK_KURALLAR
 
 
 def istem_yaz(gorev):
+    if gorev.get("duzelt_pr"):
+        return DUZELTME_ISTEMI.format(pr=gorev["duzelt_pr"], baslik=gorev.get("baslik") or "(başlık yok)")
     return ISTEM.format(
         kimlik=gorev["kimlik"],
         baslik=gorev["baslik"],
         aciklama=gorev.get("aciklama") or "(açıklama yok)",
         dal=gorev["kimlik"].lower(),
     )
+
+
+def duzeltme_gorevleri(sonuclar, kirmizi_urller, basliklar, depo=None):
+    """Fix tasks for PRs whose CI fails. A PR gets at most one fix task."""
+    gorevler = []
+    for kimlik, v in sonuclar.items():
+        if v.get("tur") != "pr" or kimlik.endswith("-ci"):
+            continue
+        url = v.get("ayrinti", "")
+        if url not in kirmizi_urller or (kimlik + "-ci") in sonuclar:
+            continue
+        if depo and not url.startswith("https://github.com/%s/pull/" % depo):
+            continue
+        gorevler.append(
+            {"kimlik": kimlik + "-ci", "baslik": basliklar.get(kimlik, ""), "aciklama": "", "oncelik": "high", "duzelt_pr": url}
+        )
+    return gorevler

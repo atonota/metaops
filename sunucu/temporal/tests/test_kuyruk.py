@@ -44,6 +44,10 @@ class SonucOkuTest(unittest.TestCase):
         s = kuyruk.sonuc_oku("TQ_SONUC: GEREKSIZ eski\nTQ_SONUC: PR https://x/pull/2")
         self.assertEqual(s["tur"], "pr")
 
+    def test_kapsam_disi_satiri(self):
+        s = kuyruk.sonuc_oku("TQ_SONUC: KAPSAM_DISI atonota/metaops deposunu istiyor")
+        self.assertEqual(s, {"tur": "kapsam_disi", "ayrinti": "atonota/metaops deposunu istiyor"})
+
     def test_kota_mesaji(self):
         s = kuyruk.sonuc_oku("You've hit your limit · resets 5pm (Europe/Istanbul)")
         self.assertEqual(s["tur"], "kota")
@@ -135,6 +139,53 @@ class IstemTest(unittest.TestCase):
         self.assertIn("PROPR_BLOCKED:", metin)
         self.assertIn("gh pr merge", metin)
         self.assertIn("--no-verify", metin)
+
+    def test_istem_yalniz_corecore(self):
+        metin = kuyruk.istem_yaz({"kimlik": "AJA-2", "baslik": "İş", "aciklama": "", "oncelik": "high"})
+        self.assertIn("Yalnız atonota/corecore deposunda çalış.", metin)
+        self.assertIn("TQ_SONUC: KAPSAM_DISI", metin)
+        self.assertNotIn("atonota/safeboard", metin)
+
+    def test_istem_ci_bekler_ve_duzeltir(self):
+        metin = kuyruk.istem_yaz({"kimlik": "AJA-2", "baslik": "İş", "aciklama": "", "oncelik": "high"})
+        self.assertIn("gh pr checks", metin)
+        self.assertIn("--watch", metin)
+        self.assertIn("en çok 3 tur", metin)
+        self.assertIn("onay-kapisi", metin)
+        self.assertIn("PROPR_BLOCKED: CI düşüyor.", metin)
+
+    def test_duzeltme_istemi(self):
+        g = {"kimlik": "AJA-2-ci", "baslik": "İş", "aciklama": "", "oncelik": "high",
+             "duzelt_pr": "https://github.com/atonota/corecore/pull/447"}
+        metin = kuyruk.istem_yaz(g)
+        self.assertIn("https://github.com/atonota/corecore/pull/447", metin)
+        self.assertIn("gh pr checkout", metin)
+        self.assertNotIn("Yeni dal aç", metin)
+        self.assertIn("gh pr checks", metin)
+
+    def test_duzeltme_gorevleri(self):
+        sonuclar = {
+            "AJA-1": {"tur": "pr", "ayrinti": "https://github.com/a/b/pull/1"},
+            "AJA-2": {"tur": "pr", "ayrinti": "https://github.com/a/b/pull/2"},
+            "AJA-3": {"tur": "gereksiz", "ayrinti": "x"},
+            "AJA-1-ci": {"tur": "pr", "ayrinti": "https://github.com/a/b/pull/1"},
+        }
+        basliklar = {"AJA-2": "İkinci iş"}
+        gorevler = kuyruk.duzeltme_gorevleri(sonuclar, {"https://github.com/a/b/pull/2"}, basliklar)
+        # Only PRs in the allowed repository get a fix task.
+        self.assertEqual(kuyruk.duzeltme_gorevleri(sonuclar, {"https://github.com/a/b/pull/2"}, basliklar, depo="x/y"), [])
+        self.assertEqual(
+            gorevler,
+            [{"kimlik": "AJA-2-ci", "baslik": "İkinci iş", "aciklama": "", "oncelik": "high",
+              "duzelt_pr": "https://github.com/a/b/pull/2"}],
+        )
+
+    def test_duzeltme_gorevi_iki_kez_eklenmez(self):
+        sonuclar = {
+            "AJA-1": {"tur": "pr", "ayrinti": "https://github.com/a/b/pull/1"},
+            "AJA-1-ci": {"tur": "engel", "ayrinti": "x"},
+        }
+        self.assertEqual(kuyruk.duzeltme_gorevleri(sonuclar, {"https://github.com/a/b/pull/1"}, {}), [])
 
     def test_dal_adi_kucuk_harf(self):
         metin = kuyruk.istem_yaz({"kimlik": "AJA-2", "baslik": "İş", "aciklama": "", "oncelik": "high"})

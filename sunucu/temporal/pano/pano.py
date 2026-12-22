@@ -152,6 +152,7 @@ def sayfa(d, basliklar, prler, simdi):
         "<li><b>%d</b>PR açıldı</li>" % sayilar.get("pr", 0),
         "<li><b>%d</b>Birleşen PR</li>" % sum(1 for v in prler.values() if v == "birlesti"),
         "<li><b>%d</b>Gereksiz çıktı</li>" % sayilar.get("gereksiz", 0),
+        "<li><b>%d</b>Kapsam dışı</li>" % sayilar.get("kapsam_disi", 0),
         "<li><b>%d</b>Engelde</li>" % sayilar.get("engel", 0),
         "<li><b>%d</b>Hata</li>" % sayilar.get("hata", 0),
         "<li><b>%d</b>Çalışıyor</li>" % len(d.get("calisan") or []),
@@ -205,6 +206,8 @@ def sayfa(d, basliklar, prler, simdi):
     parca.append(
         '<p class="soluk">Gereksiz çıkan görevler bu sayfada tek tek listelenmez. '
         "Bu görevlerin işi zaten yapılmıştı ya da artık geçerli değildi.</p>"
+        '<p class="soluk">Kapsam dışı görevler corecore dışındaki bir depoyu istiyordu. '
+        "Kuyruk yalnız corecore deposunda çalışır.</p>"
     )
     return _iskelet("".join(parca))
 

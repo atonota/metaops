@@ -14,7 +14,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError
 
 # Task results that are not failures.
-BASARILI = ("pr", "gereksiz", "engel")
+BASARILI = ("pr", "gereksiz", "engel", "kapsam_disi")
 # Account problems: the account is closed and the task goes back to the queue.
 HESAP_SORUNU = ("kota", "giris")
 
@@ -121,6 +121,15 @@ class KuyrukAkisi:
         self.duraklatma_nedeni = None
         self.dolu.clear()
         self.ardisik_hata = 0
+
+    @workflow.signal
+    def gorev_ekle(self, yeni_gorevler):
+        """Add tasks at the front of the queue. A known task id is skipped."""
+        bilinen = {g["kimlik"] for g in self.gorevler}
+        eklenecek = [g for g in yeni_gorevler if g["kimlik"] not in bilinen]
+        for g in reversed(eklenecek):
+            self.gorevler.append(g)
+            self.bekleyen.appendleft(len(self.gorevler) - 1)
 
     @workflow.signal
     def hesap_ekle(self, hesap):

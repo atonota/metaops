@@ -72,6 +72,37 @@ async def hesap(a):
     print("Gönderildi: %s %s" % (sinyal_adi, a.hesap))
 
 
+def _kirmizi_mi(url):
+    """True when a PR has a failed check other than the SecOps approval gate."""
+    import subprocess
+
+    cikti = subprocess.run(
+        ["gh", "pr", "view", url, "--json", "state,statusCheckRollup"], capture_output=True, text=True, check=True
+    ).stdout
+    veri = json.loads(cikti)
+    if veri.get("state") != "OPEN":
+        return False
+    return any(
+        c.get("conclusion") == "FAILURE" and c.get("name") != "onay-kapisi" for c in veri.get("statusCheckRollup") or []
+    )
+
+
+async def ci_duzelt(a):
+    c = await _istemci()
+    h = c.get_workflow_handle(KUYRUK_KIMLIGI)
+    d = await h.query("durum")
+    basliklar = {}
+    if a.basliklar:
+        with open(a.basliklar, encoding="utf-8") as f:
+            basliklar = json.load(f)
+    adaylar = [v["ayrinti"] for v in d["sonuclar"].values() if v.get("tur") == "pr"]
+    kirmizi = {u for u in adaylar if u.startswith("https://github.com/%s/pull/" % kuyruk.DEPO) and _kirmizi_mi(u)}
+    gorevler = kuyruk.duzeltme_gorevleri(d["sonuclar"], kirmizi, basliklar, depo=kuyruk.DEPO)
+    if gorevler:
+        await h.signal("gorev_ekle", gorevler)
+    print("%d düzeltme görevi eklendi: %s" % (len(gorevler), " ".join(g["kimlik"] for g in gorevler)))
+
+
 async def bitir(a):
     c = await _istemci()
     await c.get_workflow_handle(KUYRUK_KIMLIGI).terminate(reason=a.neden)
@@ -96,6 +127,8 @@ def main(argv=None):
     for ad in ("hesap-ekle", "hesap-cikar"):
         s = alt.add_parser(ad, help="Çalışan kuyruğa hesap ekler ya da çıkarır")
         s.add_argument("hesap")
+    s = alt.add_parser("ci-duzelt", help="Denetimi düşen corecore PR'ları için düzeltme görevi ekler")
+    s.add_argument("--basliklar", help="kimlik ve başlık eşlemesi olan JSON dosyası")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")
     a = p.parse_args(argv)
@@ -103,7 +136,8 @@ def main(argv=None):
         return hazirla(a)
     if a.komut in ("duraklat", "devam", "durdur"):
         return asyncio.run(sinyal(a))
-    islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap}
+    islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
+             "ci-duzelt": ci_duzelt}
     return asyncio.run(islev[a.komut](a))
 
 
