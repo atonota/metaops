@@ -30,5 +30,22 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
+  # Türkçe ilerleme sayfası. Sayfa kuyruğu yalnız okur ve değiştiremez.
+  # basliklar.json görev kimliğini görev başlığına eşler. Dosya depoya girmez.
+  pano:
+    build: ./pano
+    image: mo-temporal-pano:1
+    environment:
+      TQ_TEMPORAL: temporal:7233
+    volumes:
+      - ./basliklar.json:/veri/basliklar.json:ro
+    ports:
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:8234:8080"
+    read_only: true
+    mem_limit: 128m
+    depends_on:
+      - temporal
+    restart: unless-stopped
+
 volumes:
   veri: {}

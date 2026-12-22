@@ -6,6 +6,7 @@ Bu klasör Agentix'in görev kuyruğunu tutar. Kuyruk, görevleri sırayla ajanl
 
 - `compose.yaml` Temporal sunucusunu tek kapsayıcıda çalıştırır. Kapsayıcı, tek bir programı yalıtılmış çalıştıran kutudur.
 - `isci/` klasöründe işçi vardır. İşçi, kuyruktaki görevi alıp ajanı başlatan programdır.
+- `pano/` klasöründe Türkçe ilerleme sayfası vardır.
 - `tests/` klasöründe testler vardır.
 
 Temporal sunucusu `b3d` sunucusunda çalışır. Veri bir SQLite dosyasındadır. Portlar yalnız Tailscale adresine açılır.
@@ -108,6 +109,24 @@ Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233
 - `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
 
 Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
+
+## İlerleme sayfası
+
+`pano/` klasörü Türkçe bir ilerleme sayfası çalıştırır. Sayfa telefonda okunacak biçimde yapıldı.
+
+- Sayfanın adresi `http://<b3d Tailscale adresi>:8234` olur. Adres yalnız Tailscale ağından açılır.
+- Sayfa her açılışta kuyruğun durumunu Temporal'dan okur.
+- Sayfa PR'ların birleşip birleşmediğini GitHub'dan anahtarsız okur. GitHub cevabı 5 dakika saklanır.
+- Sayfa açık kaldıkça tarayıcı sayfayı her dakika yeniler. Sunucuda zamanlanmış iş yoktur.
+- Sayfa yalnız okur. Sayfadan kuyruk durdurulamaz ve görev değiştirilemez.
+
+Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.
+
+Sayfayı kurmak için `b3d` üzerinde şu komutu çalıştırın:
+
+```bash
+cd /opt/mo-temporal && docker compose up -d --build pano
+```
 
 ## Testler
 
