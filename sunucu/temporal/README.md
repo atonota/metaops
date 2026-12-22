@@ -1,0 +1,109 @@
+# Agentix görev kuyruğu
+
+Bu klasör Agentix'in görev kuyruğunu tutar. Kuyruk, görevleri sırayla ajanlara verir. Kuyruğun motoru Temporal'dır. Temporal, uzun süren işleri kaldığı yerden sürdüren bir iş akışı sunucusudur.
+
+## Parçalar
+
+- `compose.yaml` Temporal sunucusunu tek kapsayıcıda çalıştırır. Kapsayıcı, tek bir programı yalıtılmış çalıştıran kutudur.
+- `isci/` klasöründe işçi vardır. İşçi, kuyruktaki görevi alıp ajanı başlatan programdır.
+- `tests/` klasöründe testler vardır.
+
+Temporal sunucusu `b3d` sunucusunda çalışır. Veri bir SQLite dosyasındadır. Portlar yalnız Tailscale adresine açılır.
+
+İşçi Mac'te çalışır. Bunun iki nedeni var:
+
+1. Claude hesapları Mac'tedir.
+2. ProPR Mac'te çalışır.
+
+Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
+
+## Bir görev nasıl yürür
+
+1. İşçi görevi sıradaki boş hesaba verir.
+2. Ajan görevin hâlâ gerekli olduğunu denetler.
+3. Görev gereksizse ajan hiçbir şey değiştirmez.
+4. Görev gerekliyse ajan önce düşen testi yazar. Sonra kodu yazar.
+5. Ajan kendi dalını gönderir ve `main` dalına PR açar.
+6. PR'ı ProPR inceler ve birleştirir. Kuyruk ve ajan PR birleştirmez.
+
+Her hesap aynı anda tek görev yürütür. Yalnız 02, 03, 04 ve 05 hesapları kullanılır. Kod 01 hesabını reddeder.
+
+Ajanın son satırı sonucu söyler:
+
+- `TQ_SONUC: PR <adres>` satırı açılan PR'ı gösterir.
+- `TQ_SONUC: GEREKSIZ <neden>` satırı görevin gereksiz olduğunu gösterir.
+- `PROPR_BLOCKED: <engel>` satırı görevin bir engel yüzünden bitmediğini gösterir.
+
+Bu satır yoksa görev "hata" sayılır.
+
+## Kuyruk ne zaman durur
+
+- Bir hesabın kotası dolarsa ya da girişi düşerse o hesap kapanır. Görev kuyruğa geri döner.
+- Bütün hesaplar kapanırsa kuyruk durur.
+- Üst üste 5 görev "hata" ile biterse kuyruk durur.
+- Kuyruk kendiliğinden yeniden başlamaz. Kuyruğu `devam` komutu sürdürür.
+
+Kuyrukta cron yoktur. İleri tarihli zamanlayıcı ve periyodik akış da yoktur. Kuyruk başlatılınca çalışır. Liste bitince kuyruk kapanır.
+
+## Kurulum
+
+Temporal sunucusunu `b3d` üzerinde şöyle açın:
+
+```bash
+cd /opt/mo-temporal
+echo "TEMPORAL_IP=$(tailscale ip -4)" > .env
+docker compose up -d
+```
+
+İşçi için Python 3.11 ya da daha yenisi gerekir. Ortamı şöyle kurun:
+
+```bash
+uv venv --python 3.13 venv
+VIRTUAL_ENV=$PWD/venv uv pip install -r sunucu/temporal/isci/requirements.txt
+```
+
+## Komutlar
+
+Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233` olur.
+
+1. İşçiyi başlatın:
+
+   ```bash
+   venv/bin/python -I sunucu/temporal/isci/isci_calistir.py
+   ```
+
+2. Paperclip dökümünden görev listesini yazın:
+
+   ```bash
+   venv/bin/python -I sunucu/temporal/isci/komut.py hazirla dokum.json <proje kimliği> gorevler.json
+   ```
+
+3. Kuyruğu başlatın:
+
+   ```bash
+   venv/bin/python -I sunucu/temporal/isci/komut.py baslat gorevler.json
+   ```
+
+4. Durumu okuyun:
+
+   ```bash
+   venv/bin/python -I sunucu/temporal/isci/komut.py durum
+   ```
+
+Öteki komutlar şunlardır:
+
+- `duraklat` yeni görev vermeyi durdurur. Çalışan görev biter.
+- `devam` kuyruğu sürdürür. Kapanan hesapları da yeniden açar.
+- `durdur` yeni görev vermez. Çalışan görev bitince kuyruk kapanır.
+- `bitir` kuyruğu hemen sonlandırır.
+
+Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
+
+## Testler
+
+```bash
+cd sunucu/temporal
+python -I -m unittest discover -s tests
+```
+
+Testler Temporal'ın yerel deneme sunucusunu kullanır. Bu sunucu ilk koşuda indirilir.

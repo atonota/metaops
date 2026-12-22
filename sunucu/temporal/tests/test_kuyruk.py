@@ -1,0 +1,155 @@
+"""Tests for the pure helpers of the Agentix task queue."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
+
+import kuyruk  # noqa: E402
+
+PROJE = "proje-1"
+
+
+def gorev(kimlik, baslik, oncelik="high", durum="todo", ust=None, proje=PROJE, no=1):
+    return {
+        "id": "id-" + kimlik,
+        "identifier": kimlik,
+        "title": baslik,
+        "description": "Açıklama " + kimlik,
+        "priority": oncelik,
+        "status": durum,
+        "parentId": ust,
+        "projectId": proje,
+        "issueNumber": no,
+    }
+
+
+class SonucOkuTest(unittest.TestCase):
+    def test_pr_satiri(self):
+        s = kuyruk.sonuc_oku("iş bitti\nTQ_SONUC: PR https://github.com/atonota/corecore/pull/7\n")
+        self.assertEqual(s, {"tur": "pr", "ayrinti": "https://github.com/atonota/corecore/pull/7"})
+
+    def test_gereksiz_satiri(self):
+        s = kuyruk.sonuc_oku("TQ_SONUC: GEREKSIZ PR 80 zaten birleşti")
+        self.assertEqual(s, {"tur": "gereksiz", "ayrinti": "PR 80 zaten birleşti"})
+
+    def test_engel_satiri(self):
+        s = kuyruk.sonuc_oku("deneme\nPROPR_BLOCKED: Sunucu anahtarı yok.\n")
+        self.assertEqual(s, {"tur": "engel", "ayrinti": "Sunucu anahtarı yok."})
+
+    def test_son_sonuc_satiri_gecerli(self):
+        s = kuyruk.sonuc_oku("TQ_SONUC: GEREKSIZ eski\nTQ_SONUC: PR https://x/pull/2")
+        self.assertEqual(s["tur"], "pr")
+
+    def test_kota_mesaji(self):
+        s = kuyruk.sonuc_oku("You've hit your limit · resets 5pm (Europe/Istanbul)")
+        self.assertEqual(s["tur"], "kota")
+
+    def test_giris_suresi_dolmus(self):
+        s = kuyruk.sonuc_oku("Failed to authenticate: this login reached its time limit and cannot be renewed.")
+        self.assertEqual(s["tur"], "giris")
+
+    def test_sonucsuz_cikti_hata(self):
+        s = kuyruk.sonuc_oku("bir şeyler oldu")
+        self.assertEqual(s["tur"], "hata")
+
+    def test_bos_cikti_hata(self):
+        self.assertEqual(kuyruk.sonuc_oku("")["tur"], "hata")
+
+
+class SinifTest(unittest.TestCase):
+    def test_surec_isi(self):
+        for baslik in (
+            "Committer: frappesetup PR 129 incelemesi ve birleştirme (AJA-4848)",
+            "QA: G-27 press_tr MCP sunucusu PR 111 (AJA-2499)",
+            "corecore PR 91 ve 81 kırmızı denetimlerini düzeltin (K-03, AJA-6117)",
+            "K-18 kaydı: corecore PR 76 yazar ya da kabul kaydı doğrulanamadı (AJA-6158)",
+        ):
+            self.assertEqual(kuyruk.sinif(baslik), "surec", baslik)
+
+    def test_ertelenen_is(self):
+        for baslik in (
+            "Karar sorusu: idp pass kendi hesap ekranını sunacak mı?",
+            "Keycloakify P9: hesap sayfası Single-Page ile",
+            "AI kredisi sayacı: gizlensin mi?",
+        ):
+            self.assertEqual(kuyruk.sinif(baslik), "ertelenen", baslik)
+
+    def test_gelistirme_isi(self):
+        for baslik in (
+            "G-175: corecore.dev geliştirici belgeleri",
+            "Bitişik rakamdaki kart numarasını gizle (AJA-84 devamı)",
+            "Liste 3: satır yüksekliği, telefon kartı ve dar tablo",
+        ):
+            self.assertEqual(kuyruk.sinif(baslik), "gelistirme", baslik)
+
+
+class GorevSecTest(unittest.TestCase):
+    def test_yalniz_projenin_acik_gelistirme_yapraklari(self):
+        dokum = [
+            gorev("AJA-1", "Üst görev", no=1),
+            gorev("AJA-2", "Alt geliştirme işi", ust="id-AJA-1", no=2),
+            gorev("AJA-3", "Committer: PR 12 incelemesi", no=3),
+            gorev("AJA-4", "Başka projenin işi", proje="proje-2", no=4),
+            gorev("AJA-5", "Biten iş", durum="done", no=5),
+            gorev("AJA-6", "idp pass giriş ekranı", no=6),
+        ]
+        secilen = kuyruk.gorev_sec(dokum, PROJE)
+        self.assertEqual([g["kimlik"] for g in secilen], ["AJA-2"])
+
+    def test_oncelik_sirasi_sonra_numara(self):
+        dokum = [
+            gorev("AJA-10", "Düşük iş", oncelik="low", no=10),
+            gorev("AJA-11", "Kritik iş", oncelik="critical", no=11),
+            gorev("AJA-12", "Yüksek iş B", oncelik="high", no=12),
+            gorev("AJA-9", "Yüksek iş A", oncelik="high", no=9),
+        ]
+        secilen = kuyruk.gorev_sec(dokum, PROJE)
+        self.assertEqual([g["kimlik"] for g in secilen], ["AJA-11", "AJA-9", "AJA-12", "AJA-10"])
+
+    def test_cikti_alanlari(self):
+        g = kuyruk.gorev_sec([gorev("AJA-2", "İş", no=2)], PROJE)[0]
+        self.assertEqual(set(g), {"kimlik", "baslik", "aciklama", "oncelik"})
+
+    def test_dosyadan_okur(self):
+        with tempfile.TemporaryDirectory() as d:
+            yol = os.path.join(d, "dokum.json")
+            with open(yol, "w", encoding="utf-8") as f:
+                json.dump([gorev("AJA-2", "İş", no=2)], f)
+            self.assertEqual(len(kuyruk.gorev_dosyasi_oku(yol, PROJE)), 1)
+
+
+class IstemTest(unittest.TestCase):
+    def test_istem_kurallari_tasir(self):
+        metin = kuyruk.istem_yaz({"kimlik": "AJA-2", "baslik": "İş", "aciklama": "Ayrıntı", "oncelik": "high"})
+        self.assertIn("AJA-2", metin)
+        self.assertIn("Ayrıntı", metin)
+        self.assertIn("TQ_SONUC: PR", metin)
+        self.assertIn("TQ_SONUC: GEREKSIZ", metin)
+        self.assertIn("PROPR_BLOCKED:", metin)
+        self.assertIn("gh pr merge", metin)
+        self.assertIn("--no-verify", metin)
+
+    def test_dal_adi_kucuk_harf(self):
+        metin = kuyruk.istem_yaz({"kimlik": "AJA-2", "baslik": "İş", "aciklama": "", "oncelik": "high"})
+        self.assertIn("tq/aja-2-", metin)
+
+
+class HesapTest(unittest.TestCase):
+    def test_01_hesabi_reddedilir(self):
+        with self.assertRaises(ValueError):
+            kuyruk.hesaplari_dogrula(["02", "01"])
+
+    def test_bilinmeyen_hesap_reddedilir(self):
+        with self.assertRaises(ValueError):
+            kuyruk.hesaplari_dogrula(["06"])
+
+    def test_izinli_hesaplar(self):
+        self.assertEqual(kuyruk.hesaplari_dogrula(["02", "03", "04", "05"]), ["02", "03", "04", "05"])
+
+
+if __name__ == "__main__":
+    unittest.main()

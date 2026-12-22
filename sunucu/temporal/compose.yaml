@@ -1,0 +1,34 @@
+# Agentix görev kuyruğu için Temporal sunucusu.
+# Tek kapsayıcı çalışır. Veri SQLite dosyasında ve adlı birimde durur.
+# Birim kullanıcının ev klasörüne bağlanır. Böylece birimin sahibi imajdaki temporal kullanıcısı olur.
+# Portlar yalnız TEMPORAL_IP adresine bağlanır. Bu adres sunucunun Tailscale adresidir.
+name: mo-temporal
+
+services:
+  temporal:
+    image: temporalio/temporal:1.11.0
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --port
+      - "7233"
+      - --ui-port
+      - "8233"
+      - --db-filename
+      - /home/temporal/temporal.db
+      - --namespace
+      - agentix
+      - --log-level
+      - warn
+    ports:
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:7233:7233"
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:8233:8233"
+    volumes:
+      - veri:/home/temporal
+    mem_limit: 1g
+    restart: unless-stopped
+
+volumes:
+  veri: {}
