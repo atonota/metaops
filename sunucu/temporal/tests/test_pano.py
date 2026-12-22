@@ -91,7 +91,9 @@ class SayfaTest(unittest.TestCase):
 
     def test_ilerleme_cumlesi(self):
         h = self.sayfa()
-        self.assertIn("269 görevden 80 görev bitti.", h)
+        self.assertIn("269 görevden 80 göreve bakıldı.", h)
+        self.assertIn("Bunlardan 1 görev teslim edildi.", h)
+        self.assertNotIn("görev bitti.", h)
         self.assertIn("22 Aralık 2026 Salı, 13:40", h)
         self.assertIn("Kuyruk çalışıyor.", h)
 
@@ -102,30 +104,49 @@ class SayfaTest(unittest.TestCase):
     def test_genel_durum_kartlari(self):
         h = self.sayfa()
         self.assertEqual(kart(h, "toplam"), 269)
-        self.assertEqual(kart(h, "biten"), 80)
+        self.assertEqual(kart(h, "bakildi"), 80)
+        self.assertNotIn('data-kart="biten"', h)
         self.assertEqual(kart(h, "kalan"), 186)
         self.assertEqual(kart(h, "calisan"), 2)
         self.assertEqual(kart(h, "sirada"), 184)
         self.assertLess(h.index('data-kart="kalan"'), h.index('data-kart="calisan"'))
 
-    def test_sonuc_kartlari(self):
+    def test_teslim_kartlari(self):
+        # The owner asked to show "looked at" and "delivered" apart (22 Aralık 2026).
+        # Only a merged PR is a delivery. An open PR still waits for a merge.
         d = durum()
         d["sayilar"]["kapsam_disi"] = 7
         h = self.sayfa(d)
-        self.assertEqual(kart(h, "pr"), 9)
+        self.assertIn("Teslim durumu", h)
+        self.assertEqual(kart(h, "teslim"), 1)
+        self.assertEqual(kart(h, "bekliyor"), 8)
+        self.assertEqual(kart(h, "gereksiz"), 66)
         self.assertEqual(kart(h, "kapsam_disi"), 7)
-        # Merged PRs are part of the PR card, so the cards add up to "Biten".
-        self.assertIn("1 PR birleşti.", h)
-        self.assertNotIn('data-kart="birlesen"', h)
-        self.assertIn("Kapsam dışı", h)
-        self.assertIn("269 görevden 87 görev bitti.", h)
+        self.assertIsNone(kart(h, "pr"))
+        self.assertIn("269 görevden 87 göreve bakıldı.", h)
+        self.assertNotIn("Biten görevlerin sonucu", h)
+
+    def test_kapanan_pr_teslim_sayilmaz(self):
+        d = durum()
+        d["sonuclar"]["AJA-9"] = {"tur": "pr", "ayrinti": "https://github.com/atonota/corecore/pull/9", "hesap": "02"}
+        h = self.sayfa(d)
+        self.assertEqual(kart(h, "teslim"), 1)
+        self.assertEqual(kart(h, "kapandi"), 1)
+        self.assertEqual(kart(h, "bekliyor"), 7)
+
+    def test_teslim_seridi(self):
+        h = self.sayfa()
+        self.assertIn('class="serit"', h)
+        self.assertIn("Teslim edildi: 1 görev", h)
+        self.assertIn("Henüz bakılmadı: 189 görev", h)
 
     def test_sonuc_kartlari_bitene_esit(self):
         d = durum()
         d["sayilar"]["yeni_tur"] = 3
         h = self.sayfa(d)
-        toplam = sum(kart(h, k) or 0 for k in ("pr", "gereksiz", "kapsam_disi", "engel", "hata", "diger"))
-        self.assertEqual(toplam, kart(h, "biten"))
+        anahtarlar = ("teslim", "bekliyor", "kapandi", "gereksiz", "kapsam_disi", "engel", "hata", "diger")
+        toplam = sum(kart(h, k) or 0 for k in anahtarlar)
+        self.assertEqual(toplam, kart(h, "bakildi"))
         self.assertEqual(kart(h, "diger"), 3)
 
     def test_birlesen_yalniz_kuyrugun_prlari(self):
@@ -136,12 +157,12 @@ class SayfaTest(unittest.TestCase):
         self.assertEqual(pano.yuzde_hesapla(300, 269), 100)
         self.assertEqual(pano.yuzde_hesapla(1, 0), 0)
         h = self.sayfa()
-        self.assertIn('aria-label="Yüzde 30 bitti"', h)
+        self.assertIn('aria-label="Yüzde 30 bakıldı"', h)
 
     def test_grafiklerin_metin_karsiligi(self):
         h = self.sayfa()
         self.assertIn("Claude 02: 2 görev", h)
-        self.assertIn("PR açıldı: 9 görev", h)
+        self.assertIn("Birleşme bekliyor: 8 görev", h)
 
     def test_bozuk_kayit_sayfayi_bozmaz(self):
         d = durum(calisan_ayrinti=[{"kimlik": "AJA-38", "hesap": 5, "basladi": 7}])
@@ -275,12 +296,12 @@ class GrafikVerisiTest(unittest.TestCase):
         return pano.grafik_verisi(d or durum(), pano.pr_durumlari(ARAMA), SIMDI)
 
     def test_ilerleme(self):
-        self.assertEqual(self.veri()["ilerleme"], {"biten": 80, "toplam": 269, "yuzde": 30})
+        self.assertEqual(self.veri()["ilerleme"], {"bakilan": 80, "teslim": 1, "toplam": 269, "yuzde": 30})
 
     def test_dagilim_sifirlari_atar(self):
         dagilim = self.veri()["dagilim"]
-        self.assertEqual([x["ad"] for x in dagilim], ["PR açıldı", "Gereksiz çıktı", "Engelde"])
-        self.assertEqual([x["deger"] for x in dagilim], [9, 66, 5])
+        self.assertEqual([x["ad"] for x in dagilim], ["Teslim edildi", "Birleşme bekliyor", "Gerek kalmadı", "Engelde"])
+        self.assertEqual([x["deger"] for x in dagilim], [1, 8, 66, 5])
 
     def test_hesaplar(self):
         self.assertEqual(
@@ -352,8 +373,8 @@ class BurndownTest(unittest.TestCase):
         kart = re.search(r'<section class="ilerleme".*?</section>', h, re.S).group(0)
         self.assertIn('id="grafik-ilerleme"', kart)
         self.assertIn('id="grafik-burndown"', kart)
-        self.assertIn("Bu hızla kalan görevler yaklaşık 22 Aralık 2026 Salı, 19:40 sularında biter.", h)
-        self.assertIn("Son 3 saatte saatte ortalama 1 görev bitti.", h)
+        self.assertIn("Bu hızla bütün görevlere yaklaşık 22 Aralık 2026 Salı, 19:40 sularında bakılmış olur.", h)
+        self.assertIn("Son 3 saatte saatte ortalama 1 göreve bakıldı.", h)
         self.assertIn("son 3 saatteki hızın sürmesini varsayar", h)
 
 

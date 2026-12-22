@@ -42,7 +42,7 @@ PR_IKONU = {"birlesti": "git-merge", "acik": "git-pull-request", "kapandi": "x-c
 # Result type, label, pastel colour and icon. The order is the chart order.
 SONUC_TURLERI = (
     ("pr", "PR açıldı", "gok", "git-pull-request"),
-    ("gereksiz", "Gereksiz çıktı", "gri", "recycle"),
+    ("gereksiz", "Gerek kalmadı", "gri", "recycle"),
     ("kapsam_disi", "Kapsam dışı", "lavanta", "prohibit"),
     ("engel", "Engelde", "seftali", "warning-circle"),
     ("hata", "Hata", "gul", "x-circle"),
@@ -117,6 +117,13 @@ p { margin: 0 0 var(--bosluk-2); }
 .ilerleme .halka { text-align: center; }
 .ilerleme .halka p, .ilerleme .bd-metin p:last-of-type { margin-bottom: 0; }
 .ilerleme .bd { min-width: 0; }
+.serit { display: flex; gap: 2px; height: 1.5rem; margin: var(--bosluk-2) 0; overflow: hidden; }
+.serit > span { flex-basis: 0; min-width: 4px; }
+.serit-nane { background: var(--koyu-nane); } .serit-lavanta { background: var(--koyu-lavanta); } .serit-seftali { background: var(--koyu-seftali); } .serit-gok { background: var(--koyu-gok); } .serit-limon { background: var(--koyu-limon); } .serit-gul { background: var(--koyu-gul); } .serit-gri { background: var(--koyu-gri); }
+.serit-bos { background: var(--pastel-gri); }
+.serit > span:first-child { border-radius: var(--yaricap-cubuk) 0 0 var(--yaricap-cubuk); }
+.serit > span:last-child { border-radius: 0 var(--yaricap-cubuk) var(--yaricap-cubuk) 0; }
+.serit > span:only-child { border-radius: var(--yaricap-cubuk); }
 .cubuk { height: 0.75rem; background: var(--pastel-gri); }
 .cubuk > span { display: block; height: 100%; background: var(--koyu-nane); }
 .kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--bosluk-2);
@@ -236,7 +243,7 @@ document.addEventListener('DOMContentLoaded', function () {
     detail: { valueAnimation: !azHareket, offsetCenter: [0, '-4%'], fontSize: parseInt(t('--boy-grafik-buyuk'), 10) || 32,
       fontWeight: 600,
       color: t('--murekkep'), formatter: '%{value}' },
-    data: [{ value: yuzde, name: 'bitti' }] }] });
+    data: [{ value: yuzde, name: 'bakıldı' }] }] });
   var renk = function (ad) { return t('--koyu-' + ad); };
   ciz('grafik-dagilim', { tooltip: Object.assign({ trigger: 'item' }, ipucu),
     legend: { bottom: 0, textStyle: yazi, itemWidth: boy, itemHeight: boy },
@@ -450,6 +457,35 @@ def birlesen_sayisi(sonuclar, prler):
     return sum(1 for v in sonuclar.values() if v.get("tur") == "pr" and prler.get(v.get("ayrinti") or "") == "birlesti")
 
 
+def teslim_dagilimi(sayilar, sonuclar, prler):
+    """Split the looked-at tasks by delivery. Only a merged PR counts as delivered.
+
+    Each row is (key, label, colour, icon, count, note). The counts add up to the
+    looked-at total, because PR tasks are split into merged, waiting and closed.
+    """
+    birlesen = kapanan = 0
+    for v in sonuclar.values():
+        if v.get("tur") != "pr":
+            continue
+        kod = prler.get(v.get("ayrinti") or "")
+        if kod == "birlesti":
+            birlesen += 1
+        elif kod == "kapandi":
+            kapanan += 1
+    bekleyen = max(0, int(sayilar.get("pr", 0)) - birlesen - kapanan)
+    satirlar = [
+        ("teslim", "Teslim edildi", "nane", "git-merge", birlesen, "PR birleşti."),
+        ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", bekleyen, "PR açık."),
+        ("kapandi", "PR kapandı", "gul", "x-circle", kapanan, "PR birleşmeden kapandı."),
+    ]
+    notlar = {"gereksiz": "Çoğu daha önce yapılmıştı.", "kapsam_disi": "Başka depoya ait."}
+    for tur, etiket, renk, ikon_adi in SONUC_TURLERI[1:]:
+        satirlar.append((tur, etiket, renk, ikon_adi, int(sayilar.get(tur, 0)), notlar.get(tur, "")))
+    if _diger(sayilar):
+        satirlar.append(("diger", "Diğer", "gri", "list-checks", _diger(sayilar), ""))
+    return satirlar
+
+
 def _diger(sayilar):
     bilinen = {tur for tur, _, _, _ in SONUC_TURLERI}
     return sum(n for tur, n in sayilar.items() if tur not in bilinen)
@@ -518,13 +554,8 @@ def burndown_verisi(d, simdi):
 def grafik_verisi(d, prler, simdi):
     sayilar = d.get("sayilar") or {}
     sonuclar = d.get("sonuclar") or {}
-    dagilim = [
-        {"ad": etiket, "deger": sayilar.get(tur, 0), "renk": renk}
-        for tur, etiket, renk, _ in SONUC_TURLERI
-        if sayilar.get(tur, 0)
-    ]
-    if _diger(sayilar):
-        dagilim.append({"ad": "Diğer", "deger": _diger(sayilar), "renk": "gri"})
+    teslim = teslim_dagilimi(sayilar, sonuclar, prler)
+    dagilim = [{"ad": etiket, "deger": n, "renk": renk} for _, etiket, renk, _, n, _ in teslim if n]
     hesap_sayisi = {}
     for v in sonuclar.values():
         ad = hesap_adi(v.get("hesap"))
@@ -543,7 +574,8 @@ def grafik_verisi(d, prler, simdi):
             degerler[saatler.index(saat)] += 1
     return {
         "ilerleme": {
-            "biten": sum(sayilar.values()),
+            "bakilan": sum(sayilar.values()),
+            "teslim": teslim[0][4],
             "toplam": int(d.get("toplam") or 0),
             "yuzde": yuzde_hesapla(sum(sayilar.values()), int(d.get("toplam") or 0)),
         },
@@ -652,30 +684,40 @@ def sayfa(d, basliklar, prler, simdi):
         basliklar = {}
     toplam = int(d.get("toplam") or 0)
     sayilar = d.get("sayilar") or {}
-    biten = sum(sayilar.values())
-    yuzde = yuzde_hesapla(biten, toplam)
+    bakilan = sum(sayilar.values())
+    yuzde = yuzde_hesapla(bakilan, toplam)
     sonuclar = d.get("sonuclar") or {}
     gv = grafik_verisi(d, prler, simdi)
     calisan = d.get("calisan") or []
     calisan_sayisi = len(calisan)
     bekleyen = int(d.get("bekleyen") or 0)
     kalan = calisan_sayisi + bekleyen
-    birlesen = birlesen_sayisi(sonuclar, prler)
+    teslim = teslim_dagilimi(sayilar, sonuclar, prler)
+    teslim_sayisi = teslim[0][4]
+    bakilmayan = max(0, toplam - bakilan)
+    serit = [(etiket, renk, n) for _, etiket, renk, _, n, _ in teslim if n]
+    if bakilmayan:
+        serit.append(("Henüz bakılmadı", "bos", bakilmayan))
+    serit_html = '<div class="serit" aria-hidden="true">%s</div>' % "".join(
+        '<span class="serit-%s" style="flex-grow:%d" title="%s: %d görev"></span>' % (r_, n, _e(e), n)
+        for e, r_, n in serit
+    )
+    serit_satir = ["%s: %d görev" % (e, n) for e, _, n in serit]
     renk, ikon_adi, durum_metni, durum_ayrinti = _bant(d)
     bos_grafik = '<p class="soluk">Grafik bu tarayıcıda çizilemedi. Sayılar aşağıdaki listededir.</p>'
     bd = gv["burndown"]
     if bd["bitis"]:
         bd_metin = (
-            "<p>Şu an %d görev kaldı. Son 3 saatte saatte ortalama %s görev bitti.</p>"
-            "<p>Bu hızla kalan görevler yaklaşık %s sularında biter.</p>"
+            "<p>Şu an %d göreve bakılmadı. Son 3 saatte saatte ortalama %s göreve bakıldı.</p>"
+            "<p>Bu hızla bütün görevlere yaklaşık %s sularında bakılmış olur.</p>"
             '<p class="soluk">Bu tahmin son 3 saatteki hızın sürmesini varsayar. '
             "Hesapların kotası dolarsa ya da kuyruk durursa bitiş gecikir.</p>"
             % (bd["simdiki"], ("%g" % bd["hiz"]).replace(".", ","), _e(bd["bitis"]))
         )
     else:
-        bd_metin = "<p>Şu an %d görev kaldı. Son 3 saatte görev bitmedi. Bu yüzden bitiş tahmini yok.</p>" % bd["simdiki"]
+        bd_metin = "<p>Şu an %d göreve bakılmadı. Son 3 saatte hiçbir göreve bakılmadı. Bu yüzden bitiş tahmini yok.</p>" % bd["simdiki"]
     bd_satir = [
-        "%s: %d görev kaldı" % (e, k) for e, k in zip(bd["etiketler"], bd["kalan"]) if k is not None
+        "%s: %d göreve bakılmadı" % (e, k) for e, k in zip(bd["etiketler"], bd["kalan"]) if k is not None
     ]
 
     p = [
@@ -688,30 +730,32 @@ def sayfa(d, basliklar, prler, simdi):
         '<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
         % (renk, ikon(ikon_adi), _e(durum_metni), _e(durum_ayrinti)),
         '<section class="ilerleme" aria-label="İlerleme ve burndown">'
-        '<div class="halka"><div class="grafik" id="grafik-ilerleme" role="img" aria-label="Yüzde %d bitti">'
+        '<div class="halka"><div class="grafik" id="grafik-ilerleme" role="img" aria-label="Yüzde %d bakıldı">'
         '<div class="cubuk"><span style="width:%d%%"></span></div></div>'
-        "<p><b>%d görevden %d görev bitti.</b></p></div>"
-        '<div class="bd"><h3>Burndown: saat saat kalan görev</h3>'
-        '<div class="grafik" id="grafik-burndown" role="img" aria-label="Saat saat kalan görev ve bitiş tahmini">%s</div>'
+        "<p><b>%d görevden %d göreve bakıldı.</b></p><p>Bunlardan %d görev teslim edildi.</p></div>"
+        '<div class="bd"><h3>Burndown: saat saat bakılmayan görev</h3>'
+        '<div class="grafik" id="grafik-burndown" role="img" aria-label="Saat saat bakılmayan görev ve bitiş tahmini">%s</div>'
         "</div>"
         '<div class="bd-metin">%s%s</div></section>'
-        % (yuzde, yuzde, toplam, biten, bos_grafik, bd_metin, _veri_listesi(bd_satir)),
+        % (yuzde, yuzde, toplam, bakilan, teslim_sayisi, bos_grafik, bd_metin, _veri_listesi(bd_satir)),
         "<h2>%sGenel durum</h2>" % ikon("list-checks"),
         '<ul class="kartlar">',
         _kart("toplam", toplam, "Toplam", "gri", "list-checks"),
-        _kart("biten", biten, "Biten", "nane", "check-circle"),
+        _kart("bakildi", bakilan, "Bakıldı", "nane", "check-circle"),
         _kart("kalan", kalan, "Kalan", "limon", "hourglass-medium"),
         _kart("calisan", calisan_sayisi, "Çalışıyor", "gok", "circle-notch"),
         _kart("sirada", bekleyen, "Sırada", "lavanta", "queue"),
         "</ul>",
-        "<h2>%sBiten görevlerin sonucu</h2>" % ikon("chart-donut"),
+        "<h2>%sTeslim durumu</h2>" % ikon("chart-donut"),
+        '<p>Bakılan görev teslim edilmiş sayılmaz. Bir görev yalnız PR\'ı birleşince teslim edilir.</p>',
+        serit_html,
+        _veri_listesi(serit_satir),
         '<ul class="kartlar">',
-        _kart("pr", sayilar.get("pr", 0), "PR açıldı", "gok", "git-pull-request", "%d PR birleşti." % birlesen),
     ]
-    for tur, etiket, r, i in SONUC_TURLERI[1:]:
-        p.append(_kart(tur, sayilar.get(tur, 0), etiket, r, i))
-    if _diger(sayilar):
-        p.append(_kart("diger", _diger(sayilar), "Diğer", "gri", "list-checks"))
+    for anahtar, etiket, r, i, n, alt in teslim:
+        if anahtar == "kapandi" and not n:
+            continue
+        p.append(_kart(anahtar, n, etiket, r, i, alt))
     p.append("</ul>")
 
     p.append("<h2>%sGrafikler</h2>" % ikon("chart-line-up"))
@@ -723,13 +767,13 @@ def sayfa(d, basliklar, prler, simdi):
     p.append(
         '<div class="grafikler">'
         '<section class="panel"><h3>Sonuçların dağılımı</h3>'
-        '<div class="grafik" id="grafik-dagilim" role="img" aria-label="Biten görevlerin sonuca göre dağılımı">%s</div>%s'
+        '<div class="grafik" id="grafik-dagilim" role="img" aria-label="Bakılan görevlerin teslim durumuna göre dağılımı">%s</div>%s'
         "</section>"
-        '<section class="panel"><h3>Hesaplara göre biten görev</h3>'
-        '<div class="grafik" id="grafik-hesap" role="img" aria-label="Her hesabın bitirdiği görev sayısı">%s</div>%s'
+        '<section class="panel"><h3>Hesaplara göre bakılan görev</h3>'
+        '<div class="grafik" id="grafik-hesap" role="img" aria-label="Her hesabın baktığı görev sayısı">%s</div>%s'
         "</section>"
-        '<section class="panel genis"><h3>Son 12 saatte biten görev</h3>'
-        '<div class="grafik" id="grafik-saat" role="img" aria-label="Saat saat biten görev sayısı">%s</div>%s'
+        '<section class="panel genis"><h3>Son 12 saatte bakılan görev</h3>'
+        '<div class="grafik" id="grafik-saat" role="img" aria-label="Saat saat bakılan görev sayısı">%s</div>%s'
         "</section>"
         "</div>"
         % (bos_grafik, _veri_listesi(dagilim_satir), bos_grafik, _veri_listesi(hesap_satir), bos_grafik,
@@ -800,8 +844,8 @@ def sayfa(d, basliklar, prler, simdi):
             )
 
     p.append(
-        '<p class="soluk" style="margin-top: var(--bosluk-4)">Gereksiz çıkan görevler bu sayfada tek tek listelenmez. '
-        "Bu görevlerin işi zaten yapılmıştı ya da artık geçerli değildi.</p>"
+        '<p class="soluk" style="margin-top: var(--bosluk-4)">Gerek kalmayan görevler bu sayfada tek tek listelenmez. '
+        "Bu görevlerin işi zaten yapılmıştı ya da artık geçerli değildi. Bu kararı ajan verdi.</p>"
         '<p class="soluk">Kapsam dışı görevler corecore dışındaki bir depoyu istiyordu. '
         "Kuyruk yalnız corecore deposunda çalışır.</p>"
     )
