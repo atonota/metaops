@@ -38,6 +38,20 @@ Köprü tanımadığı bir seçenek görürse havuzu açmaz. Betik o zaman kota 
 - Araç çağrıları Paperclip kaydında görünmez. Yalnız ajan mesajları görünür.
 - Köprü, adaptörün 2026.1117.0 sürümündeki olay biçimine bağlıdır. Sürüm değişince testleri yeniden koşun.
 
+## Doluluk dosyası
+
+Havuz her hesabın durumunu `durum/doluluk.json` dosyasına yazar.
+Başlatıcı `--output` seçeneğiyle açılırsa bu dosyayı da yeniler.
+Bu yenileme her Codex 02 açılışında olur. Bu karar AJA-6240 işinde alındı.
+
+1. Başlatıcı Codex 02 kotasını okur.
+2. Başlatıcı sonucu `--output` ile verilen dosyaya yazar.
+3. Başlatıcı havuzu `--doluluk-yaz` seçeneğiyle açar.
+4. Havuz yalnız doluluk dosyasını yazar. Havuz hesap seçmez ve iş açmaz.
+5. Yenileme başarısız olursa Codex çalışması yine sürer.
+
+Ayrı bir zamanlayıcı yoktur. Dosyada şifre, token ve e-posta yoktur.
+
 ## Kurulum
 
 Bu betik canlı kopyaya henüz kurulmadı.

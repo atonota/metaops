@@ -107,6 +107,9 @@ same. The key is never written to a file or the log.
 
 doluluk.json (AJA-6254). The pool rewrites it at the start and at the end of
 every run. There is no separate timer. RTE monitoring (AJA-6231) reads it.
+"claude --doluluk-yaz" only rewrites the file and exits 0: it selects no
+account, starts no CLI and prints nothing. codex_gecisi.py calls it on every
+Codex 02 start, after saving the fresh probe file (AJA-6240).
 The file never holds a password, token or e-mail address. Format:
 
   {"surum": 1, "zaman": <epoch>, "zaman_metni": "<ISO time>",
@@ -1375,6 +1378,9 @@ def doluluk_yaz():
 
 
 def main():
+    if sys.argv[1:] == ["--doluluk-yaz"]:
+        doluluk_yaz()
+        return 0
     if sys.argv[1:2] not in (["--version"], ["-v"]):
         doluluk_yaz()
     try:

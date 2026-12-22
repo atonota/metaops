@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -127,6 +128,63 @@ class CodexBaslaticiTest(unittest.TestCase):
             # Codex 01 hiçbir denemede sorulmaz ve açılmaz.
             self.assertEqual((root / "sorulan").read_text().split(), ["02", "02"])
             self.assertEqual((root / "acilan").read_text().split(), [str(root / "02")])
+
+
+class CodexDolulukTest(unittest.TestCase):
+    """AJA-6240: every Codex 02 start refreshes the probe file and doluluk.json."""
+
+    def test_her_baslangic_doluluk_dosyasini_yeniler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe = root / "probe.py"
+            probe.write_text(
+                "import os\n"
+                "from pathlib import Path\n"
+                "root = Path(os.environ['CLAUDE_HAVUZ_DIR'])\n"
+                "CODEX = root / 'codex'\n"
+                "ACCOUNT_ROOTS = {'01': root / '01', '02': root / '02'}\n"
+                "def probe(account):\n"
+                "    return {'account': account, 'state': (root / 'state').read_text(),\n"
+                "            'windows': {'primary': {'usedPercent': 7}}}\n",
+                encoding="utf-8",
+            )
+            codex = root / "codex"
+            codex.write_text("#!/bin/sh\nprintf 'Codex 02'\n", encoding="utf-8")
+            codex.chmod(0o700)
+            # Sahte havuz: yenileme çağrısını ve gördüğü kota dosyasını kaydeder.
+            pool = root / "havuz"
+            pool.write_text(
+                "#!/bin/sh\n"
+                'printf "%s|%s\\n" "$*" "$CLAUDE_HAVUZ_CODEX_02" >> "$CLAUDE_HAVUZ_DIR/havuz-acilan"\n'
+                'echo gürültü\n'
+                'exit 9\n',
+                encoding="utf-8",
+            )
+            pool.chmod(0o700)
+            output = root / "codex-02-availability.json"
+            env = {**os.environ, "CLAUDE_HAVUZ_DIR": str(root)}
+            (root / "state").write_text("available", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", SPEC.origin, "--probe", str(probe), "--pool", str(pool),
+                 "--output", str(output), "--", "exec", "-"],
+                capture_output=True, text=True, env=env, timeout=10,
+            )
+            # Yenileme hatası Codex çalışmasını bozmaz. Havuzun çıktısı karışmaz.
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "Codex 02")
+            saved = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(saved["state"], "available")
+            self.assertEqual(saved["windows"]["primary"]["usedPercent"], 7)
+            self.assertEqual(
+                (root / "havuz-acilan").read_text().splitlines(),
+                ["--doluluk-yaz|%s" % output],
+            )
+
+    def test_cikti_yolu_yoksa_havuz_yenilenmez(self):
+        calls = []
+        router.doluluk_yenile(None, Path("/yok/havuz"), {"state": "available"},
+                              runner=lambda *a, **k: calls.append(a))
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

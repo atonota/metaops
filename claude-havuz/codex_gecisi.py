@@ -8,9 +8,12 @@ Codex 01 is never probed and never opened.
 """
 
 import argparse
+import json
 import os
 import runpy
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,6 +22,41 @@ import codex_kopru  # noqa: E402
 # Paperclip's codex_local adapter marks a non-zero exit with this wording as
 # provider_quota. It is written only when Claude and Gemini are full too.
 QUOTA_MESSAGE = "You've hit your usage limit for Codex 02."
+
+
+def save_probe(path, result):
+    """Write the probe result atomically, like probe.py --output does."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".codex-02-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w") as handle:
+            json.dump(result, handle, indent=2)
+            handle.write("\n")
+        os.replace(temporary, str(path))
+    except BaseException:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def doluluk_yenile(output, pool, result, runner=subprocess.run):
+    """Refresh durum/doluluk.json through the pool (AJA-6240).
+
+    The probe result is saved to the file the pool reads, then the pool
+    rewrites doluluk.json. Any failure is ignored: the Codex run goes on and
+    nothing reaches stdout.
+    """
+    if output is None:
+        return
+    try:
+        save_probe(output, result)
+        env = dict(os.environ, CLAUDE_HAVUZ_CODEX_02=str(output))
+        runner([str(pool), "--doluluk-yaz"], env=env, stdin=subprocess.DEVNULL,
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    except Exception:
+        pass
 
 
 def run(probe, codex, fallback):
@@ -36,6 +74,9 @@ def main():
     parser.add_argument("--probe", required=True, type=Path)
     parser.add_argument("--pool", type=Path, default=Path(__file__).resolve().with_name("claude"),
                         help="Claude pool script (default: the one next to this file)")
+    parser.add_argument("--output", type=Path,
+                        help="Codex 02 probe file; when set, every start saves the probe "
+                             "result there and refreshes the pool's doluluk.json")
     parser.add_argument("args", nargs=argparse.REMAINDER)
     options = parser.parse_args()
     args = options.args[1:] if options.args[:1] == ["--"] else options.args
@@ -46,9 +87,10 @@ def main():
 
     def probe(account):
         result = probe_config["probe"](account)
-        if isinstance(result, dict) and result.get("account") == account:
-            return result
-        return {"state": "unknown"}
+        if not (isinstance(result, dict) and result.get("account") == account):
+            result = {"state": "unknown"}
+        doluluk_yenile(options.output, options.pool, result)
+        return result
 
     def codex():
         env = os.environ.copy()

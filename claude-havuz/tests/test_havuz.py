@@ -1992,6 +1992,18 @@ class Doluluk(PoolFixture):
         for alan in ("doluluk.json", "surum", "saglayici", "hesap", "durum", "acilis",
                      "acilis_metni", "oran", "oran_metni", "dolu_modeller", "CLAUDE_HAVUZ_CODEX_02"):
             self.assertIn(alan, bas)
+        self.assertIn("--doluluk-yaz", bas)
+
+    def test_doluluk_15_refresh_only_mode_opens_no_account(self):
+        """AJA-6240: Codex launchers refresh the file without starting a run."""
+        self.codex_yaz(used=7)
+        p = self.run_pool("--doluluk-yaz")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout, "")
+        self.assertEqual(self.records(), [])
+        _, s = self.doluluk()
+        self.assertEqual(s["codex-02"]["oran_metni"], "yüzde 7 kullanıldı")
+        self.assertEqual(s["claude-02"]["durum"], "açık")
 
 
 class DenemeKipi(PoolFixture):
