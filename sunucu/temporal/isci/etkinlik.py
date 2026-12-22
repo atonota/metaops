@@ -4,8 +4,10 @@ Each task gets its own folder under TQ_CALISMA_KOK. The agent's full output
 goes to cikti.log there and the parsed result to sonuc.json.
 """
 
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import time
 
@@ -56,14 +58,52 @@ def _agy_hazirla(istem, model):
     return ortam, args, None
 
 
-def ajan_calistir_yerel(gorev, hesap):
-    kuyruk.hesaplari_dogrula([hesap])
-    claude = _ayar("TQ_CLAUDE_BIN", os.path.join(EV, ".local/bin/claude"))
-    hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))
-    calisma_kok = _ayar("TQ_CALISMA_KOK", os.path.join(EV, "Developer/ajan-calisma/tq"))
+def _canli_pid(pid_yolu):
+    """PID of a still running agent from an earlier attempt, else None."""
+    try:
+        with open(pid_yolu) as f:
+            pid = int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return pid
+    return pid
 
-    klasor = os.path.join(calisma_kok, gorev["kimlik"].lower())
-    os.makedirs(klasor, exist_ok=True)
+
+def _bitmis_sonuc(log_yolu):
+    try:
+        with open(log_yolu, encoding="utf-8", errors="replace") as f:
+            return kuyruk.sonuc_oku(f.read())["tur"] in ("pr", "gereksiz", "engel")
+    except OSError:
+        return False
+
+
+def _devral(pid, baslangic):
+    while _canli_pid_mi(pid):
+        if _iptal_mi() or time.time() - baslangic > AZAMI_SURE:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+            break
+        _kalp_atisi()
+        time.sleep(KONTROL_SN)
+    return None
+
+
+def _canli_pid_mi(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok):
     istem = kuyruk.istem_yaz(gorev)
     model = kuyruk.agy_modeli(hesap)
     if model:
@@ -83,14 +123,14 @@ def ajan_calistir_yerel(gorev, hesap):
         girdi = istem
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
-    log_yolu = os.path.join(klasor, "cikti.log")
-    baslangic = time.time()
     with open(log_yolu, "w", encoding="utf-8") as log:
         log.write("# %s hesap=%s basladi=%s\n" % (gorev["kimlik"], hesap, time.strftime("%Y-%m-%d %H:%M:%S")))
         log.flush()
         proc = subprocess.Popen(
             args, cwd=klasor, env=ortam, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True
         )
+        with open(pid_yolu, "w") as f:
+            f.write(str(proc.pid))
         if girdi:
             proc.stdin.write(girdi)
         proc.stdin.close()
@@ -105,12 +145,38 @@ def ajan_calistir_yerel(gorev, hesap):
                 proc.wait()
                 break
             _kalp_atisi()
+    return proc.returncode
+
+
+def ajan_calistir_yerel(gorev, hesap):
+    kuyruk.hesaplari_dogrula([hesap])
+    claude = _ayar("TQ_CLAUDE_BIN", os.path.join(EV, ".local/bin/claude"))
+    hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))
+    calisma_kok = _ayar("TQ_CALISMA_KOK", os.path.join(EV, "Developer/ajan-calisma/tq"))
+
+    klasor = os.path.join(calisma_kok, gorev["kimlik"].lower())
+    os.makedirs(klasor, exist_ok=True)
+    pid_yolu = os.path.join(klasor, "ajan.pid")
+    log_yolu = os.path.join(klasor, "cikti.log")
+    baslangic = time.time()
+
+    eski_pid = _canli_pid(pid_yolu)
+    if eski_pid:
+        # A worker restart left this agent running. Wait for it instead of starting a second one.
+        donus_kodu = _devral(eski_pid, baslangic)
+    elif os.path.exists(pid_yolu) and _bitmis_sonuc(log_yolu):
+        # The orphan agent finished before this attempt. Use its result.
+        donus_kodu = None
+    else:
+        donus_kodu = _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(pid_yolu)
 
     with open(log_yolu, encoding="utf-8", errors="replace") as f:
         cikti = f.read()
     sonuc = kuyruk.sonuc_oku(cikti)
-    if proc.returncode not in (0, None) and sonuc["tur"] == "hata":
-        sonuc["ayrinti"] = "çıkış kodu %s. %s" % (proc.returncode, sonuc["ayrinti"])
+    if donus_kodu not in (0, None) and sonuc["tur"] == "hata":
+        sonuc["ayrinti"] = "çıkış kodu %s. %s" % (donus_kodu, sonuc["ayrinti"])
     sonuc["sure_dk"] = round((time.time() - baslangic) / 60, 1)
     sonuc["log"] = log_yolu
     with open(os.path.join(klasor, "sonuc.json"), "w", encoding="utf-8") as f:

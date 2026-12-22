@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -98,6 +99,45 @@ class EtkinlikTest(unittest.TestCase):
         self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
         self.assertEqual(args[args.index("--mode") + 1], "auto")
         self.assertIn("AJA-7", args[args.index("-p") + 1])
+
+    def test_calisan_ajani_devralir(self):
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        os.makedirs(klasor)
+        log = os.path.join(klasor, "cikti.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("# önceki deneme\n")
+        # The orphan agent is a grandchild, so it is not our zombie.
+        subprocess.run(
+            ["sh", "-c", "(sleep 1; echo 'TQ_SONUC: PR https://x/pull/3' >> \"$1\") >/dev/null 2>&1 & echo $! > \"$2\"",
+             "sh", log, os.path.join(klasor, "ajan.pid")],
+            check=True,
+        )
+        with mock.patch.object(etkinlik, "KONTROL_SN", 0.2):
+            sonuc = self.calistir("TQ_SONUC: GEREKSIZ yeni çalıştırma olmamalı")
+        self.assertEqual(sonuc["tur"], "pr")
+        self.assertEqual(sonuc["ayrinti"], "https://x/pull/3")
+        self.assertFalse(os.path.exists(os.path.join(klasor, "istem.txt")))
+        self.assertFalse(os.path.exists(os.path.join(klasor, "ajan.pid")))
+
+    def test_biten_yetim_ajanin_sonucunu_okur(self):
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        os.makedirs(klasor)
+        with open(os.path.join(klasor, "ajan.pid"), "w") as f:
+            f.write("999999")
+        with open(os.path.join(klasor, "cikti.log"), "w", encoding="utf-8") as f:
+            f.write("TQ_SONUC: PR https://x/pull/4\n")
+        sonuc = self.calistir("TQ_SONUC: GEREKSIZ yeni çalıştırma olmamalı")
+        self.assertEqual(sonuc["ayrinti"], "https://x/pull/4")
+        self.assertFalse(os.path.exists(os.path.join(klasor, "istem.txt")))
+
+    def test_olu_pid_yeni_calistirma_baslatir(self):
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        os.makedirs(klasor)
+        with open(os.path.join(klasor, "ajan.pid"), "w") as f:
+            f.write("999999")
+        with open(os.path.join(klasor, "cikti.log"), "w", encoding="utf-8") as f:
+            f.write("Failed to authenticate\n")
+        self.assertEqual(self.calistir("TQ_SONUC: GEREKSIZ zaten var")["tur"], "gereksiz")
 
     def test_kota(self):
         self.assertEqual(self.calistir("You've hit your limit · resets 5pm")["tur"], "kota")
