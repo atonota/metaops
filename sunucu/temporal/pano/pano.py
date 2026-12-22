@@ -110,6 +110,9 @@ def _e(metin):
 
 def _baslik(kimlik, basliklar):
     b = basliklar.get(kimlik)
+    if b is None and kimlik.endswith("-ci"):
+        ana = basliklar.get(kimlik[:-3])
+        b = "CI düzeltmesi: %s" % ana if ana else "CI düzeltmesi"
     return '<span class="kimlik">%s</span>%s' % (_e(kimlik), (" " + _e(b)) if b else "")
 
 
@@ -147,6 +150,8 @@ def sayfa(d, basliklar, prler, simdi):
         '<p class="soluk">Son okuma: %s. Sayfa her dakika kendini yeniler.</p>' % _e(tarih_yaz(simdi)),
         _durum_cumlesi(d),
         "<p>%d görevden %d görev bitti.</p>" % (toplam, biten),
+        "<p>Kalan görev sayısı %d. Bunlardan %d görev çalışıyor ve %d görev sırada bekliyor.</p>"
+        % (len(d.get("calisan") or []) + int(d.get("bekleyen") or 0), len(d.get("calisan") or []), int(d.get("bekleyen") or 0)),
         '<div class="cubuk" role="img" aria-label="Yüzde %d bitti"><span style="width:%d%%"></span></div>' % (yuzde, yuzde),
         '<ul class="sayilar">',
         "<li><b>%d</b>PR açıldı</li>" % sayilar.get("pr", 0),

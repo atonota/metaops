@@ -83,6 +83,16 @@ class SayfaTest(unittest.TestCase):
         self.assertIn("22 Aralık 2026 Salı, 13:40", h)
         self.assertIn("Kuyruk çalışıyor.", h)
 
+    def test_kalan_gorev_acik_yazilir(self):
+        h = self.sayfa()
+        # Remaining work is running plus waiting tasks.
+        self.assertIn("Kalan görev sayısı 186. Bunlardan 2 görev çalışıyor ve 184 görev sırada bekliyor.", h)
+
+    def test_ci_duzeltme_basligi(self):
+        d = durum(calisan=["AJA-1762-ci"])
+        h = self.sayfa(d)
+        self.assertIn("AJA-1762-ci</span> CI düzeltmesi: Vergi kabul denemesi", h)
+
     def test_pr_durumlari_gorunur(self):
         h = self.sayfa()
         self.assertIn("Birleşti", h)
