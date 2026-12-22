@@ -257,3 +257,29 @@ class YalnizCorecoreTest(unittest.TestCase):
             self.assertIn("Yalnız corecore yazılımını geliştir.", istem)
             self.assertIn("süreç, hesap, sunucu", istem)
             self.assertIn("TQ_SONUC: KAPSAM_DISI", istem)
+
+
+class ListeFarkiTest(unittest.TestCase):
+    def test_disaridakiler_cikar_eksik_backend_eklenir(self):
+        durum = {"bekleyen_kimlikler": ["AJA-1", "AJA-2", "AJA-5-ci"], "bilinen": ["AJA-1", "AJA-2", "AJA-5", "AJA-5-ci", "AJA-6"]}
+        hepsi = [
+            {"kimlik": "AJA-7", "baslik": "Sonra", "aciklama": "", "oncelik": "high"},
+            {"kimlik": "AJA-8", "baslik": "Önce", "aciklama": "", "oncelik": "low"},
+            {"kimlik": "AJA-9", "baslik": "Dışarı", "aciklama": "", "oncelik": "high"},
+            {"kimlik": "AJA-1", "baslik": "Var", "aciklama": "", "oncelik": "high"},
+        ]
+        siniflar = {
+            "AJA-1": {"karar": "backend", "mvp": "mvp"},
+            "AJA-2": {"karar": "disari", "mvp": "mvp"},
+            "AJA-5": {"karar": "disari", "mvp": "mvp"},
+            "AJA-7": {"karar": "backend", "mvp": "sonra"},
+            "AJA-8": {"karar": "backend", "mvp": "mvp"},
+            "AJA-9": {"karar": "disari", "mvp": "mvp"},
+        }
+        cikar, ekle = kuyruk.liste_farki(durum, hepsi, siniflar)
+        self.assertEqual(cikar, ["AJA-2", "AJA-5-ci"])
+        self.assertEqual([g["kimlik"] for g in ekle], ["AJA-8", "AJA-7"])
+
+    def test_sinifi_olmayan_bekleyen_cikar(self):
+        cikar, ekle = kuyruk.liste_farki({"bekleyen_kimlikler": ["AJA-3"], "bilinen": ["AJA-3"]}, [], {})
+        self.assertEqual((cikar, ekle), (["AJA-3"], []))

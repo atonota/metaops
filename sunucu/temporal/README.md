@@ -64,6 +64,8 @@ CI, PR açılınca GitHub'da çalışan otomatik denetimlerdir.
 
 `engel-kaldir` komutu engelde ya da hatada kalan görevleri yeniden sıraya koyar. Görev aynı kimlikle sıranın başına girer. Bu yüzden toplam görev sayısı artmaz. Görevin yeni sonucu eski engelin yerine geçer. Ajan istemine önceki engelin nedeni eklenir. Ajan kararı D-10 kuralına göre kendisi verir. Ajan sunucuya yine bağlanmaz.
 
+Proje sahibi 22 Aralık 2026 Salı günü kuyruğun yalnız corecore backend görevlerinden oluşmasını istedi. Her açık görev başlığı ve açıklamasıyla sınıflandırıldı. Sınıf dosyası her görev için iki bilgi tutar. Birincisi görevin backend olup olmadığıdır. İkincisi görevin MVP içinde mi, sonra mı yapılacağıdır. `liste-guncelle` komutu backend olmayan bekleyen görevi sıradan çıkarır. Çıkan görev toplama girmez.
+
 ProPR yalnız `propr` etiketi taşıyan PR'ı birleştirir. Bu yüzden işçi, ajanın açtığı her corecore PR'ına bu etiketi koyar. Etiket konamazsa sonuçta `etiket` alanı `false` olur. Bu durumda etiketi elle ekleyin.
 
 ## Kuyruk ne zaman durur
@@ -130,6 +132,7 @@ Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233
 - `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
 - `ci-duzelt --basliklar basliklar.json` denetimi düşen PR'lar için düzeltme görevi ekler.
 - `engel-kaldir [görev kimlikleri]` engelde ve hatada kalan görevleri yeniden sıraya koyar. Kimlik verilmezse hepsini koyar.
+- `liste-guncelle <döküm> <sınıflar> --proje <kimlik> [--uygula]` kuyrukta yalnız corecore backend görevlerini bırakır. Eksik backend görevlerini sıranın sonuna ekler. `--uygula` verilmezse komut yalnız farkı yazar.
 
 Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
 

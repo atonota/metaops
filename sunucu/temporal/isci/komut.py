@@ -116,6 +116,27 @@ async def engel_kaldir(a):
     print("%d görev yeniden sıraya girdi: %s" % (len(girdiler), " ".join(g["kimlik"] for g in girdiler)))
 
 
+async def liste_guncelle(a):
+    """Keep only tasks classified as corecore backend; add the missing ones at the end."""
+    with open(a.siniflar, encoding="utf-8") as f:
+        siniflar = json.load(f)
+    with open(a.dokum, encoding="utf-8") as f:
+        dokum = json.load(f)
+    hepsi = []
+    for proje in a.proje:
+        hepsi += kuyruk.gorev_sec(dokum, None if proje == "yok" else proje, sinif_suz=False)
+    hepsi.sort(key=lambda g: kuyruk.ONCELIK_SIRASI.get(g["oncelik"], 9))
+    c = await _istemci()
+    h = c.get_workflow_handle(KUYRUK_KIMLIGI)
+    d = await h.query("durum")
+    cikar, ekle = kuyruk.liste_farki(d, hepsi, siniflar)
+    print("Çıkacak %d görev: %s" % (len(cikar), " ".join(cikar)))
+    print("Eklenecek %d görev: %s" % (len(ekle), " ".join(g["kimlik"] for g in ekle)))
+    if a.uygula:
+        await h.signal("listeyi_guncelle", {"cikar": cikar, "ekle": ekle})
+        print("Kuyruk güncellendi.")
+
+
 async def bitir(a):
     c = await _istemci()
     await c.get_workflow_handle(KUYRUK_KIMLIGI).terminate(reason=a.neden)
@@ -144,6 +165,11 @@ def main(argv=None):
     s.add_argument("--basliklar", help="kimlik ve başlık eşlemesi olan JSON dosyası")
     s = alt.add_parser("engel-kaldir", help="Engelde ve hatada kalan görevleri engel notuyla yeniden sıraya koyar")
     s.add_argument("kimlikler", nargs="*", help="yalnız bu görevler (boşsa hepsi)")
+    s = alt.add_parser("liste-guncelle", help="Kuyrukta yalnız backend sayılan görevleri bırakır, eksikleri ekler")
+    s.add_argument("dokum")
+    s.add_argument("siniflar", help="kimlik: {karar, mvp} eşlemesi olan JSON dosyası")
+    s.add_argument("--proje", action="append", required=True, help="proje kimliği; projesiz görevler için 'yok'")
+    s.add_argument("--uygula", action="store_true", help="verilmezse yalnız farkı yazar")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")
     a = p.parse_args(argv)
@@ -152,7 +178,7 @@ def main(argv=None):
     if a.komut in ("duraklat", "devam", "durdur"):
         return asyncio.run(sinyal(a))
     islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
-             "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir}
+             "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir, "liste-guncelle": liste_guncelle}
     return asyncio.run(islev[a.komut](a))
 
 

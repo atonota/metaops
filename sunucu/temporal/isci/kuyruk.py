@@ -64,8 +64,11 @@ def sinif(baslik):
     return "gelistirme"
 
 
-def gorev_sec(dokum, proje_kimligi):
-    """Pick open development leaf tasks of one project, most urgent first."""
+def gorev_sec(dokum, proje_kimligi, sinif_suz=True):
+    """Pick open development leaf tasks of one project, most urgent first.
+
+    With sinif_suz=False the title rule is skipped and every open leaf task is returned.
+    """
     ustler = {g.get("parentId") for g in dokum if g.get("parentId")}
     secilen = [
         g
@@ -73,7 +76,7 @@ def gorev_sec(dokum, proje_kimligi):
         if g.get("projectId") == proje_kimligi
         and g.get("status") in ACIK_DURUMLAR
         and g.get("id") not in ustler
-        and sinif(g.get("title", "")) == "gelistirme"
+        and (not sinif_suz or sinif(g.get("title", "")) == "gelistirme")
     ]
     secilen.sort(key=lambda g: (ONCELIK_SIRASI.get(g.get("priority"), 9), g.get("issueNumber") or 0))
     return [
@@ -225,3 +228,24 @@ def duzeltme_gorevleri(sonuclar, kirmizi_urller, basliklar, depo=None):
             {"kimlik": kimlik + "-ci", "baslik": basliklar.get(kimlik, ""), "aciklama": "", "oncelik": "high", "duzelt_pr": url}
         )
     return gorevler
+
+
+def _ana_kimlik(kimlik):
+    return kimlik[:-3] if kimlik.endswith("-ci") else kimlik
+
+
+def liste_farki(durum, hepsi, siniflar):
+    """Waiting tasks to take out and backend tasks to add.
+
+    siniflar maps a task id to {"karar": "backend" or "disari", "mvp": "mvp" or "sonra"}.
+    Only a task classified "backend" stays; a fix task follows its main task.
+    New backend tasks keep the order of hepsi, MVP tasks first.
+    """
+    def backend_mi(kimlik):
+        return (siniflar.get(_ana_kimlik(kimlik)) or {}).get("karar") == "backend"
+
+    cikar = [k for k in durum["bekleyen_kimlikler"] if not backend_mi(k)]
+    bilinen = set(durum["bilinen"])
+    yeni = [g for g in hepsi if g["kimlik"] not in bilinen and backend_mi(g["kimlik"])]
+    yeni.sort(key=lambda g: siniflar[g["kimlik"]].get("mvp") == "sonra")
+    return cikar, yeni

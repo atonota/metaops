@@ -185,6 +185,26 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         tekrar = ajan.gorev_kayit[1]
         self.assertEqual((tekrar["baslik"], tekrar["engel"]), ("İş 1", "PR #5 bekleniyor"))
 
+    async def test_liste_yalniz_istenen_gorevlerle_guncellenir(self):
+        # Owner, 22 Aralık 2026: the queue holds only corecore backend tasks.
+        kapi = asyncio.Event()
+        ajan = SahteAjan(bekle=kapi)
+        worker, veri = await self.calistir(ajan, girdi(4, hesaplar=("02",)))
+        async with worker:
+            h = await self.baslat(veri)
+            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            yeni = [{"kimlik": "AJA-9", "baslik": "Yeni", "aciklama": "", "oncelik": "low"}]
+            await h.signal(
+                akis.KuyrukAkisi.listeyi_guncelle,
+                {"cikar": ["AJA-1", "AJA-3", "AJA-404"], "ekle": yeni + [{"kimlik": "AJA-2", "baslik": "x"}]},
+            )
+            d = await durum_bekle(h, lambda d: d["toplam"] == 4)
+            self.assertEqual((d["bekleyen"], d["cikarilan"]), (3, 1))
+            kapi.set()
+            sonuc = await h.result()
+        self.assertEqual(sonuc["toplam"], 4)
+        self.assertEqual([k for k, _ in ajan.cagrilar], ["AJA-1", "AJA-2", "AJA-4", "AJA-9"])
+
     async def test_ayni_gorev_iki_kez_eklenmez(self):
         kapi = asyncio.Event()
         ajan = SahteAjan(bekle=kapi)

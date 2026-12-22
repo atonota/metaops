@@ -33,6 +33,7 @@ class KuyrukAkisi:
         self.sinir = 5
         self.duraklatma_nedeni = None
         self.durdur_istendi = False
+        self.cikarilan = set()  # indexes of tasks taken out of the list
 
     @workflow.run
     async def run(self, girdi):
@@ -150,6 +151,30 @@ class KuyrukAkisi:
             self.bekleyen.appendleft(i)
 
     @workflow.signal
+    def listeyi_guncelle(self, girdi):
+        """Take waiting tasks out of the list and append new tasks at the end.
+
+        A running or finished task is not taken out. A known task id is not added again.
+        Taken-out tasks do not count in the total.
+        """
+        cikar = set(girdi.get("cikar") or [])
+        if cikar:
+            kalan = deque()
+            for i in self.bekleyen:
+                if self.gorevler[i]["kimlik"] in cikar:
+                    self.cikarilan.add(i)
+                else:
+                    kalan.append(i)
+            self.bekleyen = kalan
+        bilinen = {g["kimlik"] for g in self.gorevler}
+        for g in girdi.get("ekle") or []:
+            if g["kimlik"] in bilinen:
+                continue
+            bilinen.add(g["kimlik"])
+            self.gorevler.append(g)
+            self.bekleyen.append(len(self.gorevler) - 1)
+
+    @workflow.signal
     def hesap_ekle(self, hesap):
         if hesap not in self.hesaplar:
             self.hesaplar.append(hesap)
@@ -168,7 +193,10 @@ class KuyrukAkisi:
     @workflow.query
     def durum(self):
         return {
-            "toplam": len(self.gorevler),
+            "toplam": len(self.gorevler) - len(self.cikarilan),
+            "cikarilan": len(self.cikarilan),
+            "bekleyen_kimlikler": [self.gorevler[i]["kimlik"] for i in self.bekleyen],
+            "bilinen": [g["kimlik"] for g in self.gorevler],
             "bekleyen": len(self.bekleyen),
             "calisan": sorted(self.gorevler[i]["kimlik"] for i, _ in self.calisan.values()),
             "calisan_ayrinti": [
