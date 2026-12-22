@@ -28,7 +28,7 @@ PAKETLER = {
     ),
 }
 IKONLAR = (
-    "arrow-square-out caret-down chart-donut chart-line-up check-circle circle-notch clock cpu flag-checkered "
+    "arrow-clockwise arrow-square-out caret-down chart-donut chart-line-up check-circle circle-notch clock cpu flag-checkered "
     "git-merge git-pull-request hourglass-medium list-checks pause-circle play-circle prohibit queue recycle "
     "spinner-gap stop-circle warning-circle x-circle"
 ).split()

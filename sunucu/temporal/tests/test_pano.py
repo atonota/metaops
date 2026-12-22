@@ -95,10 +95,9 @@ class SayfaTest(unittest.TestCase):
         self.assertIn("22 Aralık 2026 Salı, 13:40", h)
         self.assertIn("Kuyruk çalışıyor.", h)
 
-    def test_kalan_gorev_acik_yazilir(self):
-        h = self.sayfa()
-        # Remaining work is running plus waiting tasks.
-        self.assertIn("Kalan görev sayısı 186. Bunlardan 2 görev çalışıyor ve 184 görev sırada bekliyor.", h)
+    def test_kalan_cumlesi_yok(self):
+        # The owner asked to remove this sentence; the cards show the same numbers.
+        self.assertNotIn("Kalan görev sayısı", self.sayfa())
 
     def test_genel_durum_kartlari(self):
         h = self.sayfa()
@@ -162,6 +161,21 @@ class SayfaTest(unittest.TestCase):
         self.assertIn('id="yenileme"', h)
         self.assertIn("Otomatik yenilemeyi durdur", h)
         self.assertIn('<noscript><meta http-equiv="refresh" content="60"></noscript>', h)
+
+    def test_ana_ekranda_cekerek_yenileme(self):
+        h = self.sayfa()
+        self.assertIn('id="cekme"', h)
+        self.assertIn("display-mode: standalone", pano.CEKME_JS)
+        self.assertIn("navigator.standalone", pano.CEKME_JS)
+        self.assertIn("location.reload()", pano.CEKME_JS)
+        self.assertIn("'%s'" % pano.betik_ozeti(pano.CEKME_JS), pano.CSP)
+        self.assertIn('<meta name="apple-mobile-web-app-title" content="Görev kuyruğu">', h)
+        # The pull indicator follows the motion tokens and honours reduced motion.
+        self.assertRegex(pano.CSS, r"\.cekme \{[^}]*transition: transform var\(--sure-cekme\) var\(--egri\)")
+        self.assertRegex(pano.CSS, r"prefers-reduced-motion: reduce\) \{[^}]*\.cekme \{ transition-duration: 1ms")
+
+    def test_hata_sayfasinda_da_cekerek_yenileme(self):
+        self.assertIn('id="cekme"', pano.hata_sayfasi("x", SIMDI))
 
     def test_csp_ozetle_ve_dar(self):
         self.assertNotIn("script-src 'self' 'unsafe-inline'", pano.CSP)
@@ -333,6 +347,11 @@ class BurndownTest(unittest.TestCase):
         h = pano.sayfa(self.durum(), {}, {}, SIMDI)
         self.assertIn('id="grafik-burndown"', h)
         self.assertIn("Burndown", h)
+        self.assertNotIn("Burndown, kalan işin", h)
+        # Progress ring and burndown share one card.
+        kart = re.search(r'<section class="ilerleme".*?</section>', h, re.S).group(0)
+        self.assertIn('id="grafik-ilerleme"', kart)
+        self.assertIn('id="grafik-burndown"', kart)
         self.assertIn("Bu hızla kalan görevler yaklaşık 22 Aralık 2026 Salı, 19:40 sularında biter.", h)
         self.assertIn("Son 3 saatte saatte ortalama 1 görev bitti.", h)
         self.assertIn("son 3 saatteki hızın sürmesini varsayar", h)

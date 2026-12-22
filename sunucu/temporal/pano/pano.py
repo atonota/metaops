@@ -76,7 +76,7 @@ CSS = """
   --boy-ikon: 1.5rem; --boy-grafik: 260px; --boy-grafik-ilerleme: 220px;
   --boy-grafik-yazi: 14px; --boy-grafik-buyuk: 32px; --kalinlik-halka: 18px; --yaricap-cubuk: 8px;
   --zemin-ikon: rgba(255, 255, 255, 0.7); --bosluk-hap: 0.125rem 0.75rem;
-  --sure-grafik: 600ms; --egri: cubic-bezier(.65, 0, .35, 1);
+  --sure-grafik: 600ms; --sure-cekme: 200ms; --egri: cubic-bezier(.65, 0, .35, 1);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--yuzey); color: var(--murekkep); font-family: var(--yazi);
@@ -113,6 +113,10 @@ p { margin: 0 0 var(--bosluk-2); }
 .ilerleme { display: grid; gap: var(--bosluk-2); align-items: center; background: var(--yuzey-kart);
   border-radius: var(--yaricap); box-shadow: var(--golge); padding: var(--bosluk-2); margin-top: var(--bosluk-3); }
 .ilerleme .grafik { height: var(--boy-grafik-ilerleme); }
+.ilerleme .bd .grafik { height: var(--boy-grafik); }
+.ilerleme .halka { text-align: center; }
+.ilerleme .halka p, .ilerleme .bd-metin p:last-of-type { margin-bottom: 0; }
+.ilerleme .bd { min-width: 0; }
 .cubuk { height: 0.75rem; background: var(--pastel-gri); }
 .cubuk > span { display: block; height: 100%; background: var(--koyu-nane); }
 .kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--bosluk-2);
@@ -122,12 +126,11 @@ p { margin: 0 0 var(--bosluk-2); }
 .kart-ikon { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center;
   border-radius: var(--yaricap-hap); background: var(--zemin-ikon); }
 .kart b { font-size: var(--boy-sayi); line-height: 1.1; }
-.burndown { margin-bottom: var(--bosluk-2); }
-.burndown .grafik { height: var(--boy-grafik); }
 .grafikler { display: grid; gap: var(--bosluk-2); grid-template-columns: 1fr; }
 .panel { background: var(--yuzey-kart); border-radius: var(--yaricap); box-shadow: var(--golge);
   padding: var(--bosluk-2); min-width: 0; }
 .panel .grafik { height: var(--boy-grafik); }
+.grafik { overflow: hidden; }
 .liste { list-style: none; margin: 0; padding: 0; background: var(--yuzey-kart); border-radius: var(--yaricap);
   box-shadow: var(--golge); }
 .liste > li { padding: var(--bosluk-2); display: flex; gap: var(--bosluk-2); align-items: flex-start; }
@@ -165,12 +168,21 @@ a:focus, summary:focus, .dugme:focus { outline: none; }
   [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible {
     outline: 2px solid CanvasText; }
 }
+.cekme { position: fixed; top: max(var(--bosluk-1), env(safe-area-inset-top)); left: 50%; z-index: 10;
+  display: flex; align-items: center; gap: var(--bosluk-1); padding: var(--bosluk-1) var(--bosluk-2);
+  border-radius: var(--yaricap-hap); background: var(--yuzey-kart); box-shadow: var(--golge);
+  font-size: var(--boy-kucuk); font-weight: 600; pointer-events: none;
+  transform: translate(-50%, -160%); transition: transform var(--sure-cekme) var(--egri); }
+.cekme[data-surukleniyor] { transition: none; }
+.cekme .ikon { color: var(--koyu-gok); }
 @media (prefers-reduced-motion: reduce) {
+  .cekme { transition-duration: 1ms; }
   summary .ok { transition-duration: 1ms; }
 }
 @media (min-width: 720px) {
   .ust { flex-direction: row; align-items: flex-end; justify-content: space-between; }
   .ilerleme { grid-template-columns: 240px 1fr; }
+  .ilerleme .bd-metin { grid-column: 1 / -1; }
   .grafikler { grid-template-columns: 1fr 1fr; }
   .grafikler .genis { grid-column: 1 / -1; }
 }
@@ -264,6 +276,11 @@ document.addEventListener('DOMContentLoaded', function () {
       { name: 'Tahmin', type: 'line', data: bd.tahmin, connectNulls: false, symbol: 'none',
         lineStyle: { width: 3, type: 'dashed', color: renk('seftali') }, itemStyle: { color: renk('seftali') } }
     ] });
+  /* Resize each chart with its own box, so a rotated phone never scrolls sideways. */
+  if (window.ResizeObserver) {
+    var izleyici = new ResizeObserver(function () { grafikler.forEach(function (g) { g.resize(); }); });
+    grafikler.forEach(function (g) { izleyici.observe(g.getDom()); });
+  }
   window.addEventListener('resize', function () { grafikler.forEach(function (g) { g.resize(); }); });
 });
 """
@@ -290,6 +307,46 @@ YENILEME_JS = """
     if (etkin && etkin !== document.body && etkin !== dugme) return;
     location.reload();
   }, 60000);
+})();
+"""
+
+
+# Pull to refresh for the iPhone home-screen app. Safari's own gesture does not
+# work there. The browser tab keeps Safari's gesture, so this runs only standalone.
+CEKME_JS = """
+(function () {
+  var ayri = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+  var kutu = document.getElementById('cekme');
+  if (!ayri || !kutu) return;
+  var yazi = kutu.lastChild, esik = 100, bas = null, fark = 0;
+  function konum(px) { kutu.style.transform = 'translate(-50%, calc(-160% + ' + px + 'px))'; }
+  document.addEventListener('touchstart', function (e) {
+    if (window.scrollY > 0 || e.touches.length !== 1) { bas = null; return; }
+    bas = e.touches[0].clientY; fark = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (bas === null) return;
+    fark = e.touches[0].clientY - bas;
+    kutu.setAttribute('data-surukleniyor', '');
+    if (fark <= 0) { kutu.style.transform = ''; return; }
+    konum(Math.min(fark, esik) * 0.9);
+    yazi.textContent = fark > esik ? 'Yenilemek için bırakın' : 'Yenilemek için çekin';
+  }, { passive: true });
+  function bitir() {
+    if (bas === null) return;
+    bas = null;
+    kutu.removeAttribute('data-surukleniyor');
+    if (fark > esik) {
+      yazi.textContent = 'Yenileniyor';
+      konum(esik * 0.9);
+      location.reload();
+    } else {
+      kutu.style.transform = '';
+    }
+  }
+  document.addEventListener('touchend', bitir);
+  document.addEventListener('touchcancel', bitir);
 })();
 """
 
@@ -534,8 +591,13 @@ def _iskelet(govde, grafik_veri=None):
         '<!doctype html><html lang="tr"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<noscript><meta http-equiv="refresh" content="60"></noscript>'
-        "<title>Görev kuyruğu</title><style>%s</style></head><body><main>%s</main>"
-        "<script>%s</script><script>%s</script>%s</body></html>" % (CSS, govde, KLAVYE_JS, YENILEME_JS, grafik)
+        '<meta name="apple-mobile-web-app-title" content="Görev kuyruğu">'
+        '<meta name="theme-color" content="#f7f5f0">'
+        "<title>Görev kuyruğu</title><style>%s</style></head><body>"
+        '<div class="cekme" id="cekme" role="status" aria-live="polite">%s<span>Yenilemek için çekin</span></div>'
+        "<main>%s</main>"
+        "<script>%s</script><script>%s</script><script>%s</script>%s</body></html>"
+        % (CSS, ikon("arrow-clockwise"), govde, KLAVYE_JS, YENILEME_JS, CEKME_JS, grafik)
     )
 
 
@@ -600,6 +662,21 @@ def sayfa(d, basliklar, prler, simdi):
     kalan = calisan_sayisi + bekleyen
     birlesen = birlesen_sayisi(sonuclar, prler)
     renk, ikon_adi, durum_metni, durum_ayrinti = _bant(d)
+    bos_grafik = '<p class="soluk">Grafik bu tarayıcıda çizilemedi. Sayılar aşağıdaki listededir.</p>'
+    bd = gv["burndown"]
+    if bd["bitis"]:
+        bd_metin = (
+            "<p>Şu an %d görev kaldı. Son 3 saatte saatte ortalama %s görev bitti.</p>"
+            "<p>Bu hızla kalan görevler yaklaşık %s sularında biter.</p>"
+            '<p class="soluk">Bu tahmin son 3 saatteki hızın sürmesini varsayar. '
+            "Hesapların kotası dolarsa ya da kuyruk durursa bitiş gecikir.</p>"
+            % (bd["simdiki"], ("%g" % bd["hiz"]).replace(".", ","), _e(bd["bitis"]))
+        )
+    else:
+        bd_metin = "<p>Şu an %d görev kaldı. Son 3 saatte görev bitmedi. Bu yüzden bitiş tahmini yok.</p>" % bd["simdiki"]
+    bd_satir = [
+        "%s: %d görev kaldı" % (e, k) for e, k in zip(bd["etiketler"], bd["kalan"]) if k is not None
+    ]
 
     p = [
         '<header class="ust"><div><h1>Görev kuyruğu</h1>'
@@ -610,12 +687,15 @@ def sayfa(d, basliklar, prler, simdi):
         % (ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle")),
         '<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
         % (renk, ikon(ikon_adi), _e(durum_metni), _e(durum_ayrinti)),
-        '<section class="ilerleme" aria-label="İlerleme">'
-        '<div class="grafik" id="grafik-ilerleme" role="img" aria-label="Yüzde %d bitti">'
+        '<section class="ilerleme" aria-label="İlerleme ve burndown">'
+        '<div class="halka"><div class="grafik" id="grafik-ilerleme" role="img" aria-label="Yüzde %d bitti">'
         '<div class="cubuk"><span style="width:%d%%"></span></div></div>'
-        "<div><p><b>%d görevden %d görev bitti.</b></p>"
-        "<p>Kalan görev sayısı %d. Bunlardan %d görev çalışıyor ve %d görev sırada bekliyor.</p></div></section>"
-        % (yuzde, yuzde, toplam, biten, kalan, calisan_sayisi, bekleyen),
+        "<p><b>%d görevden %d görev bitti.</b></p></div>"
+        '<div class="bd"><h3>Burndown: saat saat kalan görev</h3>'
+        '<div class="grafik" id="grafik-burndown" role="img" aria-label="Saat saat kalan görev ve bitiş tahmini">%s</div>'
+        "</div>"
+        '<div class="bd-metin">%s%s</div></section>'
+        % (yuzde, yuzde, toplam, biten, bos_grafik, bd_metin, _veri_listesi(bd_satir)),
         "<h2>%sGenel durum</h2>" % ikon("list-checks"),
         '<ul class="kartlar">',
         _kart("toplam", toplam, "Toplam", "gri", "list-checks"),
@@ -640,28 +720,6 @@ def sayfa(d, basliklar, prler, simdi):
     saat_satir = [
         "%s: %d görev" % (s, n) for s, n in zip(gv["saatlik"]["saatler"], gv["saatlik"]["degerler"]) if n
     ]
-    bos_grafik = '<p class="soluk">Grafik bu tarayıcıda çizilemedi. Sayılar aşağıdaki listededir.</p>'
-    bd = gv["burndown"]
-    if bd["bitis"]:
-        bd_metin = (
-            "<p>Şu an %d görev kaldı. Son 3 saatte saatte ortalama %s görev bitti.</p>"
-            "<p>Bu hızla kalan görevler yaklaşık %s sularında biter.</p>"
-            '<p class="soluk">Bu tahmin son 3 saatteki hızın sürmesini varsayar. '
-            "Hesapların kotası dolarsa ya da kuyruk durursa bitiş gecikir.</p>"
-            % (bd["simdiki"], ("%g" % bd["hiz"]).replace(".", ","), _e(bd["bitis"]))
-        )
-    else:
-        bd_metin = "<p>Şu an %d görev kaldı. Son 3 saatte görev bitmedi. Bu yüzden bitiş tahmini yok.</p>" % bd["simdiki"]
-    bd_satir = [
-        "%s: %d görev kaldı" % (e, k) for e, k in zip(bd["etiketler"], bd["kalan"]) if k is not None
-    ]
-    p.append(
-        '<section class="panel genis burndown"><h3>Burndown: saat saat kalan görev</h3>'
-        '<p class="soluk">Burndown, kalan işin zamanla nasıl azaldığını gösterir. '
-        "Düz çizgi gerçek kalan görevdir. Kesikli çizgi tahmindir.</p>"
-        '<div class="grafik" id="grafik-burndown" role="img" aria-label="Saat saat kalan görev ve bitiş tahmini">%s</div>'
-        "%s%s</section>" % (bos_grafik, bd_metin, _veri_listesi(bd_satir))
-    )
     p.append(
         '<div class="grafikler">'
         '<section class="panel"><h3>Sonuçların dağılımı</h3>'
@@ -767,7 +825,7 @@ GITHUB_SURE = 300
 CSP = (
     "default-src 'none'; script-src 'self' %s; style-src 'unsafe-inline'; img-src data:; font-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS))
+    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS))
 )
 KUYRUK_ZAMAN_ASIMI = 10
 

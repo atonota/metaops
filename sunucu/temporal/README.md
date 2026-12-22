@@ -140,6 +140,7 @@ Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` ç
 - Sayfa grafikleri ECharts ile çizer. İkonlar Phosphor ikon setindendir.
 - Sayfa Outfit yazı tipini de kendisi sunar. ECharts Apache-2.0, Phosphor MIT, Outfit OFL-1.1 lisanslıdır.
 - Üç paket derleme sırasında npm'den indirilir. Derleme, paketin SHA-256 özeti tutmazsa durur.
+- iPhone ana ekranına eklenen sayfada aşağı çekince sayfa yenilenir. Safari'nin kendi hareketi orada çalışmaz. Bu yüzden sayfa bu hareketi kendisi sağlar.
 - Okur bir bölümü açtıysa ya da klavyeyle geziniyorsa sayfa kendini yenilemez. "Otomatik yenilemeyi durdur" düğmesi yenilemeyi kapatır.
 - Sayfa başka bir siteye istek göndermez. Grafik kitaplığı ve ikonlar aynı kapsayıcıdan gelir.
 
