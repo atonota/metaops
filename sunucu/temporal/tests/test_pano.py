@@ -289,6 +289,55 @@ class GrafikVerisiTest(unittest.TestCase):
         self.assertNotIn("<", pano.json_gom({"a": "</script><b>"}))
 
 
+class BurndownTest(unittest.TestCase):
+    def durum(self):
+        d = durum(toplam=10, sayilar={"pr": 4})
+        d["sonuclar"] = {
+            "A1": {"tur": "pr", "bitti": "2026-12-22T10:10:00+03:00"},
+            "A2": {"tur": "pr", "bitti": "2026-12-22T11:20:00+03:00"},
+            "A3": {"tur": "pr", "bitti": "2026-12-22T12:30:00+03:00"},
+            "A4": {"tur": "pr", "bitti": "2026-12-22T13:05:00+03:00"},
+        }
+        return d
+
+    def test_kalan_saat_saat(self):
+        b = pano.burndown_verisi(self.durum(), SIMDI)
+        self.assertEqual(b["saatler"][:4], ["10:00", "11:00", "12:00", "13:00"])
+        self.assertEqual(b["kalan"][:4], [9, 8, 7, 6])
+
+    def test_tahmin_son_uc_saatin_hizi(self):
+        b = pano.burndown_verisi(self.durum(), SIMDI)
+        # Last 3 hours (11:00-13:59): 3 tasks, so 1 task per hour; 6 left means 6 more hours.
+        self.assertEqual(b["hiz"], 1.0)
+        self.assertEqual(b["saatler"][-1], "19:00")
+        self.assertEqual(b["tahmin"][3], 6)
+        self.assertEqual(b["tahmin"][-1], 0)
+        self.assertIsNone(b["tahmin"][0])
+        self.assertIsNone(b["kalan"][-1])
+        self.assertEqual(b["bitis"], "22 Aralık 2026 Salı, 19:40")
+
+    def test_hiz_yoksa_tahmin_yok(self):
+        d = durum(toplam=5, sayilar={})
+        d["sonuclar"] = {}
+        b = pano.burndown_verisi(d, SIMDI)
+        self.assertEqual(b["kalan"], [5])
+        self.assertIsNone(b["bitis"])
+
+    def test_tahmin_en_cok_iki_gun(self):
+        d = self.durum()
+        d["toplam"] = 1000
+        b = pano.burndown_verisi(d, SIMDI)
+        self.assertLessEqual(len(b["saatler"]), 4 + 48)
+
+    def test_sayfada_burndown(self):
+        h = pano.sayfa(self.durum(), {}, {}, SIMDI)
+        self.assertIn('id="grafik-burndown"', h)
+        self.assertIn("Burndown", h)
+        self.assertIn("Bu hızla kalan görevler yaklaşık 22 Aralık 2026 Salı, 19:40 sularında biter.", h)
+        self.assertIn("Son 3 saatte saatte ortalama 1 görev bitti.", h)
+        self.assertIn("son 3 saatteki hızın sürmesini varsayar", h)
+
+
 class StatikTest(unittest.TestCase):
     def test_yol(self):
         self.assertTrue(pano.statik_dosya("/static/echarts.min.js").endswith("echarts.min.js"))

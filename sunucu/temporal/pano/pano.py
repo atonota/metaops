@@ -122,6 +122,8 @@ p { margin: 0 0 var(--bosluk-2); }
 .kart-ikon { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center;
   border-radius: var(--yaricap-hap); background: var(--zemin-ikon); }
 .kart b { font-size: var(--boy-sayi); line-height: 1.1; }
+.burndown { margin-bottom: var(--bosluk-2); }
+.burndown .grafik { height: var(--boy-grafik); }
 .grafikler { display: grid; gap: var(--bosluk-2); grid-template-columns: 1fr; }
 .panel { background: var(--yuzey-kart); border-radius: var(--yaricap); box-shadow: var(--golge);
   padding: var(--bosluk-2); min-width: 0; }
@@ -246,6 +248,22 @@ document.addEventListener('DOMContentLoaded', function () {
       label: { show: true, position: 'top', fontSize: boy, color: t('--murekkep'),
         formatter: function (p) { return p.value ? p.value : ''; } },
       data: veri.saatlik.degerler }] });
+  var bd = veri.burndown;
+  ciz('grafik-burndown', { grid: { left: 8, right: 16, top: 40, bottom: 8, containLabel: true },
+    tooltip: Object.assign({ trigger: 'axis', formatter: function (ps) {
+      var i = ps[0].dataIndex, s = bd.etiketler[i];
+      ps.forEach(function (p) { if (p.value != null) s += '<br>' + p.seriesName + ': ' + p.value + ' görev'; });
+      return s; } }, ipucu),
+    legend: { top: 0, textStyle: yazi, itemWidth: 2 * boy, itemHeight: boy },
+    xAxis: { type: 'category', boundaryGap: false, data: bd.saatler, axisLabel: yazi, axisTick: { show: false } },
+    yAxis: { type: 'value', min: 0, minInterval: 1, axisLabel: yazi, splitLine: { lineStyle: { color: t('--cizgi') } } },
+    series: [
+      { name: 'Kalan', type: 'line', data: bd.kalan, connectNulls: false, symbolSize: 8,
+        lineStyle: { width: 3, color: renk('gok') }, itemStyle: { color: renk('gok') },
+        areaStyle: { color: t('--pastel-gok') } },
+      { name: 'Tahmin', type: 'line', data: bd.tahmin, connectNulls: false, symbol: 'none',
+        lineStyle: { width: 3, type: 'dashed', color: renk('seftali') }, itemStyle: { color: renk('seftali') } }
+    ] });
   window.addEventListener('resize', function () { grafikler.forEach(function (g) { g.resize(); }); });
 });
 """
@@ -380,6 +398,66 @@ def _diger(sayilar):
     return sum(n for tur, n in sayilar.items() if tur not in bilinen)
 
 
+HIZ_PENCERESI_SAAT = 3
+TAHMIN_SINIRI_SAAT = 48
+
+
+def burndown_verisi(d, simdi):
+    """Remaining tasks hour by hour, and a straight projection at the last 3 hours' speed.
+
+    The value of an hour is the number of tasks left at the end of that hour (or now,
+    for the current hour). The projection assumes the recent speed stays the same.
+    """
+    simdi = simdi.astimezone(TR)
+    toplam = int(d.get("toplam") or 0)
+    bitisler = []
+    zamansiz = 0
+    for v in (d.get("sonuclar") or {}).values():
+        an = _zaman_oku(v.get("bitti"))
+        if an is None:
+            zamansiz += 1
+        else:
+            bitisler.append(an.astimezone(TR))
+    bu_saat = simdi.replace(minute=0, second=0, microsecond=0)
+    ilk = min(bitisler).replace(minute=0, second=0, microsecond=0) if bitisler else bu_saat
+    gecmis = []
+    saat = ilk
+    while saat <= bu_saat:
+        gecmis.append(saat)
+        saat += timedelta(hours=1)
+
+    def kalan_an(an):
+        return toplam - zamansiz - sum(1 for b in bitisler if b < an)
+
+    kalan = [kalan_an(min(s + timedelta(hours=1), simdi + timedelta(seconds=1))) for s in gecmis]
+    simdiki = kalan[-1]
+    pencere = simdi - timedelta(hours=HIZ_PENCERESI_SAAT)
+    hiz = round(sum(1 for b in bitisler if pencere <= b <= simdi) / HIZ_PENCERESI_SAAT, 1)
+
+    gelecek, tahmin_gelecek = [], []
+    bitis = None
+    if hiz > 0 and simdiki > 0:
+        bitis = simdi + timedelta(hours=simdiki / hiz)
+        saat = bu_saat + timedelta(hours=1)
+        while len(gelecek) < TAHMIN_SINIRI_SAAT:
+            deger = max(0, round(simdiki - hiz * ((saat + timedelta(hours=1)) - simdi).total_seconds() / 3600))
+            gelecek.append(saat)
+            tahmin_gelecek.append(deger)
+            if deger == 0:
+                break
+            saat += timedelta(hours=1)
+    saatler = gecmis + gelecek
+    return {
+        "saatler": ["%02d:00" % s.hour for s in saatler],
+        "etiketler": [tarih_yaz(s) for s in saatler],
+        "kalan": kalan + [None] * len(gelecek),
+        "tahmin": [None] * (len(gecmis) - 1) + [simdiki] + tahmin_gelecek if gelecek else [None] * len(gecmis),
+        "hiz": hiz,
+        "simdiki": simdiki,
+        "bitis": tarih_yaz(bitis) if bitis else None,
+    }
+
+
 def grafik_verisi(d, prler, simdi):
     sayilar = d.get("sayilar") or {}
     sonuclar = d.get("sonuclar") or {}
@@ -415,6 +493,7 @@ def grafik_verisi(d, prler, simdi):
         "dagilim": dagilim,
         "hesaplar": hesaplar,
         "saatlik": {"saatler": ["%02d:00" % s.hour for s in saatler], "degerler": degerler},
+        "burndown": burndown_verisi(d, simdi),
     }
 
 
@@ -562,6 +641,27 @@ def sayfa(d, basliklar, prler, simdi):
         "%s: %d görev" % (s, n) for s, n in zip(gv["saatlik"]["saatler"], gv["saatlik"]["degerler"]) if n
     ]
     bos_grafik = '<p class="soluk">Grafik bu tarayıcıda çizilemedi. Sayılar aşağıdaki listededir.</p>'
+    bd = gv["burndown"]
+    if bd["bitis"]:
+        bd_metin = (
+            "<p>Şu an %d görev kaldı. Son 3 saatte saatte ortalama %s görev bitti.</p>"
+            "<p>Bu hızla kalan görevler yaklaşık %s sularında biter.</p>"
+            '<p class="soluk">Bu tahmin son 3 saatteki hızın sürmesini varsayar. '
+            "Hesapların kotası dolarsa ya da kuyruk durursa bitiş gecikir.</p>"
+            % (bd["simdiki"], ("%g" % bd["hiz"]).replace(".", ","), _e(bd["bitis"]))
+        )
+    else:
+        bd_metin = "<p>Şu an %d görev kaldı. Son 3 saatte görev bitmedi. Bu yüzden bitiş tahmini yok.</p>" % bd["simdiki"]
+    bd_satir = [
+        "%s: %d görev kaldı" % (e, k) for e, k in zip(bd["etiketler"], bd["kalan"]) if k is not None
+    ]
+    p.append(
+        '<section class="panel genis burndown"><h3>Burndown: saat saat kalan görev</h3>'
+        '<p class="soluk">Burndown, kalan işin zamanla nasıl azaldığını gösterir. '
+        "Düz çizgi gerçek kalan görevdir. Kesikli çizgi tahmindir.</p>"
+        '<div class="grafik" id="grafik-burndown" role="img" aria-label="Saat saat kalan görev ve bitiş tahmini">%s</div>'
+        "%s%s</section>" % (bos_grafik, bd_metin, _veri_listesi(bd_satir))
+    )
     p.append(
         '<div class="grafikler">'
         '<section class="panel"><h3>Sonuçların dağılımı</h3>'
