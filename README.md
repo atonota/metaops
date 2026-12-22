@@ -21,6 +21,7 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
 - `kurulum/canli-kurulum-kurali.md`: Depodaki dosyanın canlı kopyaya nasıl kurulacağını anlatır. Kuralın sahibi Team SAFe RM ajanıdır.
 - `claude-havuz/havuz-ayari-kurali.md`: Hangi hesabın yedek olduğunu ve ne zaman açılacağını anlatır. Kuralın sahibi Team SAFe RTE ajanıdır.
 - `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
+- `calisma-kopyalari/`: Çalışma kopyası temizliğinin tabloları. `aja-2381-tablo.md` frappesetup deposunun 117 kopyasını sınıflar.
 
 ## PR kararını okuma
 
