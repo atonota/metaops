@@ -48,6 +48,9 @@ class SonucOkuTest(unittest.TestCase):
         s = kuyruk.sonuc_oku("You've hit your limit · resets 5pm (Europe/Istanbul)")
         self.assertEqual(s["tur"], "kota")
 
+    def test_antigravity_kota_mesaji(self):
+        self.assertEqual(kuyruk.sonuc_oku("Error: RESOURCE_EXHAUSTED: quota exceeded")["tur"], "kota")
+
     def test_giris_suresi_dolmus(self):
         s = kuyruk.sonuc_oku("Failed to authenticate: this login reached its time limit and cannot be renewed.")
         self.assertEqual(s["tur"], "giris")
@@ -146,6 +149,12 @@ class HesapTest(unittest.TestCase):
     def test_bilinmeyen_hesap_reddedilir(self):
         with self.assertRaises(ValueError):
             kuyruk.hesaplari_dogrula(["06"])
+
+    def test_antigravity_hesaplari(self):
+        self.assertEqual(kuyruk.hesaplari_dogrula(["agy-opus", "agy-gemini"]), ["agy-opus", "agy-gemini"])
+        self.assertEqual(kuyruk.agy_modeli("agy-gemini"), "gemini-4-carbon-high")
+        self.assertEqual(kuyruk.agy_modeli("agy-opus"), "claude-opus-5-5-high")
+        self.assertIsNone(kuyruk.agy_modeli("02"))
 
     def test_izinli_hesaplar(self):
         self.assertEqual(kuyruk.hesaplari_dogrula(["02", "03", "04", "05"]), ["02", "03", "04", "05"])

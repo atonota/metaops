@@ -123,6 +123,18 @@ class KuyrukAkisi:
         self.ardisik_hata = 0
 
     @workflow.signal
+    def hesap_ekle(self, hesap):
+        if hesap not in self.hesaplar:
+            self.hesaplar.append(hesap)
+        self.dolu.discard(hesap)
+
+    @workflow.signal
+    def hesap_cikar(self, hesap):
+        if hesap in self.hesaplar:
+            self.hesaplar.remove(hesap)
+        self.dolu.discard(hesap)
+
+    @workflow.signal
     def durdur(self):
         self.durdur_istendi = True
 
@@ -134,6 +146,7 @@ class KuyrukAkisi:
             "calisan": sorted(self.gorevler[i]["kimlik"] for i, _ in self.calisan.values()),
             "sayilar": dict(Counter(s["tur"] for s in self.sonuclar.values())),
             "sonuclar": self.sonuclar,
+            "hesaplar": list(self.hesaplar),
             "dolu_hesaplar": sorted(self.dolu),
             "ardisik_hata": self.ardisik_hata,
             "duraklatma_nedeni": self.duraklatma_nedeni,

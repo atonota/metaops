@@ -6,14 +6,19 @@ No Temporal import here, so the workflow sandbox and the tests can load it.
 import json
 import re
 
-IZINLI_HESAPLAR = ("02", "03", "04", "05")
+# Antigravity slots use the turksab.yonetim Google account (never the default one).
+# Each slot is one model with its own quota.
+AGY_MODELLERI = {"agy-opus": "claude-opus-5-5-high", "agy-gemini": "gemini-4-carbon-high"}
+IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
 ACIK_DURUMLAR = ("todo", "backlog", "blocked", "in_progress", "in_review")
 ONCELIK_SIRASI = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ)\s*(.*)$", re.M)
 ENGEL_RE = re.compile(r"^\s*PROPR_BLOCKED:\s*(.*)$", re.M)
 LIMIT_RE = re.compile(
-    r"hit your (?:[\w-]+ )?limit|usage limit reached|out of (?:extra )?usage|limit reached", re.I
+    r"hit your (?:[\w-]+ )?limit|usage limit reached|out of (?:extra )?usage|limit reached|"
+    r"resource[_ ]exhausted|quota (?:exceeded|reached)",
+    re.I,
 )
 AUTH_RE = re.compile(
     r"failed to authenticate|invalid api key|not logged in|please run /login", re.I
@@ -84,8 +89,13 @@ def gorev_dosyasi_oku(yol, proje_kimligi):
         return gorev_sec(json.load(f), proje_kimligi)
 
 
+def agy_modeli(hesap):
+    """Model name for an Antigravity slot, None for a Claude account."""
+    return AGY_MODELLERI.get(hesap)
+
+
 def hesaplari_dogrula(hesaplar):
-    """Only accounts 02-05 may run agents. Account 01 is forbidden."""
+    """Only Claude 02-05 and the Antigravity slots may run agents. Account 01 is forbidden."""
     for h in hesaplar:
         if h not in IZINLI_HESAPLAR:
             raise ValueError("izinsiz hesap: %s" % h)

@@ -26,7 +26,15 @@ Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
 5. Ajan kendi dalını gönderir ve `main` dalına PR açar.
 6. PR'ı ProPR inceler ve birleştirir. Kuyruk ve ajan PR birleştirmez.
 
-Her hesap aynı anda tek görev yürütür. Yalnız 02, 03, 04 ve 05 hesapları kullanılır. Kod 01 hesabını reddeder.
+Her hesap aynı anda tek görev yürütür. Kod 01 hesabını reddeder. Şu hesaplar kullanılabilir:
+
+- Claude 02, 03, 04 ve 05 hesapları.
+- `agy-opus` Antigravity'de Claude Opus modelini kullanır.
+- `agy-gemini` Antigravity'de Gemini 4 Carbon modelini kullanır.
+
+İki Antigravity yuvası turksab.yonetim Google hesabını kullanır. Bu hesabın girişi ayrı bir ev klasöründedir. Varsayılan Google hesabı yasaktır ve kullanılmaz. Her modelin kotası ayrıdır.
+
+Antigravity ajanı git, gh ve Docker ayarlarını gerçek ev klasöründen alır. İşçi gh belirtecini ajana yalnız ortam değişkeniyle verir. Belirteç komut satırına yazılmaz.
 
 Ajanın son satırı sonucu söyler:
 
@@ -96,6 +104,8 @@ Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233
 - `devam` kuyruğu sürdürür. Kapanan hesapları da yeniden açar.
 - `durdur` yeni görev vermez. Çalışan görev bitince kuyruk kapanır.
 - `bitir` kuyruğu hemen sonlandırır.
+- `hesap-ekle <hesap>` çalışan kuyruğa hesap ekler. Örneğin `hesap-ekle agy-gemini` yazın.
+- `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
 
 Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
 

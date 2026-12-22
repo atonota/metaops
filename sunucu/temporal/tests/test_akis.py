@@ -127,6 +127,22 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sonuc["sayilar"], {"pr": 3})
         self.assertEqual(len(sonuc["dolu_hesaplar"]), 1)
 
+    async def test_hesap_eklenir_ve_cikarilir(self):
+        kapi = asyncio.Event()
+        ajan = SahteAjan(bekle=kapi)
+        worker, veri = await self.calistir(ajan, girdi(6, hesaplar=("02",)))
+        async with worker:
+            h = await self.baslat(veri)
+            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            await h.signal(akis.KuyrukAkisi.hesap_ekle, "agy-gemini")
+            await durum_bekle(h, lambda d: len(d["calisan"]) == 2)
+            await h.signal(akis.KuyrukAkisi.hesap_cikar, "02")
+            kapi.set()
+            sonuc = await h.result()
+        self.assertEqual(sonuc["sayilar"], {"pr": 6})
+        self.assertEqual(sonuc["hesaplar"], ["agy-gemini"])
+        self.assertEqual(sum(1 for _, hs in ajan.cagrilar if hs == "02"), 1)
+
     async def test_ardisik_hatada_durur(self):
         hata = {"tur": "hata", "ayrinti": "sonuç satırı yok"}
         plan = {"AJA-%d" % i: [hata] for i in range(1, 4)}

@@ -1,4 +1,4 @@
-"""Queue commands: hazirla, baslat, durum, duraklat, devam, durdur, bitir.
+"""Queue commands: hazirla, baslat, durum, duraklat, devam, durdur, bitir, hesap-ekle, hesap-cikar.
 
 Every command except hazirla needs TQ_TEMPORAL.
 """
@@ -64,6 +64,14 @@ async def sinyal(a):
     print("Gönderildi: %s" % a.komut)
 
 
+async def hesap(a):
+    kuyruk.hesaplari_dogrula([a.hesap])
+    c = await _istemci()
+    sinyal_adi = "hesap_ekle" if a.komut == "hesap-ekle" else "hesap_cikar"
+    await c.get_workflow_handle(KUYRUK_KIMLIGI).signal(sinyal_adi, a.hesap)
+    print("Gönderildi: %s %s" % (sinyal_adi, a.hesap))
+
+
 async def bitir(a):
     c = await _istemci()
     await c.get_workflow_handle(KUYRUK_KIMLIGI).terminate(reason=a.neden)
@@ -85,6 +93,9 @@ def main(argv=None):
     s.add_argument("--ayrinti", action="store_true")
     for ad in ("duraklat", "devam", "durdur"):
         alt.add_parser(ad)
+    for ad in ("hesap-ekle", "hesap-cikar"):
+        s = alt.add_parser(ad, help="Çalışan kuyruğa hesap ekler ya da çıkarır")
+        s.add_argument("hesap")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")
     a = p.parse_args(argv)
@@ -92,7 +103,8 @@ def main(argv=None):
         return hazirla(a)
     if a.komut in ("duraklat", "devam", "durdur"):
         return asyncio.run(sinyal(a))
-    return asyncio.run({"baslat": baslat, "durum": durum, "bitir": bitir}[a.komut](a))
+    islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap}
+    return asyncio.run(islev[a.komut](a))
 
 
 if __name__ == "__main__":

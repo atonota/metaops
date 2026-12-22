@@ -22,6 +22,19 @@ echo "$SAHTE_CIKTI"
 GOREV = {"kimlik": "AJA-7", "baslik": "İş", "aciklama": "Ayrıntı", "oncelik": "high"}
 
 
+SAHTE_AGY = """#!/bin/sh
+printf '%s\\0' "$@" > "$PWD/argumanlar.txt"
+echo "ev=$HOME"
+echo "gh=$GH_TOKEN"
+echo "git=$GIT_CONFIG_GLOBAL"
+echo "$SAHTE_CIKTI"
+"""
+
+SAHTE_GH = """#!/bin/sh
+test "$1 $2" = "auth token" && echo sahte-belirtec
+"""
+
+
 class EtkinlikTest(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -30,7 +43,15 @@ class EtkinlikTest(unittest.TestCase):
         with open(self.bin, "w") as f:
             f.write(SAHTE)
         os.chmod(self.bin, os.stat(self.bin).st_mode | stat.S_IEXEC)
+        for ad, icerik in (("agy", SAHTE_AGY), ("gh", SAHTE_GH)):
+            yol = os.path.join(kok, ad)
+            with open(yol, "w") as f:
+                f.write(icerik)
+            os.chmod(yol, os.stat(yol).st_mode | stat.S_IEXEC)
         self.ortam = {
+            "TQ_AGY_BIN": os.path.join(kok, "agy"),
+            "TQ_GH_BIN": os.path.join(kok, "gh"),
+            "TQ_AGY_EV": os.path.join(kok, "agy-ev"),
             "TQ_CLAUDE_BIN": self.bin,
             "TQ_HESAP_KOK": os.path.join(kok, "hesaplar"),
             "TQ_CALISMA_KOK": os.path.join(kok, "is"),
@@ -62,6 +83,21 @@ class EtkinlikTest(unittest.TestCase):
             args = f.read().split("\n")
         self.assertIn("-p", args)
         self.assertIn("--strict-mcp-config", args)
+
+    def test_antigravity_hesabi(self):
+        sonuc = self.calistir("TQ_SONUC: PR https://x/pull/5", hesap="agy-gemini")
+        self.assertEqual(sonuc["tur"], "pr")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        with open(os.path.join(klasor, "cikti.log"), encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("ev=" + self.ortam["TQ_AGY_EV"], log)
+        self.assertIn("gh=sahte-belirtec", log)
+        self.assertIn("git=" + os.path.join(os.path.expanduser("~"), ".gitconfig"), log)
+        with open(os.path.join(klasor, "argumanlar.txt"), encoding="utf-8") as f:
+            args = f.read().split("\0")
+        self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
+        self.assertEqual(args[args.index("--mode") + 1], "auto")
+        self.assertIn("AJA-7", args[args.index("-p") + 1])
 
     def test_kota(self):
         self.assertEqual(self.calistir("You've hit your limit · resets 5pm")["tur"], "kota")
