@@ -31,11 +31,11 @@ class Products(unittest.TestCase):
             self.assertIn(job["dal"], prompt)
             self.assertIn(job["kimlik"]+"-B", prompt)
             self.assertNotIn("geri al.", prompt)
-            self.assertNotIn("Paperclip", prompt)
+            self.assertIn("Ürün kodu", prompt)
         self.assertNotIn("corecore", kuyruk.istem_yaz(jobs[1]))
 
     def test_reject_legacy_and_index(self):
-        for sample in ([], [{"kimlik":"AJA-10"}], [{"form_id":"product_index"}],
+        for sample in ([], [{"kimlik":"OLD-10"}], [{"form_id":"product_index"}],
                        [form("CC-01")]*2):
             with self.assertRaises(ValueError):
                 urun.hazirla(sample)
@@ -49,10 +49,13 @@ class Products(unittest.TestCase):
         with self.assertRaises(ValueError):
             urun.depo("ID-01/..")
 
-    def test_repo_specific_repair(self):
-        url = "https://github.com/atonota/idpass/pull/45"
-        prompt = kuyruk.istem_yaz({"kimlik":"ID-45-ci", "baslik":"Onar", "duzelt_pr":url})
-        self.assertIn(url, prompt)
+    def test_repairs_never_create_new_jobs(self):
+        with self.assertRaises(ValueError):
+            urun.depo("ID-45-ci")
+        prompt = kuyruk.istem_yaz({"kimlik":"ID-45","baslik":"Onar"})
+        self.assertIn("aynı dala", prompt)
+        self.assertIn("task/id-45", prompt)
+        self.assertIn("GitHub issue",prompt)
         self.assertNotIn("corecore",prompt)
 
     def test_local_result(self):
@@ -88,3 +91,32 @@ class Products(unittest.TestCase):
         self.assertEqual(q.sonuclar["ID-12"]["tur"], "yerel")
         self.assertFalse(q._uyanmali())
         self.assertEqual(list(q.bekleyen), [1])
+
+
+class RetryCommands(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_check_reuses_known_id(self):
+        from unittest.mock import patch, Mock, AsyncMock
+        import komut
+        handle = Mock()
+        url = "https://github.com/atonota/corecore/pull/15"
+        handle.query = AsyncMock(return_value={"sonuclar":{
+            "CC-01":{"tur":"pr","ayrinti":url},
+            "CC-999":{"tur":"pr","ayrinti":url},
+            "ID-01":{"tur":"pr","ayrinti":url},
+            "CC-02":{"tur":"engel","ayrinti":"Aynı iş"},
+        }})
+        handle.signal = AsyncMock()
+        client = Mock()
+        client.get_workflow_handle.return_value = handle
+        with patch.object(komut,"_istemci",AsyncMock(return_value=client)), patch.object(komut,"_kirmizi_mi",return_value=True):
+            await komut.ci_duzelt(None)
+            handle.signal.assert_awaited_once_with("ci_duzelt",["CC-01"])
+            handle.signal.reset_mock()
+            await komut.engel_kaldir(Mock(kimlikler=[]))
+            handle.signal.assert_awaited_once_with("yeniden_dene",["CC-02"])
+
+    async def test_direct_workflow_injection(self):
+        import akis
+        from temporalio.exceptions import ApplicationError
+        with self.assertRaises(ApplicationError):
+            await akis.KuyrukAkisi().run({"gorevler":[{"kimlik":"CC-01","baslik":"Yeni görev"}]})

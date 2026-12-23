@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import kuyruk
 import urun
+import onayli
 
 KUYRUK_KIMLIGI = "agentix-urun-v1"
 
@@ -28,7 +29,16 @@ def oku(a):
         with open(path, encoding="utf-8") as f:
             items = json.load(f)
         forms.extend(items if isinstance(items, list) else [items])
-    return urun.hazirla(forms)
+    jobs = urun.hazirla(forms)
+    for form in forms:
+        onayli.form_dogrula(form)
+    seen = onayli.liste_dogrula(jobs)
+    if len(seen) != 1:
+        for prefix in ("ID-", "CC-"):
+            group = {k for k in onayli.PLAN if k.startswith(prefix)}
+            if group & seen and not group <= seen:
+                raise ValueError(f"Eksik görevler: {sorted(group-seen)}")
+    return jobs
 
 
 async def baslat(a):
@@ -88,29 +98,22 @@ async def ci_duzelt(a):
     c = await _istemci()
     h = c.get_workflow_handle(KUYRUK_KIMLIGI)
     d = await h.query("durum")
-    basliklar = {}
-    if a.basliklar:
-        with open(a.basliklar, encoding="utf-8") as f:
-            basliklar = json.load(f)
-    adaylar = [v["ayrinti"] for v in d["sonuclar"].values() if v.get("tur") == "pr"]
-    kirmizi = {u for u in adaylar if any(u.startswith("https://github.com/%s/pull/" % depo) for depo in urun.DEPOLAR.values()) and _kirmizi_mi(u)}
-    gorevler = kuyruk.duzeltme_gorevleri(d["sonuclar"], kirmizi, basliklar)
-    if gorevler:
-        await h.signal("gorev_ekle", gorevler)
-    print("%d düzeltme görevi eklendi: %s" % (len(gorevler), " ".join(g["kimlik"] for g in gorevler)))
+    kimlikler = [k for k,v in d["sonuclar"].items() if k in onayli.PLAN and v.get("tur") == "pr"
+                 and urun.pr_adresi(k,v["ayrinti"]) and _kirmizi_mi(v["ayrinti"])]
+    if kimlikler:
+        await h.signal("ci_duzelt", kimlikler)
+    print("Aynı görevde düzeltme", *kimlikler)
 
 
 async def engel_kaldir(a):
     c = await _istemci()
     h = c.get_workflow_handle(KUYRUK_KIMLIGI)
     d = await h.query("durum")
-    girdiler = kuyruk.yeniden_denenecekler(d["sonuclar"])
-    if a.kimlikler:
-        istenen = set(a.kimlikler)
-        girdiler = [g for g in girdiler if g["kimlik"] in istenen]
-    if girdiler:
-        await h.signal("yeniden_dene", girdiler)
-    print("%d görev yeniden sıraya girdi: %s" % (len(girdiler), " ".join(g["kimlik"] for g in girdiler)))
+    keys = [k for k,v in d["sonuclar"].items() if k in onayli.PLAN and v["tur"] in ("engel","hata")
+            and (not a.kimlikler or k in a.kimlikler)]
+    if keys:
+        await h.signal("yeniden_dene", keys)
+    print("Aynı kimlikle tekrar", *keys)
 
 
 async def bitir(a):
@@ -134,9 +137,8 @@ def main(argv=None):
     for ad in ("hesap-ekle", "hesap-cikar"):
         s = alt.add_parser(ad, help="Çalışan kuyruğa hesap ekler ya da çıkarır")
         s.add_argument("hesap")
-    s = alt.add_parser("ci-duzelt", help="Denetimi düşen ürün PR'ları için düzeltme görevi ekler")
-    s.add_argument("--basliklar", help="kimlik ve başlık eşlemesi olan JSON dosyası")
-    s = alt.add_parser("engel-kaldir", help="Engelde ve hatada kalan görevleri engel notuyla yeniden sıraya koyar")
+    s = alt.add_parser("ci-duzelt", help="Denetimi başarısız olan işi aynı kimlikle tekrar çalıştırır")
+    s = alt.add_parser("engel-kaldir", help="Engelde ve hatada kalan görevleri aynı kimlikle yeniden sıraya koyar")
     s.add_argument("kimlikler", nargs="*", help="yalnız bu görevler (boşsa hepsi)")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")

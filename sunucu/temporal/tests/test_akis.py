@@ -5,6 +5,8 @@ replaced by a fake one with the same name.
 """
 
 import asyncio
+import json
+from pathlib import Path
 import os
 import sys
 import unittest
@@ -52,7 +54,7 @@ class SahteAjan:
 
 
 def gorevler(n):
-    return [{"kimlik": "AJA-%d" % i, "baslik": "İş %d" % i, "aciklama": "", "oncelik": "high"} for i in range(1, n + 1)]
+    return json.loads(Path(__file__).with_name("ornek_isler.json").read_text())[:n]
 
 
 def girdi(n, hesaplar=("02", "03"), sinir=5):
@@ -107,7 +109,7 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_kota_dolunca_gorev_geri_doner_ve_kuyruk_durur(self):
         kota = {"tur": "kota", "ayrinti": "limit"}
-        ajan = SahteAjan(plan={"AJA-1": [kota], "AJA-2": [kota]})
+        ajan = SahteAjan(plan={"CC-01": [kota], "CC-02": [kota]})
         worker, veri = await self.calistir(ajan, girdi(3))
         async with worker:
             h = await self.baslat(veri)
@@ -117,11 +119,11 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
             await h.signal(akis.KuyrukAkisi.devam)
             sonuc = await h.result()
         self.assertEqual(sonuc["sayilar"]["pr"], 3)
-        self.assertEqual(sonuc["sonuclar"]["AJA-1"]["tur"], "pr")
+        self.assertEqual(sonuc["sonuclar"]["CC-01"]["tur"], "pr")
 
     async def test_giris_hatasi_hesabi_kapatir(self):
         giris = {"tur": "giris", "ayrinti": "Failed to authenticate"}
-        ajan = SahteAjan(plan={"AJA-1": [giris]})
+        ajan = SahteAjan(plan={"CC-01": [giris]})
         worker, veri = await self.calistir(ajan, girdi(3, hesaplar=("02", "03")))
         async with worker:
             h = await self.baslat(veri)
@@ -135,7 +137,7 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         worker, veri = await self.calistir(ajan, girdi(6, hesaplar=("02",)))
         async with worker:
             h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            await durum_bekle(h, lambda d: d["calisan"] == ["CC-01"])
             await h.signal(akis.KuyrukAkisi.hesap_ekle, "agy-gemini")
             await durum_bekle(h, lambda d: len(d["calisan"]) == 2)
             await h.signal(akis.KuyrukAkisi.hesap_cikar, "02")
@@ -145,77 +147,19 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sonuc["hesaplar"], ["agy-gemini"])
         self.assertEqual(sum(1 for _, hs in ajan.cagrilar if hs == "02"), 1)
 
-    async def test_gorev_eklenir_ve_once_yurur(self):
-        kapi = asyncio.Event()
-        ajan = SahteAjan(bekle=kapi)
-        worker, veri = await self.calistir(ajan, girdi(3, hesaplar=("02",)))
-        async with worker:
-            h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
-            yeni = [{"kimlik": "AJA-9-ci", "baslik": "Düzelt", "aciklama": "", "oncelik": "high"}]
-            await h.signal(akis.KuyrukAkisi.gorev_ekle, yeni)
-            await durum_bekle(h, lambda d: d["toplam"] == 4)
-            kapi.set()
-            sonuc = await h.result()
-        self.assertEqual(sonuc["sayilar"], {"pr": 4})
-        self.assertEqual([k for k, _ in ajan.cagrilar][:2], ["AJA-1", "AJA-9-ci"])
-
     async def test_engelde_kalan_gorev_ayni_kimlikle_yeniden_denenir(self):
-        # The owner asked to remove every blocker (22 Aralık 2026). The retry keeps the task id,
-        # so the total does not grow and the new result replaces the blocker.
-        kapi = asyncio.Event()
-        ajan = SahteAjan(bekle=kapi)
-        veri = girdi(3, hesaplar=("02",))
-        veri["sonuclar"] = {"AJA-1": {"tur": "engel", "ayrinti": "PR #5 bekleniyor"}}
-        worker, veri = await self.calistir(ajan, veri)
+        agent = SahteAjan(plan={"CC-01":[{"tur":"engel","ayrinti":"bekliyor"}],
+                                "CC-02":[{"tur":"kota","ayrinti":"limit"}]})
+        worker, veri = await self.calistir(agent, girdi(3, hesaplar=("02",)))
         async with worker:
             h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-2"])
-            await h.signal(
-                akis.KuyrukAkisi.yeniden_dene,
-                [{"kimlik": "AJA-1", "engel": "PR #5 bekleniyor"}, {"kimlik": "AJA-2"}, {"kimlik": "AJA-77"}],
-            )
-            d = await durum_bekle(h, lambda d: "AJA-1" not in d["sonuclar"])
-            self.assertEqual((d["toplam"], d["bekleyen"]), (3, 2))
-            kapi.set()
+            await durum_bekle(h,lambda d: d["duraklatma_nedeni"]=="kota")
+            await h.signal(akis.KuyrukAkisi.yeniden_dene,["CC-01","CC-01","CC-99"])
+            await h.signal(akis.KuyrukAkisi.devam)
             sonuc = await h.result()
-        self.assertEqual(sonuc["toplam"], 3)
-        self.assertEqual(sonuc["sayilar"], {"pr": 3})
-        self.assertEqual([k for k, _ in ajan.cagrilar], ["AJA-2", "AJA-1", "AJA-3"])
-        tekrar = ajan.gorev_kayit[1]
-        self.assertEqual((tekrar["baslik"], tekrar["engel"]), ("İş 1", "PR #5 bekleniyor"))
-
-    async def test_liste_yalniz_istenen_gorevlerle_guncellenir(self):
-        # Owner, 22 Aralık 2026: the queue holds only corecore backend tasks.
-        kapi = asyncio.Event()
-        ajan = SahteAjan(bekle=kapi)
-        worker, veri = await self.calistir(ajan, girdi(4, hesaplar=("02",)))
-        async with worker:
-            h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
-            yeni = [{"kimlik": "AJA-9", "baslik": "Yeni", "aciklama": "", "oncelik": "low"}]
-            await h.signal(
-                akis.KuyrukAkisi.listeyi_guncelle,
-                {"cikar": ["AJA-1", "AJA-3", "AJA-404"], "ekle": yeni + [{"kimlik": "AJA-2", "baslik": "x"}]},
-            )
-            d = await durum_bekle(h, lambda d: d["toplam"] == 4)
-            self.assertEqual((d["bekleyen"], d["cikarilan"]), (3, 1))
-            kapi.set()
-            sonuc = await h.result()
-        self.assertEqual(sonuc["toplam"], 4)
-        self.assertEqual([k for k, _ in ajan.cagrilar], ["AJA-1", "AJA-2", "AJA-4", "AJA-9"])
-
-    async def test_ayni_gorev_iki_kez_eklenmez(self):
-        kapi = asyncio.Event()
-        ajan = SahteAjan(bekle=kapi)
-        worker, veri = await self.calistir(ajan, girdi(2, hesaplar=("02",)))
-        async with worker:
-            h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
-            await h.signal(akis.KuyrukAkisi.gorev_ekle, [{"kimlik": "AJA-2", "baslik": "", "aciklama": "", "oncelik": ""}])
-            kapi.set()
-            sonuc = await h.result()
-        self.assertEqual(sonuc["toplam"], 2)
+        self.assertEqual(sonuc["toplam"],3)
+        self.assertEqual(sonuc["sayilar"],{"pr":3})
+        self.assertEqual(agent.gorev_kayit[0],agent.gorev_kayit[2])
 
     async def test_bitis_zamani_ve_calisan_ayrintisi(self):
         kapi = asyncio.Event()
@@ -223,17 +167,17 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         worker, veri = await self.calistir(ajan, girdi(2, hesaplar=("02",)))
         async with worker:
             h = await self.baslat(veri)
-            d = await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
-            self.assertEqual(d["calisan_ayrinti"][0]["kimlik"], "AJA-1")
+            d = await durum_bekle(h, lambda d: d["calisan"] == ["CC-01"])
+            self.assertEqual(d["calisan_ayrinti"][0]["kimlik"], "CC-01")
             self.assertEqual(d["calisan_ayrinti"][0]["hesap"], "02")
             self.assertRegex(d["calisan_ayrinti"][0]["basladi"], r"^\d{4}-\d{2}-\d{2}T")
             kapi.set()
             sonuc = await h.result()
-        self.assertRegex(sonuc["sonuclar"]["AJA-1"]["bitti"], r"^\d{4}-\d{2}-\d{2}T")
+        self.assertRegex(sonuc["sonuclar"]["CC-01"]["bitti"], r"^\d{4}-\d{2}-\d{2}T")
 
     async def test_ardisik_hatada_durur(self):
         hata = {"tur": "hata", "ayrinti": "sonuç satırı yok"}
-        plan = {"AJA-%d" % i: [hata] for i in range(1, 4)}
+        plan = {"CC-%02d" % i: [hata] for i in range(1, 4)}
         ajan = SahteAjan(plan=plan)
         worker, veri = await self.calistir(ajan, girdi(6, hesaplar=("02",), sinir=3))
         async with worker:
@@ -248,9 +192,9 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_engel_ve_gereksiz_hata_sayilmaz(self):
         plan = {
-            "AJA-1": [{"tur": "engel", "ayrinti": "anahtar yok"}],
-            "AJA-2": [{"tur": "gereksiz", "ayrinti": "zaten var"}],
-            "AJA-3": [{"tur": "kapsam_disi", "ayrinti": "metaops"}],
+            "CC-01": [{"tur": "engel", "ayrinti": "anahtar yok"}],
+            "CC-02": [{"tur": "gereksiz", "ayrinti": "zaten var"}],
+            "CC-03": [{"tur": "kapsam_disi", "ayrinti": "metaops"}],
         }
         ajan = SahteAjan(plan=plan)
         worker, veri = await self.calistir(ajan, girdi(4, hesaplar=("02",), sinir=1))
@@ -265,7 +209,7 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         worker, veri = await self.calistir(ajan, girdi(4, hesaplar=("02",)))
         async with worker:
             h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            await durum_bekle(h, lambda d: d["calisan"] == ["CC-01"])
             await h.signal(akis.KuyrukAkisi.duraklat)
             kapi.set()
             d = await durum_bekle(h, lambda d: d["sayilar"].get("pr") == 1 and not d["calisan"])
@@ -282,7 +226,7 @@ class AkisTest(unittest.IsolatedAsyncioTestCase):
         worker, veri = await self.calistir(ajan, girdi(4, hesaplar=("02",)))
         async with worker:
             h = await self.baslat(veri)
-            await durum_bekle(h, lambda d: d["calisan"] == ["AJA-1"])
+            await durum_bekle(h, lambda d: d["calisan"] == ["CC-01"])
             await h.signal(akis.KuyrukAkisi.durdur)
             kapi.set()
             sonuc = await h.result()

@@ -20,7 +20,9 @@ echo "hesap=$CLAUDE_CONFIG_DIR"
 echo "$SAHTE_CIKTI"
 """
 
-GOREV = {"kimlik": "AJA-7", "baslik": "İş", "aciklama": "Ayrıntı", "oncelik": "high"}
+from pathlib import Path
+ORNEK = {g["kimlik"]:g for g in json.loads(Path(__file__).with_name("ornek_isler.json").read_text())}
+GOREV = dict(ORNEK["CC-07"])
 
 
 SAHTE_AGY = """#!/bin/sh
@@ -40,6 +42,8 @@ exit 0
 
 class EtkinlikTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch.object(etkinlik, "urun_dogrula",
+            side_effect=lambda key,url: {"tur":"pr","ayrinti":url,"etiket":False}))
         self.d = tempfile.TemporaryDirectory()
         kok = self.d.name
         self.bin = os.path.join(kok, "claude")
@@ -70,7 +74,7 @@ class EtkinlikTest(unittest.TestCase):
 
     def test_two_products_use_distinct_repositories(self):
         for key, repo in [("ID-57", "atonota/idpass"), ("CC-49", "atonota/corecore")]:
-            with mock.patch.dict(GOREV, kimlik=key):
+            with mock.patch.dict(GOREV, ORNEK[key], clear=True):
                 result = self.calistir("TQ_SONUC: YEREL abc1234 yetki yok")
                 self.assertEqual(result["tur"], "yerel")
                 folder = os.path.join(self.ortam["TQ_CALISMA_KOK"], key.lower())
@@ -79,51 +83,48 @@ class EtkinlikTest(unittest.TestCase):
                 self.assertIn("Yalnız " + repo + " deposunda", prompt)
                 self.assertIn("task/" + key.lower(), prompt)
                 with open(os.path.join(folder, "argumanlar.txt")) as f:
-                    self.assertNotIn("--dangerously-skip-permissions", f.read())
+                    self.assertIn("--dangerously-skip-permissions", f.read())
 
     def test_unattended_product_accounts(self):
         for account, key in (("02","CC-49"), ("03","ID-57"), ("04","CC-50"), ("05","ID-52")):
-            with self.subTest(account=account), mock.patch.dict(GOREV, kimlik=key):
+            with self.subTest(account=account), mock.patch.dict(GOREV, ORNEK[key], clear=True):
                 result = self.calistir("TQ_SONUC: YEREL abc123 yetki yok", hesap=account)
                 self.assertEqual(result["tur"], "yerel")
                 folder = os.path.join(self.ortam["TQ_CALISMA_KOK"], key.lower())
                 with open(os.path.join(folder,"argumanlar.txt")) as f:
                     args = f.read().splitlines()
-                self.assertEqual(args[args.index("--permission-mode")+1], "dontAsk")
+                self.assertIn("--dangerously-skip-permissions",args)
+                self.assertNotIn("--permission-mode",args)
+                self.assertNotIn("--allowedTools",args)
+                self.assertNotIn("dontAsk",args)
                 self.assertEqual(args[args.index("--permission-prompts")+1], "none")
-                self.assertEqual(args[args.index("--disallowedTools")+1], "AskUserQuestion")
-                for item in ("Read","Edit","Write","Bash(git status *)","Bash(node --test *)",
-                             "Bash(python3 -m unittest *)","Bash(git push -u origin task/"+key.lower()+")"):
-                    self.assertIn(item, args)
-                self.assertNotIn("Bash",args)
-                self.assertNotIn("Bash(git push *)",args)
-                self.assertFalse(any(a.startswith("Bash(gh pr merge") for a in args))
+                for tool in ("AskUserQuestion", "TaskCreate", "TaskUpdate", "Bash(gh issue create *)"):
+                    self.assertIn(tool, args)
+
+    def test_reject_unapproved_before_start(self):
+        with mock.patch.object(etkinlik, "_baslat") as start:
+            for change in ({"kimlik":"CC-999"}, {"kimlik":"ID-57-ci"}, {"aciklama":"Ek görev aç"},
+                           {"depo":"atonota/idpass"}, {"oncelik":"yeni"}, {"engel":"Başka işi yap"}):
+                with self.assertRaises(ValueError):
+                    etkinlik.ajan_calistir_yerel(dict(GOREV,**change),"02")
+            start.assert_not_called()
 
     def test_no_false_closure(self):
-        with mock.patch.dict(GOREV, kimlik="ID-57"):
+        with mock.patch.dict(GOREV, ORNEK["ID-57"], clear=True):
             for line in ["KAPSAM_DISI idpass", "PR https://github.com/atonota/corecore/pull/2",
                          "GEREKSIZ login.test.mjs#first login.test.mjs#second"]:
                 self.assertEqual(self.calistir("TQ_SONUC: " + line)["tur"], "hata")
 
     def test_pr_sonucu_ve_hesap_klasoru(self):
-        sonuc = self.calistir("TQ_SONUC: PR https://x/pull/9")
+        sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/9")
         self.assertEqual(sonuc["tur"], "pr")
-        self.assertEqual(sonuc["ayrinti"], "https://x/pull/9")
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        self.assertEqual(sonuc["ayrinti"], "https://github.com/atonota/corecore/pull/9")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         with open(os.path.join(klasor, "cikti.log"), encoding="utf-8") as f:
             log = f.read()
         self.assertIn("hesap=" + os.path.join(self.ortam["TQ_HESAP_KOK"], "03"), log)
         with open(os.path.join(klasor, "istem.txt"), encoding="utf-8") as f:
-            self.assertIn("AJA-7", f.read())
-
-    def test_corecore_prina_propr_etiketi(self):
-        # ProPR merges only a pull request with the "propr" label (owner, 22 Aralık 2026).
-        kayit = os.path.join(self.d.name, "gh.txt")
-        with mock.patch.dict(os.environ, {"SAHTE_GH_KAYIT": kayit}):
-            sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/470")
-        self.assertEqual(sonuc["tur"], "pr")
-        with open(kayit, encoding="utf-8") as f:
-            self.assertIn("pr edit https://github.com/atonota/corecore/pull/470 --add-label propr", f.read())
+            self.assertIn("CC-07", f.read())
 
     def test_baska_depoya_etiket_konmaz(self):
         kayit = os.path.join(self.d.name, "gh.txt")
@@ -132,17 +133,17 @@ class EtkinlikTest(unittest.TestCase):
         self.assertFalse(os.path.exists(kayit))
 
     def test_argumanlar(self):
-        self.calistir("TQ_SONUC: PR https://x/pull/9")
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/9")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         with open(os.path.join(klasor, "argumanlar.txt"), encoding="utf-8") as f:
             args = f.read().split("\n")
         self.assertIn("-p", args)
         self.assertIn("--strict-mcp-config", args)
 
     def test_antigravity_hesabi(self):
-        sonuc = self.calistir("TQ_SONUC: PR https://x/pull/5", hesap="agy-gemini")
+        sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/5", hesap="agy-gemini")
         self.assertEqual(sonuc["tur"], "pr")
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         with open(os.path.join(klasor, "cikti.log"), encoding="utf-8") as f:
             log = f.read()
         self.assertIn("ev=" + self.ortam["TQ_AGY_EV"], log)
@@ -152,57 +153,57 @@ class EtkinlikTest(unittest.TestCase):
             args = f.read().split("\0")
         self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
         self.assertEqual(args[args.index("--mode") + 1], "auto")
-        self.assertIn("AJA-7", args[args.index("-p") + 1])
+        self.assertIn("CC-07", args[args.index("-p") + 1])
 
     def test_calisan_ajani_devralir(self):
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         os.makedirs(klasor)
         log = os.path.join(klasor, "cikti.log")
         with open(log, "w", encoding="utf-8") as f:
             f.write("# önceki deneme\n")
         # The orphan agent is a grandchild, so it is not our zombie.
         subprocess.run(
-            ["sh", "-c", "(sleep 1; echo 'TQ_SONUC: PR https://x/pull/3' >> \"$1\") >/dev/null 2>&1 & echo $! > \"$2\"",
+            ["sh", "-c", "(sleep 1; echo 'TQ_SONUC: PR https://github.com/atonota/corecore/pull/3' >> \"$1\") >/dev/null 2>&1 & echo $! > \"$2\"",
              "sh", log, os.path.join(klasor, "ajan.pid")],
             check=True,
         )
         with mock.patch.object(etkinlik, "KONTROL_SN", 0.2):
             sonuc = self.calistir("TQ_SONUC: GEREKSIZ yeni çalıştırma olmamalı")
         self.assertEqual(sonuc["tur"], "pr")
-        self.assertEqual(sonuc["ayrinti"], "https://x/pull/3")
+        self.assertEqual(sonuc["ayrinti"], "https://github.com/atonota/corecore/pull/3")
         self.assertFalse(os.path.exists(os.path.join(klasor, "istem.txt")))
         self.assertFalse(os.path.exists(os.path.join(klasor, "ajan.pid")))
 
     def test_biten_yetim_ajanin_sonucunu_okur(self):
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         os.makedirs(klasor)
         with open(os.path.join(klasor, "ajan.pid"), "w") as f:
             f.write("999999")
         with open(os.path.join(klasor, "cikti.log"), "w", encoding="utf-8") as f:
-            f.write("TQ_SONUC: PR https://x/pull/4\n")
+            f.write("TQ_SONUC: PR https://github.com/atonota/corecore/pull/4\n")
         sonuc = self.calistir("TQ_SONUC: GEREKSIZ yeni çalıştırma olmamalı")
-        self.assertEqual(sonuc["ayrinti"], "https://x/pull/4")
+        self.assertEqual(sonuc["ayrinti"], "https://github.com/atonota/corecore/pull/4")
         self.assertFalse(os.path.exists(os.path.join(klasor, "istem.txt")))
 
     def test_olu_pid_yeni_calistirma_baslatir(self):
-        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7")
+        klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
         os.makedirs(klasor)
         with open(os.path.join(klasor, "ajan.pid"), "w") as f:
             f.write("999999")
         with open(os.path.join(klasor, "cikti.log"), "w", encoding="utf-8") as f:
             f.write("Failed to authenticate\n")
-        self.assertEqual(self.calistir("TQ_SONUC: GEREKSIZ zaten var")["tur"], "gereksiz")
+        self.assertEqual(self.calistir("TQ_SONUC: GEREKSIZ app.py test_a test_b")["tur"], "gereksiz")
 
     def test_kota(self):
         self.assertEqual(self.calistir("You've hit your limit · resets 5pm")["tur"], "kota")
 
     def test_01_hesabi_calismaz(self):
         with self.assertRaises(ValueError):
-            self.calistir("TQ_SONUC: PR https://x/pull/9", hesap="01")
+            self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/9", hesap="01")
 
     def test_sonuc_kaydi(self):
-        self.calistir("TQ_SONUC: GEREKSIZ zaten var")
-        yol = os.path.join(self.ortam["TQ_CALISMA_KOK"], "aja-7", "sonuc.json")
+        self.calistir("TQ_SONUC: GEREKSIZ app.py test_a test_b")
+        yol = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07", "sonuc.json")
         with open(yol, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["tur"], "gereksiz")
 

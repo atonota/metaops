@@ -11,7 +11,8 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError
+from temporalio.exceptions import ActivityError, ApplicationError
+import onayli
 
 # Task results that are not failures.
 ISLENEN = ("pr", "gereksiz", "engel", "kapsam_disi", "yerel")
@@ -33,17 +34,19 @@ class KuyrukAkisi:
         self.sinir = 5
         self.duraklatma_nedeni = None
         self.durdur_istendi = False
-        self.cikarilan = set()  # indexes of tasks taken out of the list
 
     @workflow.run
     async def run(self, girdi):
-        self.gorevler = girdi["gorevler"]
+        try:
+            onayli.liste_dogrula(girdi["gorevler"])
+            if girdi.get("sonuclar"):
+                raise ValueError("Dışarıdan sonuç eklenemez")
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ApplicationError("Onaylı görev listesi gerekli", non_retryable=True) from exc
+        self.gorevler = [dict(g) for g in girdi["gorevler"]]
         self.hesaplar = list(girdi["hesaplar"])
         self.sinir = int(girdi.get("ardisik_hata_siniri", 5))
-        bitmis = girdi.get("sonuclar") or {}
-        self.sonuclar = dict(bitmis)
-        self.bekleyen = deque(i for i, g in enumerate(self.gorevler) if g["kimlik"] not in bitmis)
-
+        self.bekleyen = deque(range(len(self.gorevler)))
         while True:
             self._bitenleri_isle()
             if self.durdur_istendi and not self.calisan:
@@ -127,54 +130,23 @@ class KuyrukAkisi:
         self.dolu.clear()
         self.ardisik_hata = 0
 
-    @workflow.signal
-    def gorev_ekle(self, yeni_gorevler):
-        """Add tasks at the front of the queue. A known task id is skipped."""
-        bilinen = {g["kimlik"] for g in self.gorevler}
-        eklenecek = [g for g in yeni_gorevler if g["kimlik"] not in bilinen]
-        for g in reversed(eklenecek):
-            self.gorevler.append(g)
-            self.bekleyen.appendleft(len(self.gorevler) - 1)
-
-    @workflow.signal
-    def yeniden_dene(self, girdiler):
-        """Put finished tasks back at the front with extra fields, under the same task id.
-
-        Only a finished task is retried. Its old result is removed, so the total stays the same
-        and the new result replaces the old one. Unknown, waiting and running tasks are skipped.
-        """
+    def _tekrar(self, kimlikler, turler):
+        if not isinstance(kimlikler, list):
+            return
         yer = {g["kimlik"]: i for i, g in enumerate(self.gorevler)}
-        for g in reversed(girdiler):
-            i = yer.get(g.get("kimlik"))
-            if i is None or g["kimlik"] not in self.sonuclar:
+        for k in reversed(kimlikler):
+            if not isinstance(k, str) or k not in yer or self.sonuclar.get(k, {}).get("tur") not in turler:
                 continue
-            self.gorevler[i] = dict(self.gorevler[i], **g)
-            del self.sonuclar[g["kimlik"]]
-            self.bekleyen.appendleft(i)
+            del self.sonuclar[k]
+            self.bekleyen.appendleft(yer[k])
 
     @workflow.signal
-    def listeyi_guncelle(self, girdi):
-        """Take waiting tasks out of the list and append new tasks at the end.
+    def yeniden_dene(self, kimlikler):
+        self._tekrar(kimlikler, ("engel", "hata"))
 
-        A running or finished task is not taken out. A known task id is not added again.
-        Taken-out tasks do not count in the total.
-        """
-        cikar = set(girdi.get("cikar") or [])
-        if cikar:
-            kalan = deque()
-            for i in self.bekleyen:
-                if self.gorevler[i]["kimlik"] in cikar:
-                    self.cikarilan.add(i)
-                else:
-                    kalan.append(i)
-            self.bekleyen = kalan
-        bilinen = {g["kimlik"] for g in self.gorevler}
-        for g in girdi.get("ekle") or []:
-            if g["kimlik"] in bilinen:
-                continue
-            bilinen.add(g["kimlik"])
-            self.gorevler.append(g)
-            self.bekleyen.append(len(self.gorevler) - 1)
+    @workflow.signal
+    def ci_duzelt(self, kimlikler):
+        self._tekrar(kimlikler, ("pr",))
 
     @workflow.signal
     def hesap_ekle(self, hesap):
@@ -195,8 +167,8 @@ class KuyrukAkisi:
     @workflow.query
     def durum(self):
         return {
-            "toplam": len(self.gorevler) - len(self.cikarilan),
-            "cikarilan": len(self.cikarilan),
+            "toplam": len(self.gorevler),
+            "cikarilan": 0,
             "bekleyen_kimlikler": [self.gorevler[i]["kimlik"] for i in self.bekleyen],
             "bilinen": [g["kimlik"] for g in self.gorevler],
             "bekleyen": len(self.bekleyen),

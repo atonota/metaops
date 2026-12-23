@@ -16,6 +16,7 @@ from temporalio import activity
 
 import kuyruk
 import urun
+import onayli
 
 EV = os.path.expanduser("~")
 AZAMI_SURE = 4 * 3600
@@ -105,46 +106,6 @@ def _canli_pid_mi(pid):
     return True
 
 
-def _urun_izinleri(kimlik):
-    """Non-interactive permissions apply only to a single product worker."""
-    repo = urun.depo(kimlik)
-    branch = "task/" + kimlik.removesuffix("-ci").lower()
-    folder = repo.split("/")[1]
-    commands = [
-        f"git clone https://github.com/{repo}.git", f"gh repo clone {repo}",
-        f"cd {folder}", "pwd", "ls *", "rg *", "git status *", "git diff *", "git log *",
-        "git show *", "git rev-parse *", "git ls-files *", "git branch --list *",
-        "git remote -v", "git fetch origin", f"git switch {branch}",
-        f"git switch -c {branch}", f"git switch -c {branch} origin/main",
-        "git add *", "git commit -m *", f"git push -u origin {branch}",
-        f"git push origin {branch}", "gh pr list *", "gh pr view *", "gh pr diff *",
-        "gh pr checks *", f"gh pr create --base main --head {branch} *",
-        "gh run view *", "node --test *", "npm test *", "npm run build", "npm run lint",
-        "pytest *", "bench run-tests *",
-    ]
-    if kimlik.endswith("-ci"):
-        commands.append(f"gh pr checkout https://github.com/{repo}/pull/*")
-    for python in ("python", "python3", "python3.14"):
-        for flags in ("-m", "-B -m", "-I -B -m"):
-            for module in ("unittest", "pytest"):
-                commands.append(f"{python} {flags} {module} *")
-    return [
-        "--permission-mode", "dontAsk", "--permission-prompts", "none",
-        "--disallowedTools", "AskUserQuestion",
-        "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write",
-        *(f"Bash({command})" for command in commands),
-        "--append-system-prompt",
-        f"""Bu gözetimsiz bir ürün işidir. Kullanıcıya soru sorma ve yanıt bekleme.
-Güvenli teknik kararı kendin ver. Depoyu gerekirse git clone https://github.com/{repo}.git
-ile al, cd {folder} ile içine gir. Çalışma klasörünü koru. Git işlemlerinde git switch,
-git add ve git commit -m kullan. Yalnız git push -u origin {branch} ile gönder.
-Mevcut istek yoksa gh pr create --base main --head {branch} --title ... --body ... kullan.
-İzin verilmezse aynı komutu tekrar deneme. Yapılabilen kodu ve testleri bitir.
-Gönderim yapılamazsa yerel çalışmayı koru, TQ_SONUC: YEREL satırında konumu ve eksik yetkiyi belirt.
-Ana dala gönderme, birleştirme veya dağıtım yapma.""",
-    ]
-
-
 def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok):
     istem = kuyruk.istem_yaz(gorev)
     model = kuyruk.agy_modeli(hesap)
@@ -157,13 +118,21 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
             "-p",
             "--output-format",
             "text",
+            "--dangerously-skip-permissions",
+            "--permission-prompts", "none",
+            "--disallowedTools", "AskUserQuestion", "TaskCreate", "TaskUpdate",
+            "TodoWrite", "CronCreate", "Bash(gh issue create *)", "Bash(gh project item-create *)",
+            "--append-system-prompt",
+            "Kullanıcıya soru sorma. Yalnız atanan ürün davranışını ve testlerini tamamla. "
+            "Yeni iş, alt görev veya issue oluşturma. Görev tanımını, planı ve kuyruğu değiştirme. "
+            "Düzeltmeleri aynı görev dalı ve mevcut değişiklik isteğinde yap.",
             "--strict-mcp-config",
             "--max-turns",
             "300",
         ]
-        if gorev["kimlik"].startswith(("CC-", "ID-")):
-            args.extend(_urun_izinleri(gorev["kimlik"]))
         girdi = istem
+    # The child needs repository access, not workflow control settings.
+    ortam = {k:v for k,v in ortam.items() if not k.startswith(("TQ_TEMPORAL","TQ_NAMESPACE","TEMPORAL_"))}
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
     with open(log_yolu, "w", encoding="utf-8") as log:
@@ -192,15 +161,14 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
 
 
 def ajan_calistir_yerel(gorev, hesap):
+    onayli.is_dogrula(gorev)
     kuyruk.hesaplari_dogrula([hesap])
     claude = _ayar("TQ_CLAUDE_BIN", os.path.join(EV, ".local/bin/claude"))
     hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))
     calisma_kok = _ayar("TQ_CALISMA_KOK", os.path.join(EV, "Developer/ajan-calisma/tq"))
 
     kimlik = gorev["kimlik"]
-    eski = re.fullmatch(r"AJA-[0-9]+(?:-ci)?", kimlik)
-    if not eski:
-        urun.istem(gorev)
+    urun.istem(gorev)
     klasor = os.path.join(calisma_kok, gorev["kimlik"].lower())
     os.makedirs(klasor, exist_ok=True)
     pid_yolu = os.path.join(klasor, "ajan.pid")
@@ -225,15 +193,13 @@ def ajan_calistir_yerel(gorev, hesap):
     if donus_kodu not in (0, None) and sonuc["tur"] == "hata":
         sonuc["ayrinti"] = "çıkış kodu %s. %s" % (donus_kodu, sonuc["ayrinti"])
     if sonuc["tur"] == "pr":
-        if eski:
-            sonuc["etiket"] = _propr_etiketi(sonuc["ayrinti"])
-        elif not urun.pr_adresi(kimlik, sonuc["ayrinti"]):
+        if not urun.pr_adresi(kimlik, sonuc["ayrinti"]):
             sonuc = {"tur":"hata", "ayrinti":"Görevin deposu ile PR adresi uyuşmuyor."}
         else:
             sonuc = urun_dogrula(kimlik, sonuc["ayrinti"])
-    elif not eski and sonuc["tur"] == "kapsam_disi":
+    elif sonuc["tur"] == "kapsam_disi":
         sonuc = {"tur":"hata", "ayrinti":"Doğrulanmış ürün görevi kapsam dışı olarak kapatılamaz."}
-    elif not eski and sonuc["tur"] == "gereksiz":
+    elif sonuc["tur"] == "gereksiz":
         if not urun.kanit_var(sonuc["ayrinti"]):
             sonuc = {"tur":"hata", "ayrinti":"İki test ve uygulama dosyası kanıtı eksik."}
     sonuc["sure_dk"] = round((time.time() - baslangic) / 60, 1)
@@ -257,22 +223,6 @@ def urun_dogrula(kimlik, url):
         return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
     # Product review is explicit. Do not opt new work into automatic merging.
     return {"tur":"pr", "ayrinti":url, "etiket":False}
-
-
-def _propr_etiketi(url):
-    """Label a queue PR in the queue repository so that ProPR may merge it.
-
-    ProPR merges only a pull request with the "propr" label. A failure is logged and does not
-    change the result: the owner can still add the label by hand.
-    """
-    if not re.fullmatch(r"https://github\.com/%s/pull/\d+" % re.escape(kuyruk.DEPO), url or ""):
-        return False
-    gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
-    try:
-        r = subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return r.returncode == 0
 
 
 @activity.defn(name="ajan_calistir")

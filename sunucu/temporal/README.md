@@ -20,9 +20,15 @@ Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
 
 ## Ürün işleri
 
-`agentix-urun-v1` iş akışı `agentix-urun-isleri-v1` kuyruğunu kullanır. Eski akışı devralmaz. Frappesetup'tan alınmış sürüm 1.0.0 uygulama formları kabul edilir. Özetler, eski Paperclip dökümleri ve hedefi uyuşmayan formlar reddedilir. CC işleri atonota/corecore, ID işleri atonota/idpass deposuna gider. Aşamalar iş sırasını belirler. Bir ürün ötekini beklemez.
+`agentix-urun-v1` iş akışı `agentix-urun-isleri-v2` kuyruğunu kullanır. Eski akışı devralmaz. Frappesetup'tan alınmış sürüm 1.0.0 uygulama formları kabul edilir. Özetler, eski görev dökümleri ve hedefi uyuşmayan formlar reddedilir. CC işleri atonota/corecore, ID işleri atonota/idpass deposuna gider. Aşamalar iş sırasını belirler. Bir ürün ötekini beklemez.
 
 İşçi her işte kod ve test ister. PR (Pull Request — değişiklik birleştirme isteği) adresini, deposunu, dalını ve değişen dosyaları denetler. Dosya denetimi davranışın doğrulandığı anlamına gelmez. Test sonucu ve inceleme ayrıca gerekir. Var olan bir özellik için uygulama yolu ve iki test adı gerekir. Gönderilemeyen yerel kayıt yeni iş dağıtımını durdurur. Kaydı gönderip incelemeye açmadan dağıtımı sürdürmeyin. Kendiliğinden birleştirme yapılmaz.
+
+## Görev sınırı
+
+172 Corecore ve 133 idpass formu sabittir. Formun içeriği ve işçiye geçen tanım ayrı doğrulanır. Tek görev denemesi, tek ürünün bütün görevleri veya iki ürün birlikte kabul edilir. Denemeyi bitirdikten sonra aynı işi ikinci kez başlatmayın. Çalışan listeye ekleme ve listeden çıkarma yoktur. `ci-duzelt` ve `engel-kaldir` yalnızca çalışan akıştaki mevcut kimliği tekrar sıraya alır. Yeni görev veya yeni dal üretmez.
+
+Claude ürün işçisi `--dangerously-skip-permissions` ile komut onayı beklemeden çalışır. Bu yetki tüm kullanıcı hesabı için ayarlanmaz. Yalnız güvenilen ürün kodunu ayrı bir çalışma ortamında çalıştırın. GitHub ve işletim sistemi izinleri geçerlidir. Kuyruk kilidi dış hizmetlerdeki kullanıcı yetkilerini sınırlandırmaz.
 
 ## Kuyruk ne zaman durur
 
