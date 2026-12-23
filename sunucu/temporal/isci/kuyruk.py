@@ -4,6 +4,7 @@ No Temporal import here, so the workflow sandbox and the tests can load it.
 """
 
 import json
+import urun
 import re
 
 # Antigravity slots use the turksab.yonetim Google account (never the default one).
@@ -13,9 +14,9 @@ IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
 ACIK_DURUMLAR = ("todo", "backlog", "blocked", "in_progress", "in_review")
 ONCELIK_SIRASI = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
-SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI)\s*(.*)$", re.M)
-SONUC_TURU = {"PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
-# The only repository the queue may change (owner decision, 22 December 2026).
+SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
+SONUC_TURU = {"YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
+# Fallback for archived AJA records only.
 DEPO = "atonota/corecore"
 ENGEL_RE = re.compile(r"^\s*PROPR_BLOCKED:\s*(.*)$", re.M)
 LIMIT_RE = re.compile(
@@ -135,7 +136,7 @@ CI kuralları:
 7. 3 turdan sonra bir denetim hâlâ düşüyorsa son satıra "PROPR_BLOCKED: CI düşüyor. <denetim adı>: <neden>. PR: <PR adresi>" yaz.
 
 Engel kuralı:
-- Görev başka bir engel yüzünden bitemezse yarım değişikliği geri al. Son satıra "PROPR_BLOCKED: <engel ve gereken şey>" yaz.
+- Görev başka bir engel yüzünden bitemezse yerel kodu ve testleri koru. Son satıra "PROPR_BLOCKED: <engel ve gereken şey>" yaz.
 """
 
 ISTEM = """Sen Agentix görev kuyruğunun ajanısın. Aşağıdaki tek görevi yap.
@@ -190,6 +191,8 @@ Engel kuralları:
 
 
 def istem_yaz(gorev):
+    if not gorev["kimlik"].startswith("AJA-"):
+        return urun.istem(gorev)
     if gorev.get("duzelt_pr"):
         istem = DUZELTME_ISTEMI.format(pr=gorev["duzelt_pr"], baslik=gorev.get("baslik") or "(başlık yok)")
     else:
@@ -242,6 +245,8 @@ def liste_farki(durum, hepsi, siniflar):
     New backend tasks keep the order of hepsi, MVP tasks first.
     """
     def backend_mi(kimlik):
+        if kimlik.startswith(("CC-", "ID-")):
+            return True
         return (siniflar.get(_ana_kimlik(kimlik)) or {}).get("karar") == "backend"
 
     cikar = [k for k in durum["bekleyen_kimlikler"] if not backend_mi(k)]

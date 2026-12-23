@@ -18,7 +18,7 @@ import akis
 import etkinlik
 
 NAMESPACE = os.environ.get("TQ_NAMESPACE", "agentix")
-GOREV_KUYRUGU = "agentix-gorev"
+GOREV_KUYRUGU = "agentix-urun-isleri-v1"
 
 
 async def main():

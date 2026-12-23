@@ -1,8 +1,3 @@
-"""Queue commands: hazirla, baslat, durum, duraklat, devam, durdur, bitir, hesap-ekle, hesap-cikar.
-
-Every command except hazirla needs TQ_TEMPORAL.
-"""
-
 import argparse
 import asyncio
 import json
@@ -13,8 +8,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import kuyruk
+import urun
 
-KUYRUK_KIMLIGI = "agentix-gorev-kuyrugu"
+KUYRUK_KIMLIGI = "agentix-urun-v1"
 
 
 async def _istemci():
@@ -26,19 +22,20 @@ async def _istemci():
     return await Client.connect(adres, namespace=os.environ.get("TQ_NAMESPACE", "agentix"))
 
 
-def hazirla(a):
-    gorevler = kuyruk.gorev_dosyasi_oku(a.dokum, a.proje)
-    with open(a.cikti, "w", encoding="utf-8") as f:
-        json.dump(gorevler, f, ensure_ascii=False, indent=1)
-    print("%d görev yazıldı: %s" % (len(gorevler), a.cikti))
+def oku(a):
+    forms = []
+    for path in a.gorevler:
+        with open(path, encoding="utf-8") as f:
+            items = json.load(f)
+        forms.extend(items if isinstance(items, list) else [items])
+    return urun.hazirla(forms)
 
 
 async def baslat(a):
     import akis
     from isci_calistir import GOREV_KUYRUGU
 
-    with open(a.gorevler, encoding="utf-8") as f:
-        gorevler = json.load(f)
+    gorevler = oku(a)
     hesaplar = kuyruk.hesaplari_dogrula(a.hesaplar.split(","))
     c = await _istemci()
     h = await c.start_workflow(
@@ -96,8 +93,8 @@ async def ci_duzelt(a):
         with open(a.basliklar, encoding="utf-8") as f:
             basliklar = json.load(f)
     adaylar = [v["ayrinti"] for v in d["sonuclar"].values() if v.get("tur") == "pr"]
-    kirmizi = {u for u in adaylar if u.startswith("https://github.com/%s/pull/" % kuyruk.DEPO) and _kirmizi_mi(u)}
-    gorevler = kuyruk.duzeltme_gorevleri(d["sonuclar"], kirmizi, basliklar, depo=kuyruk.DEPO)
+    kirmizi = {u for u in adaylar if any(u.startswith("https://github.com/%s/pull/" % depo) for depo in urun.DEPOLAR.values()) and _kirmizi_mi(u)}
+    gorevler = kuyruk.duzeltme_gorevleri(d["sonuclar"], kirmizi, basliklar)
     if gorevler:
         await h.signal("gorev_ekle", gorevler)
     print("%d düzeltme görevi eklendi: %s" % (len(gorevler), " ".join(g["kimlik"] for g in gorevler)))
@@ -116,27 +113,6 @@ async def engel_kaldir(a):
     print("%d görev yeniden sıraya girdi: %s" % (len(girdiler), " ".join(g["kimlik"] for g in girdiler)))
 
 
-async def liste_guncelle(a):
-    """Keep only tasks classified as corecore backend; add the missing ones at the end."""
-    with open(a.siniflar, encoding="utf-8") as f:
-        siniflar = json.load(f)
-    with open(a.dokum, encoding="utf-8") as f:
-        dokum = json.load(f)
-    hepsi = []
-    for proje in a.proje:
-        hepsi += kuyruk.gorev_sec(dokum, None if proje == "yok" else proje, sinif_suz=False)
-    hepsi.sort(key=lambda g: kuyruk.ONCELIK_SIRASI.get(g["oncelik"], 9))
-    c = await _istemci()
-    h = c.get_workflow_handle(KUYRUK_KIMLIGI)
-    d = await h.query("durum")
-    cikar, ekle = kuyruk.liste_farki(d, hepsi, siniflar)
-    print("Çıkacak %d görev: %s" % (len(cikar), " ".join(cikar)))
-    print("Eklenecek %d görev: %s" % (len(ekle), " ".join(g["kimlik"] for g in ekle)))
-    if a.uygula:
-        await h.signal("listeyi_guncelle", {"cikar": cikar, "ekle": ekle})
-        print("Kuyruk güncellendi.")
-
-
 async def bitir(a):
     c = await _istemci()
     await c.get_workflow_handle(KUYRUK_KIMLIGI).terminate(reason=a.neden)
@@ -146,13 +122,10 @@ async def bitir(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="komut.py")
     alt = p.add_subparsers(dest="komut", required=True)
-    s = alt.add_parser("hazirla", help="Paperclip dökümünden görev listesi yazar")
-    s.add_argument("dokum")
-    s.add_argument("proje")
-    s.add_argument("cikti")
     s = alt.add_parser("baslat", help="Kuyruğu başlatır")
-    s.add_argument("gorevler")
-    s.add_argument("--hesaplar", default="02,03,04,05")
+    s.add_argument("gorevler", nargs="+")
+    alt.add_parser("dogrula", help="Ürün görevlerini çevrimdışı denetler").add_argument("gorevler", nargs="+")
+    s.add_argument("--hesaplar", default="02")
     s.add_argument("--sinir", type=int, default=5)
     s = alt.add_parser("durum", help="Kuyruğun durumunu yazar")
     s.add_argument("--ayrinti", action="store_true")
@@ -161,24 +134,24 @@ def main(argv=None):
     for ad in ("hesap-ekle", "hesap-cikar"):
         s = alt.add_parser(ad, help="Çalışan kuyruğa hesap ekler ya da çıkarır")
         s.add_argument("hesap")
-    s = alt.add_parser("ci-duzelt", help="Denetimi düşen corecore PR'ları için düzeltme görevi ekler")
+    s = alt.add_parser("ci-duzelt", help="Denetimi düşen ürün PR'ları için düzeltme görevi ekler")
     s.add_argument("--basliklar", help="kimlik ve başlık eşlemesi olan JSON dosyası")
     s = alt.add_parser("engel-kaldir", help="Engelde ve hatada kalan görevleri engel notuyla yeniden sıraya koyar")
     s.add_argument("kimlikler", nargs="*", help="yalnız bu görevler (boşsa hepsi)")
-    s = alt.add_parser("liste-guncelle", help="Kuyrukta yalnız backend sayılan görevleri bırakır, eksikleri ekler")
-    s.add_argument("dokum")
-    s.add_argument("siniflar", help="kimlik: {karar, mvp} eşlemesi olan JSON dosyası")
-    s.add_argument("--proje", action="append", required=True, help="proje kimliği; projesiz görevler için 'yok'")
-    s.add_argument("--uygula", action="store_true", help="verilmezse yalnız farkı yazar")
     s = alt.add_parser("bitir", help="Kuyruğu hemen sonlandırır")
     s.add_argument("--neden", default="elle sonlandırıldı")
     a = p.parse_args(argv)
-    if a.komut == "hazirla":
-        return hazirla(a)
+    if a.komut == "dogrula":
+        isler = oku(a)
+        for g in isler:
+            kuyruk.istem_yaz(g)
+        for depo in urun.DEPOLAR.values():
+            print(depo, sum(g["depo"] == depo for g in isler))
+        return
     if a.komut in ("duraklat", "devam", "durdur"):
         return asyncio.run(sinyal(a))
     islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
-             "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir, "liste-guncelle": liste_guncelle}
+             "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir}
     return asyncio.run(islev[a.komut](a))
 
 

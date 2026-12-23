@@ -38,12 +38,6 @@ HEADINGS = [
     "## Kesin kural: P3 bulgusu işi geri göndermez",
     "## Kesin kural: standart uyumu",
 ]
-OWNER_ORDER = [
-    "1. **Proje sırası:** önce `metaops`, sonra `corecore`, sonra `idpass`.",
-    "2. **Her proje ve her görev içinde sıra:** önce engeller, sonra bağımlılıklar, sonra diğer görevler.",
-    "3. **Yeni engel ya da bağımlılık kuralı:** Yeni bir engel ya da bağımlılık çıkarsa sıra baştan uygulanır. "
-    "Önce yeni engel.",
-]
 COMPANY = "7a5ebc45-0000-4000-8000-000000000000"
 
 BASE_TEXT = """# Team A Prompt Engineer
@@ -273,24 +267,13 @@ class TestKosul3KuralDosyasi(Base):
         self.assertNotIn("### Soru zinciri", lines)
         self.assertNotIn("Proje sahibinin onayına", "\n".join(lines))
 
-    def test_order_rule_starts_with_owner_order(self):
-        # AJA-7225: the owner's three items of 7 December 2026 open the section.
-        lines = rule_lines(0)
-        numbered = [line for line in lines if line[:1].isdigit()]
-        self.assertEqual(numbered[:3], OWNER_ORDER)
-        self.assertIn("AJA-7225", lines[2])
-        self.assertIn("(AJA-6804)", "\n".join(lines))
-        first_sub = next(i for i, line in enumerate(lines) if line.startswith("### "))
-        self.assertLess(lines.index(OWNER_ORDER[2]), first_sub)
-
-    def test_order_rule_keeps_aja_6860_parts(self):
-        lines = rule_lines(0)
-        for sub in ("### Sürdürülebilirlik işi durmaz", "### Yeni MVP kalemi için eşik",
-                    "### Web siteleri takımlara verilmez", "### İş sırası her nöbette ölçülür"):
-            self.assertEqual(lines.count(sub), 1, sub)
-        self.assertIn("2. PR işi. Bunlar PR incelemesi, QA denemesi ve birleştirme işidir.", lines)
-        self.assertIn("- Sürmekte olan MVP kalemi 20 ya da daha az olunca yeni kaleme başlanır.", lines)
-        self.assertIn("`paperclip/is_sirasi_olc.py`", "\n".join(lines))
+    def test_direct_product_assignment(self):
+        text = "\n".join(rule_lines(0))
+        self.assertIn("atonota/corecore", text)
+        self.assertIn("atonota/idpass", text)
+        self.assertIn("teslim sayılmaz", text)
+        self.assertNotIn("20 ya da daha az", text)
+        self.assertNotIn("önce `metaops`", text)
 
     def test_p3_rule_text(self):
         text = "\n".join(rule_lines(2))

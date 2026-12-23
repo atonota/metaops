@@ -18,55 +18,11 @@ Temporal sunucusu `b3d` sunucusunda çalışır. Veri bir SQLite dosyasındadır
 
 Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
 
-## Bir görev nasıl yürür
+## Ürün işleri
 
-1. İşçi görevi sıradaki boş hesaba verir.
-2. Ajan görevin hâlâ gerekli olduğunu denetler.
-3. Görev gereksizse ajan hiçbir şey değiştirmez.
-4. Görev gerekliyse ajan önce düşen testi yazar. Sonra kodu yazar.
-5. Ajan kendi dalını gönderir ve `main` dalına PR açar.
-6. PR'ı ProPR inceler ve birleştirir. Kuyruk ve ajan PR birleştirmez.
+`agentix-urun-v1` iş akışı `agentix-urun-isleri-v1` kuyruğunu kullanır. Eski akışı devralmaz. Frappesetup'tan alınmış sürüm 1.0.0 uygulama formları kabul edilir. Özetler, eski Paperclip dökümleri ve hedefi uyuşmayan formlar reddedilir. CC işleri atonota/corecore, ID işleri atonota/idpass deposuna gider. Aşamalar iş sırasını belirler. Bir ürün ötekini beklemez.
 
-Her hesap aynı anda tek görev yürütür. Kod 01 hesabını reddeder. Şu hesaplar kullanılabilir:
-
-- Claude 02, 03, 04 ve 05 hesapları.
-- `agy-opus` Antigravity'de Claude Opus modelini kullanır.
-- `agy-gemini` Antigravity'de Gemini 4 Carbon modelini kullanır.
-
-İki Antigravity yuvası turksab.yonetim Google hesabını kullanır. Bu hesabın girişi ayrı bir ev klasöründedir. Varsayılan Google hesabı yasaktır ve kullanılmaz. Her modelin kotası ayrıdır.
-
-Antigravity ajanı git, gh ve Docker ayarlarını gerçek ev klasöründen alır. İşçi gh belirtecini ajana yalnız ortam değişkeniyle verir. Belirteç komut satırına yazılmaz.
-
-Ajanın son satırı sonucu söyler:
-
-- `TQ_SONUC: PR <adres>` satırı açılan PR'ı gösterir.
-- `TQ_SONUC: GEREKSIZ <neden>` satırı görevin gereksiz olduğunu gösterir.
-- `TQ_SONUC: KAPSAM_DISI <neden>` satırı görevin başka bir depoyu istediğini gösterir.
-- `PROPR_BLOCKED: <engel>` satırı görevin bir engel yüzünden bitmediğini gösterir.
-
-Bu satır yoksa görev "hata" sayılır.
-
-## Depo sınırı
-
-Kuyruk yalnız `atonota/corecore` deposunda çalışır. Bu, proje sahibinin 22 Aralık 2026 Salı günkü kararıdır. Görev başka bir depoyu istiyorsa ajan hiçbir şey değiştirmez. Ajan son satıra `TQ_SONUC: KAPSAM_DISI <neden>` yazar.
-
-## CI denetimleri
-
-CI, PR açılınca GitHub'da çalışan otomatik denetimlerdir.
-
-1. Ajan PR'ı açınca denetimlerin bitmesini bekler.
-2. Bir denetim düşerse ajan nedenini okur ve aynı PR'da düzeltir.
-3. Ajan en çok 3 tur düzeltir.
-4. `onay-kapisi` denetimi SecOps onayı bekler. Ajan bu denetimi düzeltmez.
-5. Denetim 3 turdan sonra hâlâ düşüyorsa görev "engel" olur.
-
-`ci-duzelt` komutu denetimi düşen açık corecore PR'larını bulur. Komut her PR için sıranın başına bir düzeltme görevi ekler. Bir PR için en çok bir düzeltme görevi eklenir.
-
-`engel-kaldir` komutu engelde ya da hatada kalan görevleri yeniden sıraya koyar. Görev aynı kimlikle sıranın başına girer. Bu yüzden toplam görev sayısı artmaz. Görevin yeni sonucu eski engelin yerine geçer. Ajan istemine önceki engelin nedeni eklenir. Ajan kararı D-10 kuralına göre kendisi verir. Ajan sunucuya yine bağlanmaz.
-
-Proje sahibi 22 Aralık 2026 Salı günü kuyruğun yalnız corecore backend görevlerinden oluşmasını istedi. Her açık görev başlığı ve açıklamasıyla sınıflandırıldı. Sınıf dosyası her görev için iki bilgi tutar. Birincisi görevin backend olup olmadığıdır. İkincisi görevin MVP içinde mi, sonra mı yapılacağıdır. `liste-guncelle` komutu backend olmayan bekleyen görevi sıradan çıkarır. Çıkan görev toplama girmez.
-
-ProPR yalnız `propr` etiketi taşıyan PR'ı birleştirir. Bu yüzden işçi, ajanın açtığı her corecore PR'ına bu etiketi koyar. Etiket konamazsa sonuçta `etiket` alanı `false` olur. Bu durumda etiketi elle ekleyin.
+İşçi her işte kod ve test ister. PR (Pull Request — değişiklik birleştirme isteği) adresini, deposunu, dalını ve değişen dosyaları denetler. Dosya denetimi davranışın doğrulandığı anlamına gelmez. Test sonucu ve inceleme ayrıca gerekir. Var olan bir özellik için uygulama yolu ve iki test adı gerekir. Gönderilemeyen yerel kayıt yeni iş dağıtımını durdurur. Kaydı gönderip incelemeye açmadan dağıtımı sürdürmeyin. Kendiliğinden birleştirme yapılmaz.
 
 ## Kuyruk ne zaman durur
 
@@ -96,45 +52,22 @@ VIRTUAL_ENV=$PWD/venv uv pip install -r sunucu/temporal/isci/requirements.txt
 
 ## Komutlar
 
-Her komut `TQ_TEMPORAL` değişkenini ister. Değer `<b3d Tailscale adresi>:7233` olur.
+Depo kökünde, indirilen iki dosyayı çevrimdışı doğrulayın. Bu komut ajan çalıştırmaz.
 
-1. İşçiyi başlatın:
+```bash
+python3 -I sunucu/temporal/isci/komut.py dogrula corecore-gorevler.json idpass-gorevler.json
+```
 
-   ```bash
-   venv/bin/python -I sunucu/temporal/isci/isci_calistir.py
-   ```
+Önce tek bir ürün göreviyle teslimi doğrulayın. Çalışan sunucu, doğru TQ_TEMPORAL adresi, yetkili hesap, yazılabilir ürün deposu ve ana dal gerekir. İkinci terminalde aynı ortamı kullanın. Önceki işçiyi yeni kuyruğa bağlamayın.
 
-2. Paperclip dökümünden görev listesini yazın:
+```bash
+venv/bin/python -I sunucu/temporal/isci/isci_calistir.py
+# İkinci terminal
+venv/bin/python -I sunucu/temporal/isci/komut.py baslat tek-gorev.json --hesaplar 02
+venv/bin/python -I sunucu/temporal/isci/komut.py durum --ayrinti
+```
 
-   ```bash
-   venv/bin/python -I sunucu/temporal/isci/komut.py hazirla dokum.json <proje kimliği> gorevler.json
-   ```
-
-3. Kuyruğu başlatın:
-
-   ```bash
-   venv/bin/python -I sunucu/temporal/isci/komut.py baslat gorevler.json
-   ```
-
-4. Durumu okuyun:
-
-   ```bash
-   venv/bin/python -I sunucu/temporal/isci/komut.py durum
-   ```
-
-Öteki komutlar şunlardır:
-
-- `duraklat` yeni görev vermeyi durdurur. Çalışan görev biter.
-- `devam` kuyruğu sürdürür. Kapanan hesapları da yeniden açar.
-- `durdur` yeni görev vermez. Çalışan görev bitince kuyruk kapanır.
-- `bitir` kuyruğu hemen sonlandırır.
-- `hesap-ekle <hesap>` çalışan kuyruğa hesap ekler. Örneğin `hesap-ekle agy-gemini` yazın.
-- `hesap-cikar <hesap>` hesabı kuyruktan çıkarır. Hesabın çalışan görevi biter.
-- `ci-duzelt --basliklar basliklar.json` denetimi düşen PR'lar için düzeltme görevi ekler.
-- `engel-kaldir [görev kimlikleri]` engelde ve hatada kalan görevleri yeniden sıraya koyar. Kimlik verilmezse hepsini koyar.
-- `liste-guncelle <döküm> <sınıflar> --proje <kimlik> [--uygula]` kuyrukta yalnız corecore backend görevlerini bırakır. Eksik backend görevlerini sıranın sonuna ekler. `--uygula` verilmezse komut yalnız farkı yazar.
-
-Her şeyi kapatmak için `b3d` üzerinde `docker compose -p mo-temporal down` çalıştırın. Veri birimi silinmez.
+`duraklat` yeni işleri bekletir. `devam` dağıtımı sürdürür. `durdur` çalışan işleri bekleyerek kapatır. `engel-kaldir` komutuna yalnız nedeni giderilmiş işlerin kimliklerini verin.
 
 ## İlerleme sayfası
 

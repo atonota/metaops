@@ -20,6 +20,7 @@ Run: python3 -I paperclip/kesin_kurallar_ekle.py [--fark] [--yaz]
 import argparse
 import datetime
 import difflib
+import hashlib
 import importlib.util
 import os
 import sys
@@ -80,7 +81,23 @@ def transform(text, rules):
     lines = [part[:-1] if part.endswith("\r") else part for part in raw]
     cr = "\r" if "\r\n" in text else ""
     found = sections(lines)
+    changed = []
+    # Preserve custom sections. Only replace the exact retired priority rule.
+    if rules and rules[0][0] in found:
+        start, end = found[rules[0][0]]
+        while end > start and not lines[end - 1]:
+            end -= 1
+        digest = hashlib.sha256("\n".join(lines[start:end]).encode()).hexdigest()
+        if digest == "65d7758b674bc495585c2f70c11cc76fe70f7932b0d426fdd20b604478373caa":
+            block = [line + cr for line in rules[0]]
+            if end == len(lines):
+                block[-1] = rules[0][-1]
+            raw[start:end] = block
+            lines[start:end] = rules[0]
+            changed.append(rules[0][0])
     missing = [rule for rule in rules if rule[0] not in found]
+    if not missing and changed:
+        return "eklenecek", "\n".join(raw), changed
     if not missing:
         return "zaten-var", text, []
     k = len(lines)
@@ -94,7 +111,7 @@ def transform(text, rules):
         new = raw[:k - 1] + [raw[k - 1] + cr] + block + [""]
     else:
         new = raw[:k] + block + raw[k:]
-    return "eklenecek", "\n".join(new), [rule[0] for rule in missing]
+    return "eklenecek", "\n".join(new), changed + [rule[0] for rule in missing]
 
 
 def main(argv=None):

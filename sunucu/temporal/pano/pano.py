@@ -32,6 +32,7 @@ GITHUB_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 DURMA_NEDENI = {
     "kota": "Bütün hesapların kotası doldu ya da girişi düştü.",
+    "teslim": "Yerel kayıt gönderilemedi. Yeni iş dağıtımı durdu.",
     "ardisik_hata": "Üst üste birkaç görev hata ile bitti.",
     "elle": "Kuyruk elle duraklatıldı.",
 }
@@ -44,6 +45,7 @@ SONUC_TURLERI = (
     ("pr", "PR açıldı", "gok", "git-pull-request"),
     ("gereksiz", "Gerek kalmadı", "gri", "recycle"),
     ("kapsam_disi", "Kapsam dışı", "lavanta", "prohibit"),
+    ("yerel", "Yerel kod", "limon", "git-pull-request"),
     ("engel", "Engelde", "seftali", "warning-circle"),
     ("hata", "Hata", "gul", "x-circle"),
 )
@@ -893,7 +895,7 @@ def sayfa(d, basliklar, prler, simdi):
 
     p = [
         '<header class="ust"><div><h1>Görev kuyruğu</h1>'
-        '<p class="soluk">Agentix görev kuyruğu. Kuyruk yalnız corecore deposunda çalışır.</p></div>'
+        '<p class="soluk">Agentix görev kuyruğu. Kuyruk corecore ve idpass ürünlerini geliştirir.</p></div>'
         '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler.</p>'
         '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
         "<span>Otomatik yenilemeyi durdur</span></button></div></header>"
@@ -1004,6 +1006,7 @@ def sayfa(d, basliklar, prler, simdi):
         p.append('<p class="bos">Henüz PR açılmadı.</p>')
 
     for tur, baslik_metni, bos, ikon_adi, r in (
+        ("yerel", "Gönderilmeyen değişiklikler", "Gönderilmeyen değişiklik yok.", "git-pull-request", "limon"),
         ("engel", "Engelde kalan görevler", "Engelde kalan görev yok.", "warning-circle", "seftali"),
         ("hata", "Hata ile biten görevler", "Hata ile biten görev yok.", "x-circle", "gul"),
     ):
@@ -1023,8 +1026,8 @@ def sayfa(d, basliklar, prler, simdi):
     p.append(
         '<p class="soluk" style="margin-top: var(--bosluk-4)">Gerek kalmayan görevler bu sayfada tek tek listelenmez. '
         "Bu görevlerin işi zaten yapılmıştı ya da artık geçerli değildi. Bu kararı ajan verdi.</p>"
-        '<p class="soluk">Kapsam dışı görevler corecore dışındaki bir depoyu istiyordu. '
-        "Kuyruk yalnız corecore deposunda çalışır.</p>"
+        '<p class="soluk">Kapsam dışı görevler iki ürün dışındaki bir depoyu istiyordu. '
+        "Kuyruk corecore ve idpass ürünlerini geliştirir.</p>"
     )
     return _iskelet("".join(p), gv)
 
@@ -1079,7 +1082,7 @@ async def _kuyruk_oku():
     from temporalio.client import Client
 
     c = await Client.connect(os.environ["TQ_TEMPORAL"], namespace=os.environ.get("TQ_NAMESPACE", "agentix"))
-    return await c.get_workflow_handle(os.environ.get("TQ_KUYRUK", "agentix-gorev-kuyrugu")).query("durum")
+    return await c.get_workflow_handle(os.environ.get("TQ_KUYRUK", "agentix-urun-v1")).query("durum")
 
 
 def _basliklar():

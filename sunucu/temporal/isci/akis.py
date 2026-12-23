@@ -14,7 +14,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError
 
 # Task results that are not failures.
-BASARILI = ("pr", "gereksiz", "engel", "kapsam_disi")
+ISLENEN = ("pr", "gereksiz", "engel", "kapsam_disi", "yerel")
 # Account problems: the account is closed and the task goes back to the queue.
 HESAP_SORUNU = ("kota", "giris")
 
@@ -105,7 +105,9 @@ class KuyrukAkisi:
                 self.bekleyen.appendleft(i)
                 continue
             self.sonuclar[kimlik] = dict(sonuc, hesap=hesap, bitti=workflow.now().isoformat())
-            if sonuc["tur"] in BASARILI:
+            if sonuc["tur"] == "yerel" and self.duraklatma_nedeni is None:
+                self.duraklatma_nedeni = "teslim"
+            if sonuc["tur"] in ISLENEN:
                 self.ardisik_hata = 0
             else:
                 self.ardisik_hata += 1

@@ -15,6 +15,7 @@ import time
 from temporalio import activity
 
 import kuyruk
+import urun
 
 EV = os.path.expanduser("~")
 AZAMI_SURE = 4 * 3600
@@ -78,7 +79,7 @@ def _canli_pid(pid_yolu):
 def _bitmis_sonuc(log_yolu):
     try:
         with open(log_yolu, encoding="utf-8", errors="replace") as f:
-            return kuyruk.sonuc_oku(f.read())["tur"] in ("pr", "gereksiz", "engel")
+            return kuyruk.sonuc_oku(f.read())["tur"] in ("pr", "gereksiz", "engel", "yerel", "kapsam_disi")
     except OSError:
         return False
 
@@ -155,6 +156,10 @@ def ajan_calistir_yerel(gorev, hesap):
     hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))
     calisma_kok = _ayar("TQ_CALISMA_KOK", os.path.join(EV, "Developer/ajan-calisma/tq"))
 
+    kimlik = gorev["kimlik"]
+    eski = re.fullmatch(r"AJA-[0-9]+(?:-ci)?", kimlik)
+    if not eski:
+        urun.istem(gorev)
     klasor = os.path.join(calisma_kok, gorev["kimlik"].lower())
     os.makedirs(klasor, exist_ok=True)
     pid_yolu = os.path.join(klasor, "ajan.pid")
@@ -179,12 +184,36 @@ def ajan_calistir_yerel(gorev, hesap):
     if donus_kodu not in (0, None) and sonuc["tur"] == "hata":
         sonuc["ayrinti"] = "çıkış kodu %s. %s" % (donus_kodu, sonuc["ayrinti"])
     if sonuc["tur"] == "pr":
-        sonuc["etiket"] = _propr_etiketi(sonuc["ayrinti"])
+        if eski:
+            sonuc["etiket"] = _propr_etiketi(sonuc["ayrinti"])
+        elif not urun.pr_adresi(kimlik, sonuc["ayrinti"]):
+            sonuc = {"tur":"hata", "ayrinti":"Görevin deposu ile PR adresi uyuşmuyor."}
+        else:
+            sonuc = urun_dogrula(kimlik, sonuc["ayrinti"])
+    elif not eski and sonuc["tur"] == "gereksiz":
+        if not urun.kanit_var(sonuc["ayrinti"]):
+            sonuc = {"tur":"hata", "ayrinti":"İki test ve uygulama dosyası kanıtı eksik."}
     sonuc["sure_dk"] = round((time.time() - baslangic) / 60, 1)
     sonuc["log"] = log_yolu
     with open(os.path.join(klasor, "sonuc.json"), "w", encoding="utf-8") as f:
         json.dump(sonuc, f, ensure_ascii=False, indent=2)
     return sonuc
+
+
+def urun_dogrula(kimlik, url):
+    if not urun.pr_adresi(kimlik, url):
+        return {"tur":"hata", "ayrinti":"Yanlış depo."}
+    gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
+    try:
+        r = subprocess.run([gh, "pr", "view", url, "--json", "headRefName,baseRefName,files,state,isCrossRepository"],
+                           capture_output=True, text=True, timeout=60, check=True)
+        pr = json.loads(r.stdout)
+        if not urun.urun_degisikligi(kimlik, pr):
+            return {"tur":"hata", "ayrinti":"Ürün kodu, test veya doğru dal eksik: " + url}
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+        return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
+    # Product review is explicit. Do not opt new work into automatic merging.
+    return {"tur":"pr", "ayrinti":url, "etiket":False}
 
 
 def _propr_etiketi(url):
