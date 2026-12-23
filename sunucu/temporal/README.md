@@ -129,6 +129,10 @@ TQ_PLANE_URL=http://<b3d>:8791 TQ_PLANE_ANAHTAR=~/.config/agentix/plane.anahtar 
   venv/bin/python -I sunucu/temporal/isci/plane_aktar.py gorevler.json --sonuclar eski-durum.json
 ```
 
+Aktarma aracını yalnız bir kez çalıştırın. Plane'in API'si arşivdeki işleri listelemez. Araç yeniden çalışırsa arşivdeki görevleri ikinci kez açar.
+
+Yalnız depoya girmiş işi arşivleyin. Örneğin PR'ı birleşmiş ya da kodu ve testi ana dalda olan iş arşive girer. PR'ı hâlâ açık olan iş "Done" durumunda kalır ama arşive girmez.
+
 İkinci Temporal sunucusunu b3d üzerinde şöyle açın:
 
 ```bash
