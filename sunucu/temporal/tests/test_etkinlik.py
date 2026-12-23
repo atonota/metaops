@@ -81,6 +81,24 @@ class EtkinlikTest(unittest.TestCase):
                 with open(os.path.join(folder, "argumanlar.txt")) as f:
                     self.assertNotIn("--dangerously-skip-permissions", f.read())
 
+    def test_unattended_product_accounts(self):
+        for account, key in (("02","CC-49"), ("03","ID-57"), ("04","CC-50"), ("05","ID-52")):
+            with self.subTest(account=account), mock.patch.dict(GOREV, kimlik=key):
+                result = self.calistir("TQ_SONUC: YEREL abc123 yetki yok", hesap=account)
+                self.assertEqual(result["tur"], "yerel")
+                folder = os.path.join(self.ortam["TQ_CALISMA_KOK"], key.lower())
+                with open(os.path.join(folder,"argumanlar.txt")) as f:
+                    args = f.read().splitlines()
+                self.assertEqual(args[args.index("--permission-mode")+1], "dontAsk")
+                self.assertEqual(args[args.index("--permission-prompts")+1], "none")
+                self.assertEqual(args[args.index("--disallowedTools")+1], "AskUserQuestion")
+                for item in ("Read","Edit","Write","Bash(git status *)","Bash(node --test *)",
+                             "Bash(python3 -m unittest *)","Bash(git push -u origin task/"+key.lower()+")"):
+                    self.assertIn(item, args)
+                self.assertNotIn("Bash",args)
+                self.assertNotIn("Bash(git push *)",args)
+                self.assertFalse(any(a.startswith("Bash(gh pr merge") for a in args))
+
     def test_no_false_closure(self):
         with mock.patch.dict(GOREV, kimlik="ID-57"):
             for line in ["KAPSAM_DISI idpass", "PR https://github.com/atonota/corecore/pull/2",

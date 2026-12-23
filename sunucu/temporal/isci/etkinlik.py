@@ -105,6 +105,46 @@ def _canli_pid_mi(pid):
     return True
 
 
+def _urun_izinleri(kimlik):
+    """Non-interactive permissions apply only to a single product worker."""
+    repo = urun.depo(kimlik)
+    branch = "task/" + kimlik.removesuffix("-ci").lower()
+    folder = repo.split("/")[1]
+    commands = [
+        f"git clone https://github.com/{repo}.git", f"gh repo clone {repo}",
+        f"cd {folder}", "pwd", "ls *", "rg *", "git status *", "git diff *", "git log *",
+        "git show *", "git rev-parse *", "git ls-files *", "git branch --list *",
+        "git remote -v", "git fetch origin", f"git switch {branch}",
+        f"git switch -c {branch}", f"git switch -c {branch} origin/main",
+        "git add *", "git commit -m *", f"git push -u origin {branch}",
+        f"git push origin {branch}", "gh pr list *", "gh pr view *", "gh pr diff *",
+        "gh pr checks *", f"gh pr create --base main --head {branch} *",
+        "gh run view *", "node --test *", "npm test *", "npm run build", "npm run lint",
+        "pytest *", "bench run-tests *",
+    ]
+    if kimlik.endswith("-ci"):
+        commands.append(f"gh pr checkout https://github.com/{repo}/pull/*")
+    for python in ("python", "python3", "python3.14"):
+        for flags in ("-m", "-B -m", "-I -B -m"):
+            for module in ("unittest", "pytest"):
+                commands.append(f"{python} {flags} {module} *")
+    return [
+        "--permission-mode", "dontAsk", "--permission-prompts", "none",
+        "--disallowedTools", "AskUserQuestion",
+        "--allowedTools", "Read", "Glob", "Grep", "Edit", "Write",
+        *(f"Bash({command})" for command in commands),
+        "--append-system-prompt",
+        f"""Bu gözetimsiz bir ürün işidir. Kullanıcıya soru sorma ve yanıt bekleme.
+Güvenli teknik kararı kendin ver. Depoyu gerekirse git clone https://github.com/{repo}.git
+ile al, cd {folder} ile içine gir. Çalışma klasörünü koru. Git işlemlerinde git switch,
+git add ve git commit -m kullan. Yalnız git push -u origin {branch} ile gönder.
+Mevcut istek yoksa gh pr create --base main --head {branch} --title ... --body ... kullan.
+İzin verilmezse aynı komutu tekrar deneme. Yapılabilen kodu ve testleri bitir.
+Gönderim yapılamazsa yerel çalışmayı koru, TQ_SONUC: YEREL satırında konumu ve eksik yetkiyi belirt.
+Ana dala gönderme, birleştirme veya dağıtım yapma.""",
+    ]
+
+
 def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok):
     istem = kuyruk.istem_yaz(gorev)
     model = kuyruk.agy_modeli(hesap)
@@ -121,6 +161,8 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
             "--max-turns",
             "300",
         ]
+        if gorev["kimlik"].startswith(("CC-", "ID-")):
+            args.extend(_urun_izinleri(gorev["kimlik"]))
         girdi = istem
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
