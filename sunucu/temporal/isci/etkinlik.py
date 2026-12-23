@@ -206,11 +206,61 @@ def ajan_calistir_yerel(gorev, hesap):
     elif sonuc["tur"] == "gereksiz":
         if not urun.kanit_var(sonuc["ayrinti"]):
             sonuc = {"tur":"hata", "ayrinti":"İki test ve uygulama dosyası kanıtı eksik."}
+        else:
+            neden = ana_dal_kaniti(kimlik, sonuc["ayrinti"])
+            if neden:
+                sonuc = {"tur":"hata", "ayrinti":neden + " Kanıt: " + sonuc["ayrinti"][:300]}
     sonuc["sure_dk"] = round((time.time() - baslangic) / 60, 1)
     sonuc["log"] = log_yolu
     with open(os.path.join(klasor, "sonuc.json"), "w", encoding="utf-8") as f:
         json.dump(sonuc, f, ensure_ascii=False, indent=2)
     return sonuc
+
+
+def _gh_okuyucu(depo, yol=None):
+    """File list of main, or one file's text from main, read with gh."""
+    gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
+    if yol is None:
+        r = subprocess.run([gh, "api", "repos/%s/git/trees/main?recursive=1" % depo, "--jq", "[.tree[].path]"],
+                           capture_output=True, text=True, timeout=120, check=True)
+        return json.loads(r.stdout)
+    r = subprocess.run([gh, "api", "repos/%s/contents/%s?ref=main" % (depo, yol), "-H",
+                        "Accept: application/vnd.github.raw"], capture_output=True, text=True, timeout=120)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def ana_dal_kaniti(kimlik, ayrinti, okuyucu=None):
+    """None when the files and tests that a "gereksiz" result names are on main, else the reason.
+
+    Owner, 23 Aralık 2026: a task is already done only when its code and tests are on
+    main. A test that the agent wrote and did not send is not evidence.
+    """
+    okuyucu = okuyucu or _gh_okuyucu
+    depo = urun.depo(kimlik)
+    try:
+        agac = okuyucu(depo)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "Ana dal okunamadı."
+
+    def bul(yol):
+        if yol in agac:
+            return yol
+        return next((a for a in agac if a.endswith("/" + yol)), None)
+
+    testler, digerleri, adlar = urun.kanit_parcalari(ayrinti)
+    if not testler:
+        return "Kanıtta test dosyası yok."
+    eksik = [y for y in testler if not bul(y)]
+    if eksik:
+        return "Kanıttaki test ana dalda yok: %s. Testi yazdıysan PR aç." % ", ".join(eksik)
+    if not any(bul(y) for y in digerleri):
+        return "Kanıttaki uygulama dosyası ana dalda yok."
+    for yol, islevler in adlar.items():
+        metin = okuyucu(depo, bul(yol))
+        yok = [a for a in islevler if not re.search(r"def %s\b" % re.escape(a), metin)]
+        if yok:
+            return "Kanıttaki test işlevi ana dalda yok: %s (%s)." % (", ".join(yok), yol)
+    return None
 
 
 def urun_dogrula(kimlik, url):

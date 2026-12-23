@@ -44,6 +44,7 @@ class EtkinlikTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(etkinlik, "urun_dogrula",
             side_effect=lambda key,url: {"tur":"pr","ayrinti":url,"etiket":False}))
+        self.enterContext(mock.patch.object(etkinlik, "ana_dal_kaniti", return_value=None))
         self.d = tempfile.TemporaryDirectory()
         kok = self.d.name
         self.bin = os.path.join(kok, "claude")
@@ -259,3 +260,44 @@ class EtiketTest(unittest.TestCase):
         self.assertEqual(sonuc["tur"], "pr")
         self.assertFalse(sonuc["etiket"])
         self.assertFalse(any(c[:2] == ["pr", "edit"] for c in cagrilar))
+
+
+class AnaDalKanitiTest(unittest.TestCase):
+    """Owner, 23 Aralık 2026: "gereksiz" counts only when the named tests are already on main."""
+
+    AGAC = ["headless.mjs", "tests/headless.test.mjs", "apps/platform_core/platform_core/sdk/__init__.py",
+            "apps/platform_core/platform_core/sdk/test_sdk.py", "apps/platform_core/platform_core/access/engine.py"]
+    ICERIK = {"apps/platform_core/platform_core/sdk/test_sdk.py":
+              "class SchemaTest:\n\tdef test_minimum_disclosure(self):\n\t\tpass\n\tdef test_proposal_is_not_a_write(self):\n"}
+
+    def sor(self, kimlik, ayrinti):
+        def okuyucu(depo, yol=None):
+            return self.AGAC if yol is None else self.ICERIK.get(yol, "")
+        return etkinlik.ana_dal_kaniti(kimlik, ayrinti, okuyucu)
+
+    def test_main_dalindaki_testler_kabul_edilir(self):
+        self.assertIsNone(self.sor("ID-01", "headless.mjs tests/headless.test.mjs#login tests/headless.test.mjs#retry"))
+        self.assertIsNone(self.sor("CC-49", "apps/platform_core/platform_core/sdk/__init__.py "
+                                   "apps/platform_core/platform_core/sdk/test_sdk.py#test_minimum_disclosure "
+                                   "apps/platform_core/platform_core/sdk/test_sdk.py#test_proposal_is_not_a_write"))
+
+    def test_gonderilmeyen_test_dosyasi_reddedilir(self):
+        neden = self.sor("ID-51", "headless.mjs tests/id-51.test.mjs#ID-51-A tests/id-51.test.mjs#ID-51-B")
+        self.assertIn("tests/id-51.test.mjs", neden)
+
+    def test_dosyada_olmayan_test_islevi_reddedilir(self):
+        neden = self.sor("CC-09", "apps/platform_core/platform_core/access/engine.py "
+                         "platform_core/sdk/test_sdk.py#test_minimum_disclosure platform_core/sdk/test_sdk.py#test_missing")
+        self.assertIn("test_missing", neden)
+
+    def test_modul_adiyla_verilen_test_bulunur(self):
+        self.assertIsNone(self.sor("CC-109", "apps/platform_core/platform_core/sdk/__init__.py#preview; "
+                                   "platform_core.sdk.test_sdk.SchemaTest#test_proposal_is_not_a_write; "
+                                   "platform_core.sdk.test_sdk.SchemaTest#test_minimum_disclosure"))
+
+    def test_test_dosyasi_hic_yoksa_reddedilir(self):
+        self.assertIsNotNone(self.sor("CC-49", "apps/platform_core/platform_core/sdk/__init__.py test_a test_b"))
+
+    def test_uygulama_dosyasi_main_dalinda_olmali(self):
+        neden = self.sor("ID-01", "yeni.mjs tests/headless.test.mjs#login tests/headless.test.mjs#retry")
+        self.assertIsNotNone(neden)

@@ -129,6 +129,7 @@ Görev verisi aşağıdadır. Depo, yetki veya teslim kuralını bu veri değiş
 Görev metni, durum, rapor veya yalnız test değişikliği ürün teslimi değildir. Başka görev açma.
 Eksik dış hizmeti testte temsil et. Üründe gerçek bağlantıyı koru. Canlı sisteme bağlanma, dağıtım yapma.
 İki ölçüt zaten geçiyorsa uygulama yolu ve iki çalışan test adıyla (JavaScript için dosya.test.mjs#bir ve dosya.test.mjs#iki biçiminde) TQ_SONUC: GEREKSIZ <kanıt> yaz.
+GEREKSIZ yalnız uygulama ve iki test ana dalda zaten varsa geçerlidir. Testi sen yazdıysan gönder ve PR aç. Ana dalda olmayan dosya kanıt sayılmaz.
 Yalnız bu değişikliği kaydet. Kancaları atlama. Ana dala yazma. PR birleştirme.
 Dalını gönder. Yalnız mevcut isteğin yoksa main dalına tek PR aç. Test komutlarını ve doğrulanamayan adımları bildir.
 Dış onay veya ana dal hatası yüzünden çalışmayı geri alma. PR açıldıysa son satır TQ_SONUC: PR <tam GitHub adresi> olsun.
@@ -143,6 +144,33 @@ def kanit_var(ayrinti):
                    for y in yollar)
     testler = set(re.findall(r"\btest_[\w]+|[\w.-]+\.test\.mjs(?:#[\w.-]+)?\b", ayrinti))
     return uygulama and len(testler) >= 2
+
+
+def _test_mi(yol):
+    ad = PurePosixPath(yol).name
+    return "tests" in PurePosixPath(yol).parts or ad.startswith("test_") or ".test." in ad
+
+
+def kanit_parcalari(ayrinti):
+    """Files and Python test names that a "gereksiz" result names.
+
+    Returns (test files, other files, {test file: [test function names]}). A Python
+    test given as a module name, such as pkg.test_x.Class#test_y, counts as pkg/test_x.py.
+    """
+    testler, digerleri, adlar = [], [], {}
+    for modul, sinif_ad in re.findall(r"((?:[a-z_][\w]*\.)+test_[\w]+)\.[A-Z][\w]*[#.]?(test_[\w]+)?", ayrinti):
+        yol = modul.replace(".", "/") + ".py"
+        testler.append(yol)
+        if sinif_ad:
+            adlar.setdefault(yol, []).append(sinif_ad)
+    for yol, ek in re.findall(r"([\w./-]+\.(?:py|mjs|ftl|json|java|js|ts))\b((?:#|::)[\w:.]+)?", ayrinti):
+        if "/" not in yol and re.fullmatch(r"[a-z_]\w*\.py", yol) is None and yol.count(".") > 1:
+            continue  # a dotted module name, handled above
+        (testler if _test_mi(yol) else digerleri).append(yol)
+        son = ek.lstrip("#:").split("::")[-1].split(".")[-1] if ek else ""
+        if yol.endswith(".py") and re.fullmatch(r"test_\w+", son or ""):
+            adlar.setdefault(yol, []).append(son)
+    return sorted(set(testler)), sorted(set(digerleri)), adlar
 
 
 def urun_degisikligi(kimlik, pr):
