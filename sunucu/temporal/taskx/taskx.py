@@ -1115,6 +1115,10 @@ def _pr_kimligi(p, url, dal):
     ana_dal = (p.get("base") or {}).get("ref") == "main"
     if url in ESKI_GOREV_BAGLARI:
         return ESKI_GOREV_BAGLARI[url] if ana_dal and p.get("merged_at") else None
+    if ana_dal and re.fullmatch(r"https://github\.com/atonota/idpass/pull/\d+", url):
+        feature = re.fullmatch(r"feat/(id-\d+)", dal)
+        if feature:
+            return feature.group(1).upper()
     m = GOREV_DALI.fullmatch(dal)
     if m:
         return m.group(1).upper()
@@ -1131,6 +1135,7 @@ def _pr_kimligi(p, url, dal):
 
 # These merged idpass integrations carry the original task tests.
 IDPASS_TESLIMLERI = {
+    "https://github.com/atonota/idpass/pull/2": ("ID-134", "ID-137"),
     "https://github.com/atonota/idpass/pull/101": ("ID-44", "ID-68", "ID-69", "ID-94", "ID-104", "ID-105", "ID-107"),
     "https://github.com/atonota/idpass/pull/112": ("ID-109",),
     "https://github.com/atonota/idpass/pull/114": ("ID-124",),

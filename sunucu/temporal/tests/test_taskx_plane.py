@@ -98,6 +98,7 @@ def gorev(ozet, kimlik):
 class PullHaritasi(unittest.TestCase):
     def test_idpass_integrations_link_each_task_once_only_after_main_merge(self):
         for number, tasks in [
+            (2, ["ID-134", "ID-137"]),
             (101, ["ID-44", "ID-68", "ID-69", "ID-94", "ID-104", "ID-105", "ID-107"]),
             (112, ["ID-109"]), (114, ["ID-124"]), (141, ["ID-111", "ID-21"]),
         ]:
@@ -108,6 +109,15 @@ class PullHaritasi(unittest.TestCase):
             self.assertEqual(taskx.pull_haritasi([dict(pr, base={"ref": "release"})]), {})
             self.assertEqual(taskx.pull_haritasi([pr]), {k: {"kod": "birlesti", "url": url} for k in tasks})
             self.assertEqual([e["kimlik"] for e in taskx.pr_olaylari([pr])], [", ".join(tasks)])
+
+    def test_idpass_form_branch_requires_idpass_and_main(self):
+        url = "https://github.com/atonota/idpass/pull/162"
+        pr = {"html_url": url, "number": 162, "head": {"ref": "feat/id-138"},
+              "base": {"ref": "main"}, "state": "open"}
+        self.assertEqual(taskx.pull_haritasi([pr]), {"ID-138": {"kod": "acik", "url": url}})
+        self.assertEqual(taskx.pull_haritasi([dict(pr, base={"ref": "test"})]), {})
+        self.assertEqual(taskx.pull_haritasi([dict(pr, html_url=url.replace("idpass", "other"))]), {})
+        self.assertEqual(taskx.pull_haritasi([dict(pr, head={"ref": "feat/id-138-extra"})]), {})
 
     def test_task_branch_gives_the_task_id(self):
         h = taskx.pull_haritasi([
