@@ -41,6 +41,9 @@ OFFICIAL_FILES = ("docker-compose.yml", "variables.env")
 SECRET_KEYS = ("POSTGRES_PASSWORD", "RABBITMQ_PASSWORD", "SECRET_KEY", "LIVE_SERVER_SECRET_KEY",
                "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 SETTING = re.compile(r"^([A-Z_0-9]+)=(.*)$")
+# Plane's own scheduler. Agentix runs no scheduled jobs, so this service never starts.
+# A profile keeps it out of "docker compose up" unless someone names that profile.
+OFF_SERVICES = ("beat-worker",)
 
 
 def is_private(bind):
@@ -87,6 +90,8 @@ def override(images, bind, port):
         lines.append("  %s:" % service)
         if service in images:
             lines.append('    image: "%s"' % images[service])
+        if service in OFF_SERVICES:
+            lines.append('    profiles: ["zamanlayici"]')
         if service == "proxy":
             lines.append("    ports: !override")
             lines.append('      - "%s:%d:80"' % (bind, port))

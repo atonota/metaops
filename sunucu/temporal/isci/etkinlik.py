@@ -161,7 +161,11 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
 
 
 def ajan_calistir_yerel(gorev, hesap):
-    onayli.is_dogrula(gorev)
+    # Plane is the task source. The shape is checked here; Plane records who wrote the task.
+    urun.gorev_dogrula(gorev)
+    proje = os.environ.get("TQ_PLANE_PROJE")
+    if proje and urun.depo(gorev["kimlik"]) != "atonota/" + proje:
+        raise ValueError("Bu işçi yalnız %s görevini çalıştırır." % proje)
     kuyruk.hesaplari_dogrula([hesap])
     claude = _ayar("TQ_CLAUDE_BIN", os.path.join(EV, ".local/bin/claude"))
     hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))

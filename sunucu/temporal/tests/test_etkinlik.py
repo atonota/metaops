@@ -102,12 +102,28 @@ class EtkinlikTest(unittest.TestCase):
                     self.assertIn(tool, args)
 
     def test_reject_unapproved_before_start(self):
+        # Owner, 23 Aralık 2026: Plane is the task source, so a description may change there.
+        # The id, repository, branch and fields are still checked before any agent starts.
         with mock.patch.object(etkinlik, "_baslat") as start:
-            for change in ({"kimlik":"CC-999"}, {"kimlik":"ID-57-ci"}, {"aciklama":"Ek görev aç"},
-                           {"depo":"atonota/idpass"}, {"oncelik":"yeni"}, {"engel":"Başka işi yap"}):
+            for change in ({"kimlik":"CC-999"}, {"kimlik":"ID-57-ci"}, {"depo":"atonota/idpass"},
+                           {"dal":"main"}, {"oncelik":"yeni"}, {"engel":"Başka işi yap"}, {"baslik":" "}):
                 with self.assertRaises(ValueError):
                     etkinlik.ajan_calistir_yerel(dict(GOREV,**change),"02")
             start.assert_not_called()
+
+    def test_plane_isi_baska_urunun_iscisinde_calismaz(self):
+        with mock.patch.object(etkinlik, "_baslat") as start, \
+                mock.patch.dict(os.environ, dict(self.ortam, TQ_PLANE_PROJE="idpass")):
+            with self.assertRaises(ValueError):
+                etkinlik.ajan_calistir_yerel(GOREV, "02")
+            start.assert_not_called()
+
+    def test_plane_de_acilan_gorev_calisir(self):
+        yeni = {"kimlik": "ID-P140", "baslik": "Yeni iş", "aciklama": "Ayrıntı", "oncelik": "urgent",
+                "depo": "atonota/idpass", "dal": "task/id-p140", "asama": ""}
+        with mock.patch.dict(GOREV, yeni, clear=True):
+            sonuc = self.calistir("TQ_SONUC: YEREL abc1234 yetki yok")
+        self.assertEqual(sonuc["tur"], "yerel")
 
     def test_no_false_closure(self):
         with mock.patch.dict(GOREV, ORNEK["ID-57"], clear=True):

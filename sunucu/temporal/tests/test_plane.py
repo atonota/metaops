@@ -1,0 +1,174 @@
+"""Tests for the Plane task source: mapping, task choice, result writing.
+
+No network: the HTTP layer is replaced by a fake Plane that keeps issues in memory.
+"""
+
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
+
+import plane  # noqa: E402
+import urun  # noqa: E402
+
+ORNEK = {g["kimlik"]: g for g in json.loads(Path(__file__).with_name("ornek_isler.json").read_text())}
+BOT = "bot-kullanici"
+ETIKETLER = {"l-" + a: a for a in urun.ASAMALAR}
+INSAN = "proje-sahibi"
+DURUMLAR = [
+    {"id": "s-backlog", "name": "Backlog", "group": "backlog"},
+    {"id": "s-todo", "name": "Todo", "group": "unstarted"},
+    {"id": "s-calisiyor", "name": "In Progress", "group": "started"},
+    {"id": "s-engel", "name": "Engelli", "group": "started"},
+    {"id": "s-bitti", "name": "Done", "group": "completed"},
+    {"id": "s-iptal", "name": "Cancelled", "group": "cancelled"},
+]
+
+
+class SahtePlane:
+    """Answers the few Plane API calls the worker makes."""
+
+    def __init__(self, isler=()):
+        self.isler = {i["id"]: dict(i) for i in isler}
+        self.yorumlar = []
+        self.baglantilar = []
+        self.guncellemeler = []
+
+    def __call__(self, yontem, yol, govde=None):
+        yol = yol.split("?")[0]
+        if yol.endswith("/users/me/"):
+            return {"id": BOT}
+        if yol.endswith("/states/"):
+            return {"results": DURUMLAR, "next_page_results": False}
+        if yol.endswith("/labels/"):
+            return {"results": [{"id": k, "name": v} for k, v in ETIKETLER.items()], "next_page_results": False}
+        if "/comments/" in yol:
+            self.yorumlar.append((yol.split("/issues/")[1].split("/")[0], govde["comment_html"]))
+            return {"id": "c"}
+        if "/links/" in yol:
+            self.baglantilar.append((yol.split("/issues/")[1].split("/")[0], govde["url"]))
+            return {"id": "b"}
+        if yontem == "PATCH":
+            kimlik = yol.rstrip("/").split("/")[-1]
+            self.guncellemeler.append((kimlik, govde))
+            self.isler[kimlik].update(govde)
+            return self.isler[kimlik]
+        if yol.split("?")[0].endswith("/issues/"):
+            return {"results": list(self.isler.values()), "next_page_results": False}
+        raise AssertionError("beklenmeyen istek: %s %s" % (yontem, yol))
+
+
+def ice_aktarilmis(g, plane_id, durum="s-todo", sira=1):
+    return {"id": plane_id, "name": g["baslik"], "description_html": plane.aciklama_html(g["aciklama"]),
+            "priority": g["oncelik"], "state": durum, "sequence_id": sira, "labels": ["l-" + g["asama"]],
+            "external_source": plane.KAYNAK, "external_id": g["kimlik"], "created_by": BOT}
+
+
+def proje(istek):
+    return plane.Proje(istek, "agentix", "p-idpass", "idpass")
+
+
+class EslemeTest(unittest.TestCase):
+    def test_aciklama_html_ile_geri_okunur(self):
+        for g in ORNEK.values():
+            self.assertEqual(plane.html_metin(plane.aciklama_html(g["aciklama"])), g["aciklama"])
+
+    def test_ozel_karakterler_kacirilir(self):
+        html = plane.aciklama_html("a < b & \"c\"\nikinci satır")
+        self.assertNotIn("<b", html)
+        self.assertEqual(plane.html_metin(html), "a < b & \"c\"\nikinci satır")
+
+    def test_ice_aktarilan_is_onayli_goreve_doner(self):
+        g = ORNEK["ID-57"]
+        is_ = ice_aktarilmis(g, "i1")
+        gorev = plane.gorev_yap(is_, "idpass", ETIKETLER, BOT)
+        self.assertEqual(gorev, g)
+        self.assertTrue(plane.onayli_mi(gorev))
+
+    def test_insanin_actigi_is_kendi_kimligini_alir(self):
+        is_ = {"id": "i9", "name": "Yeni iş", "description_html": "<p>Ayrıntı</p>", "priority": "urgent",
+               "state": "s-todo", "sequence_id": 140, "labels": [], "external_source": None,
+               "external_id": None, "created_by": INSAN}
+        gorev = plane.gorev_yap(is_, "idpass", {}, BOT)
+        self.assertEqual(gorev["kimlik"], "ID-P140")
+        self.assertEqual(gorev["depo"], "atonota/idpass")
+        self.assertEqual(gorev["dal"], "task/id-p140")
+        urun.gorev_dogrula(gorev)
+
+    def test_botun_actigi_yeni_is_alinmaz(self):
+        # Agents hold the bot key. A new item that the bot wrote is not a task.
+        is_ = {"id": "i9", "name": "Ajanın işi", "description_html": "<p>x</p>", "priority": "high",
+               "state": "s-todo", "sequence_id": 141, "labels": [], "external_source": None,
+               "external_id": None, "created_by": BOT}
+        self.assertIsNone(plane.gorev_yap(is_, "idpass", {}, BOT))
+
+    def test_baska_urunun_kimligi_alinmaz(self):
+        is_ = ice_aktarilmis(ORNEK["CC-49"], "i2")
+        self.assertIsNone(plane.gorev_yap(is_, "idpass", {}, BOT))
+
+    def test_sonuc_durumu(self):
+        self.assertEqual(plane.sonuc_durumu("pr"), "Done")
+        self.assertEqual(plane.sonuc_durumu("gereksiz"), "Done")
+        for tur in ("engel", "hata", "yerel", "kapsam_disi"):
+            self.assertEqual(plane.sonuc_durumu(tur), "Engelli")
+        for tur in ("kota", "giris"):
+            self.assertEqual(plane.sonuc_durumu(tur), "Todo")
+
+
+class GorevAlTest(unittest.TestCase):
+    def test_en_kucuk_sirali_todo_alinir_ve_calisiyor_olur(self):
+        a, b, c = ORNEK["ID-57"], ORNEK["ID-52"], ORNEK["ID-57"]
+        sahte = SahtePlane([ice_aktarilmis(a, "i1", sira=5), ice_aktarilmis(b, "i2", sira=3),
+                            ice_aktarilmis(c, "i3", durum="s-bitti", sira=1)])
+        sonuc = proje(sahte).gorev_al("03")
+        self.assertEqual(sonuc["plane_id"], "i2")
+        self.assertEqual(sonuc["gorev"], b)
+        self.assertTrue(plane.onayli_mi(sonuc["gorev"]))
+        self.assertEqual(sahte.isler["i2"]["state"], "s-calisiyor")
+        self.assertIn("03", sahte.yorumlar[0][1])
+
+    def test_acil_is_once_alinir(self):
+        a, b = ORNEK["ID-57"], ORNEK["ID-52"]
+        acil = dict(ice_aktarilmis(b, "i2", sira=9), priority="urgent")
+        sahte = SahtePlane([ice_aktarilmis(a, "i1", sira=1), acil])
+        self.assertEqual(proje(sahte).gorev_al("03")["plane_id"], "i2")
+
+    def test_is_yoksa_bos_doner(self):
+        sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-bitti")])
+        self.assertIsNone(proje(sahte).gorev_al("03"))
+
+    def test_gecersiz_is_engellenir_ve_siradaki_alinir(self):
+        bot_isi = {"id": "i0", "name": "Ajanın işi", "description_html": "<p>x</p>", "priority": "high",
+                   "state": "s-todo", "sequence_id": 1, "labels": [], "external_source": None,
+                   "external_id": None, "created_by": BOT}
+        sahte = SahtePlane([bot_isi, ice_aktarilmis(ORNEK["ID-57"], "i1", sira=2)])
+        self.assertEqual(proje(sahte).gorev_al("03")["plane_id"], "i1")
+        self.assertEqual(sahte.isler["i0"]["state"], "s-engel")
+
+
+class SonucYazTest(unittest.TestCase):
+    def test_pr_bitti_olur_ve_baglanti_eklenir(self):
+        sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
+        url = "https://github.com/atonota/idpass/pull/9"
+        proje(sahte).sonuc_yaz("i1", {"tur": "pr", "ayrinti": url, "sure_dk": 12.5}, "03")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
+        self.assertEqual(sahte.baglantilar, [("i1", url)])
+        self.assertIn(url, sahte.yorumlar[-1][1])
+
+    def test_engel_engelli_olur(self):
+        sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
+        proje(sahte).sonuc_yaz("i1", {"tur": "engel", "ayrinti": "anahtar <yok>"}, "03")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-engel")
+        self.assertIn("anahtar &lt;yok&gt;", sahte.yorumlar[-1][1])
+
+    def test_kota_isi_geri_koyar(self):
+        sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
+        proje(sahte).sonuc_yaz("i1", {"tur": "kota", "ayrinti": "limit"}, "03")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-todo")
+
+
+if __name__ == "__main__":
+    unittest.main()

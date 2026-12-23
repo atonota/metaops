@@ -1,0 +1,174 @@
+"""Workflow tests for the Plane queue with Temporal's local test server.
+
+Plane and the agent are fakes with the real activity names.
+"""
+
+import asyncio
+import os
+import sys
+import unittest
+import uuid
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
+
+from temporalio import activity  # noqa: E402
+from temporalio.testing import WorkflowEnvironment  # noqa: E402
+from temporalio.worker import Worker  # noqa: E402
+
+import plane_akis  # noqa: E402
+
+KUYRUK = "test-plane"
+
+
+def gorev(k):
+    return {"kimlik": k, "baslik": k, "aciklama": "", "oncelik": "high", "depo": "atonota/idpass",
+            "dal": "task/" + k.lower(), "asama": "poc"}
+
+
+class SahteDunya:
+    """A Plane project in memory and an agent with planned results."""
+
+    def __init__(self, n, plan=None, bekle=None):
+        self.todo = ["ID-%02d" % (i + 1) for i in range(n)]
+        self.yazilan = []
+        self.alanlar = []
+        self.plan = {k: list(v) for k, v in (plan or {}).items()}
+        self.esanli = 0
+        self.en_cok = 0
+        self.bekle = bekle
+
+    @activity.defn(name="plane_gorev_al")
+    async def gorev_al(self, proje, hesap):
+        assert proje == "idpass"
+        if not self.todo:
+            return None
+        k = self.todo.pop(0)
+        self.alanlar.append((k, hesap))
+        return {"plane_id": "p-" + k, "gorev": gorev(k)}
+
+    @activity.defn(name="ajan_calistir")
+    async def ajan_calistir(self, g, hesap):
+        self.esanli += 1
+        self.en_cok = max(self.en_cok, self.esanli)
+        try:
+            if self.bekle is not None:
+                await self.bekle.wait()
+            await asyncio.sleep(0.01)
+            liste = self.plan.get(g["kimlik"])
+            if liste:
+                return liste.pop(0)
+            return {"tur": "pr", "ayrinti": "https://github.com/atonota/idpass/pull/1"}
+        finally:
+            self.esanli -= 1
+
+    @activity.defn(name="plane_sonuc_yaz")
+    async def sonuc_yaz(self, proje, plane_id, sonuc, hesap):
+        self.yazilan.append((plane_id, sonuc["tur"], hesap))
+        if sonuc["tur"] in ("kota", "giris"):
+            self.todo.insert(0, plane_id[2:])
+
+
+class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.env = await WorkflowEnvironment.start_time_skipping()
+
+    async def asyncTearDown(self):
+        await self.env.shutdown()
+
+    async def calistir(self, dunya, hesaplar=("02", "03"), sinir=5, islem=None):
+        async with Worker(self.env.client, task_queue=KUYRUK, workflows=[plane_akis.PlaneAkisi],
+                          activities=[dunya.gorev_al, dunya.ajan_calistir, dunya.sonuc_yaz]):
+            h = await self.env.client.start_workflow(
+                plane_akis.PlaneAkisi.run, {"proje": "idpass", "hesaplar": list(hesaplar), "ardisik_hata_siniri": sinir},
+                id="t-" + uuid.uuid4().hex, task_queue=KUYRUK)
+            if islem:
+                await islem(h)
+            return await h.result()
+
+    async def test_butun_isler_plane_den_alinir_ve_sonuc_yazilir(self):
+        d = SahteDunya(5)
+        son = await self.calistir(d)
+        self.assertEqual(son["sayilar"], {"pr": 5})
+        self.assertEqual(sorted(p for p, _, _ in d.yazilan), ["p-ID-%02d" % i for i in range(1, 6)])
+        self.assertTrue(son["kaynak_bos"])
+
+    async def test_hesap_ayni_anda_tek_is(self):
+        d = SahteDunya(6)
+        await self.calistir(d, hesaplar=("02", "03"))
+        self.assertLessEqual(d.en_cok, 2)
+
+    async def test_kotada_is_plane_e_geri_doner_ve_baska_hesap_alir(self):
+        d = SahteDunya(2, plan={"ID-01": [{"tur": "kota", "ayrinti": "limit"}]})
+        son = await self.calistir(d, hesaplar=("02", "03"))
+        self.assertEqual(son["sayilar"], {"pr": 2})
+        self.assertEqual(len(son["dolu_hesaplar"]), 1)
+        self.assertIn(("p-ID-01", "kota", son["dolu_hesaplar"][0]), d.yazilan)
+
+    async def test_butun_hesaplar_doluysa_durur_ve_devam_bekler(self):
+        d = SahteDunya(1, plan={"ID-01": [{"tur": "kota", "ayrinti": "limit"}]})
+
+        async def islem(h):
+            for _ in range(100):
+                durum = await h.query("durum")
+                if durum["duraklatma_nedeni"] == "kota":
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(durum["duraklatma_nedeni"], "kota")
+            await h.signal("devam")
+
+        son = await self.calistir(d, hesaplar=("02",), islem=islem)
+        self.assertEqual(son["sayilar"], {"pr": 1})
+
+    async def test_ardisik_hatada_durur(self):
+        plan = {"ID-%02d" % i: [{"tur": "hata", "ayrinti": "x"}] for i in range(1, 5)}
+        d = SahteDunya(4, plan=plan)
+
+        async def islem(h):
+            for _ in range(100):
+                durum = await h.query("durum")
+                if durum["duraklatma_nedeni"]:
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(durum["duraklatma_nedeni"], "ardisik_hata")
+            await h.signal("durdur")
+
+        son = await self.calistir(d, hesaplar=("02",), sinir=2, islem=islem)
+        self.assertEqual(son["sayilar"], {"hata": 2})
+        self.assertEqual(len(d.todo), 2)
+
+    async def test_durdur_calisani_bitirir_yeni_is_almaz(self):
+        bekle = asyncio.Event()
+        d = SahteDunya(4, bekle=bekle)
+
+        async def islem(h):
+            for _ in range(100):
+                if (await h.query("durum"))["calisan"]:
+                    break
+                await asyncio.sleep(0.05)
+            await h.signal("durdur")
+            bekle.set()
+
+        son = await self.calistir(d, hesaplar=("02",), islem=islem)
+        self.assertEqual(son["sayilar"], {"pr": 1})
+        self.assertEqual(len(d.todo), 3)
+
+    async def test_yenile_bos_kaynagi_yeniden_sorar(self):
+        bekle = asyncio.Event()
+        d = SahteDunya(2, bekle=bekle)
+
+        async def islem(h):
+            # Two accounts, two tasks: the third claim finds Plane empty while the agents work.
+            for _ in range(100):
+                if (await h.query("durum"))["kaynak_bos"]:
+                    break
+                await asyncio.sleep(0.05)
+            d.todo.append("ID-03")
+            await h.signal("yenile")
+            bekle.set()
+
+        son = await self.calistir(d, hesaplar=("02", "03", "04"), islem=islem)
+        self.assertEqual(son["sayilar"], {"pr": 3})
+
+
+if __name__ == "__main__":
+    unittest.main()

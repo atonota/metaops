@@ -8,10 +8,39 @@ ASAMALAR = ("poc", "mvp", "post-mvp", "scale", "enterprise")
 
 
 def depo(kimlik):
-    m = re.fullmatch(r"(CC|ID)-[0-9]{2,3}", kimlik)
+    # "P" ids belong to tasks that a person opened in Plane after the import.
+    m = re.fullmatch(r"(CC|ID)-(?:[0-9]{2,3}|P[1-9][0-9]{0,5})", kimlik)
     if not m:
         raise ValueError("Ürün görev kimliği geçersiz.")
     return DEPOLAR[m.group(1)]
+
+
+ONCELIKLER = ("urgent", "high", "medium", "low", "none")
+GOREV_ALANLARI = {"kimlik", "baslik", "aciklama", "oncelik", "depo", "dal", "asama"}
+
+
+def gorev_dogrula(g):
+    """Shape check of one worker task. Repository and branch follow from the id.
+
+    Approved tasks keep their ids. Any other id must be a Plane "P" id.
+    """
+    import onayli
+
+    if not isinstance(g, dict) or set(g) != GOREV_ALANLARI:
+        raise ValueError("Görev alanları eksik ya da fazla.")
+    k = g["kimlik"]
+    hedef = depo(k)
+    if k not in onayli.PLAN and not re.fullmatch(r"(CC|ID)-P[0-9]+", k):
+        raise ValueError("Onaylı ya da Plane kimliği gerekli: " + k)
+    if g["depo"] != hedef or g["dal"] != "task/" + k.lower():
+        raise ValueError("Depo ya da dal uyuşmuyor: " + k)
+    if not isinstance(g["baslik"], str) or not 0 < len(g["baslik"].strip()) <= 255:
+        raise ValueError("Başlık gerekli: " + k)
+    if not isinstance(g["aciklama"], str) or len(g["aciklama"]) > 30000:
+        raise ValueError("Açıklama çok uzun: " + k)
+    if g["oncelik"] not in ONCELIKLER or g["asama"] not in ("",) + ASAMALAR:
+        raise ValueError("Öncelik ya da aşama geçersiz: " + k)
+    return g
 
 
 def pr_adresi(kimlik, url):

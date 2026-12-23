@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: MIT
+"""Plane as the task source of the Agentix queue.
+
+Plane holds one project per product. The worker takes the next "Todo" item,
+moves it to "In Progress", runs the agent and writes the result back.
+
+Only the standard library is used. The HTTP call is injected, so tests need
+no network. No Temporal import here.
+"""
+
+import html
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+
+import onayli
+import urun
+
+KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
+# Plane project name -> (task id prefix, repository)
+URUNLER = {"idpass": ("ID", "atonota/idpass"), "corecore": ("CC", "atonota/corecore")}
+ONCELIK_SIRASI = ("urgent", "high", "medium", "low", "none")
+ALINACAK = "Todo"
+CALISIYOR = "In Progress"
+ENGELLI = "Engelli"
+BITTI = "Done"
+P_RE = re.compile(r"<p>(.*?)</p>", re.S)
+
+
+def aciklama_html(metin):
+    """One paragraph per line, every character escaped."""
+    return "".join("<p>%s</p>" % html.escape(satir, quote=False) for satir in metin.split("\n"))
+
+
+def html_metin(icerik):
+    """Inverse of aciklama_html. Other markup is dropped."""
+    icerik = icerik or ""
+    satirlar = P_RE.findall(icerik)
+    if not satirlar:
+        satirlar = [icerik]
+    return "\n".join(html.unescape(re.sub(r"<br\s*/?>", "\n", re.sub(r"<(?!br)[^>]+>", "", s))) for s in satirlar)
+
+
+def sonuc_durumu(tur):
+    if tur in ("pr", "gereksiz"):
+        return BITTI
+    if tur in ("kota", "giris"):
+        return ALINACAK
+    return ENGELLI
+
+
+def gorev_yap(is_, proje_adi, etiketler, bot):
+    """Worker task from a Plane item, or None when the item is not a task of this product.
+
+    An imported item keeps its approved id. A new item gets "<prefix>-P<number>"
+    and counts only when a person wrote it: agents hold the bot key and must not
+    add work.
+    """
+    onek, depo = URUNLER[proje_adi]
+    if is_.get("external_source") == KAYNAK and is_.get("external_id"):
+        kimlik = is_["external_id"]
+    elif is_.get("created_by") and is_["created_by"] != bot:
+        kimlik = "%s-P%d" % (onek, int(is_["sequence_id"]))
+    else:
+        return None
+    if not kimlik.startswith(onek + "-"):
+        return None
+    asama = ""
+    for e in is_.get("labels") or []:
+        ad = etiketler.get(e if isinstance(e, str) else e.get("id"))
+        if ad in urun.ASAMALAR:
+            asama = ad
+    gorev = {"kimlik": kimlik, "baslik": is_["name"], "aciklama": html_metin(is_.get("description_html")),
+             "oncelik": is_.get("priority") or "none", "depo": depo, "dal": "task/" + kimlik.lower(), "asama": asama}
+    try:
+        urun.gorev_dogrula(gorev)
+    except ValueError:
+        return None
+    return gorev
+
+
+def onayli_mi(gorev):
+    try:
+        onayli.is_dogrula(gorev)
+        return True
+    except ValueError:
+        return False
+
+
+def sonuc_html(sonuc, hesap):
+    tur = sonuc.get("tur", "hata")
+    satirlar = ["Ajan sonucu: %s" % tur, "Hesap: %s" % hesap]
+    if sonuc.get("sure_dk") is not None:
+        satirlar.append("Süre: %s dakika" % sonuc["sure_dk"])
+    if sonuc.get("ayrinti"):
+        satirlar.append("Ayrıntı: %s" % sonuc["ayrinti"])
+    return aciklama_html("\n".join(satirlar))
+
+
+def http_istek(taban, anahtar, zaman_asimi=60, deneme=5):
+    """Returns call(method, path, body) for the Plane API with the given key."""
+
+    def cagir(yontem, yol, govde=None):
+        veri = None if govde is None else json.dumps(govde).encode()
+        for i in range(deneme):
+            istek = urllib.request.Request(taban.rstrip("/") + yol, data=veri, method=yontem,
+                                           headers={"X-Api-Key": anahtar, "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(istek, timeout=zaman_asimi) as cevap:
+                    govde_metin = cevap.read()
+                    return json.loads(govde_metin) if govde_metin else {}
+            except urllib.error.HTTPError as hata:
+                # Plane limits each key per minute. Wait as long as Plane asks, then try again.
+                if hata.code == 429 and i < deneme - 1:
+                    time.sleep(min(int(hata.headers.get("Retry-After") or 10), 60))
+                    continue
+                raise
+        raise RuntimeError("Plane yanıt vermedi")
+
+    return cagir
+
+
+def anahtar_oku(yol):
+    with open(yol, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def ortamdan(proje_adi, istek=None):
+    """Project from the worker's environment. The key is read from a file, never from argv."""
+    alan = os.environ.get("TQ_PLANE_ALAN", "agentix")
+    if istek is None:
+        istek = http_istek(os.environ["TQ_PLANE_URL"], anahtar_oku(os.environ["TQ_PLANE_ANAHTAR"]))
+    projeler = _hepsi(istek, "/api/v1/workspaces/%s/projects/" % alan)
+    for p in projeler:
+        if p["name"] == proje_adi:
+            return Proje(istek, alan, p["id"], proje_adi)
+    raise ValueError("Plane'de proje yok: " + proje_adi)
+
+
+def _hepsi(istek, yol):
+    sonuc, imlec = [], None
+    while True:
+        ayrac = "&" if "?" in yol else "?"
+        cevap = istek("GET", yol + ayrac + "per_page=100" + ("&cursor=" + imlec if imlec else ""))
+        if isinstance(cevap, list):
+            return cevap
+        sonuc.extend(cevap.get("results") or [])
+        if not cevap.get("next_page_results") or not cevap.get("next_cursor"):
+            return sonuc
+        imlec = cevap["next_cursor"]
+
+
+class Proje:
+    def __init__(self, istek, alan, proje_id, proje_adi):
+        self.istek = istek
+        self.ad = proje_adi
+        self.yol = "/api/v1/workspaces/%s/projects/%s" % (alan, proje_id)
+        self._durumlar = None
+        self._bot = None
+
+    def durumlar(self):
+        if self._durumlar is None:
+            self._durumlar = {d["name"]: d["id"] for d in _hepsi(self.istek, self.yol + "/states/")}
+        return self._durumlar
+
+    def bot(self):
+        if self._bot is None:
+            self._bot = self.istek("GET", "/api/v1/users/me/")["id"]
+        return self._bot
+
+    def isler(self):
+        return _hepsi(self.istek, self.yol + "/issues/")
+
+    def etiketler(self):
+        return {e["id"]: e["name"] for e in _hepsi(self.istek, self.yol + "/labels/")}
+
+    def durum_yap(self, plane_id, durum_adi):
+        self.istek("PATCH", "%s/issues/%s/" % (self.yol, plane_id), {"state": self.durumlar()[durum_adi]})
+
+    def yorum(self, plane_id, icerik_html):
+        self.istek("POST", "%s/issues/%s/comments/" % (self.yol, plane_id), {"comment_html": icerik_html})
+
+    def baglanti(self, plane_id, url, baslik):
+        self.istek("POST", "%s/issues/%s/links/" % (self.yol, plane_id), {"url": url, "title": baslik})
+
+    def gorev_al(self, hesap):
+        """Claims the next Todo item: urgent first, then the oldest number.
+
+        An item that is not a valid task goes to "Engelli" with a comment, so a
+        person sees why it was skipped.
+        """
+        todo = self.durumlar()[ALINACAK]
+        adaylar = [i for i in self.isler() if i.get("state") == todo]
+        adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
+        etiketler = self.etiketler() if adaylar else {}
+        for is_ in adaylar:
+            gorev = gorev_yap(is_, self.ad, etiketler, self.bot())
+            if gorev is None:
+                self.durum_yap(is_["id"], ENGELLI)
+                self.yorum(is_["id"], aciklama_html(
+                    "Ajan bu işi almadı. İş bu ürünün görevi değil ya da bir ajan tarafından açılmış.\n"
+                    "Yeni görevi Plane'de kendi hesabınızla açın."))
+                continue
+            self.durum_yap(is_["id"], CALISIYOR)
+            not_ = "Ajan işe başladı. Hesap: %s" % hesap
+            if not onayli_mi(gorev):
+                not_ += "\nBu görev onaylı ilk listede yok ya da Plane'de değiştirilmiş."
+            self.yorum(is_["id"], aciklama_html(not_))
+            return {"plane_id": is_["id"], "gorev": gorev}
+        return None
+
+    def sonuc_yaz(self, plane_id, sonuc, hesap):
+        tur = sonuc.get("tur", "hata")
+        if tur == "pr" and str(sonuc.get("ayrinti", "")).startswith("https://github.com/"):
+            self.baglanti(plane_id, sonuc["ayrinti"], "PR")
+        self.yorum(plane_id, sonuc_html(sonuc, hesap))
+        self.durum_yap(plane_id, sonuc_durumu(tur))

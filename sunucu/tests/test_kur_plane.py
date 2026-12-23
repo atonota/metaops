@@ -136,6 +136,17 @@ class InstallTest(unittest.TestCase):
         self.assertNotIn("0.0.0.0", text)
         self.assertEqual(text.count("@" + DIGEST), 2)
 
+    def test_scheduler_service_stays_off(self):
+        # Agentix runs no scheduled jobs. Plane's beat-worker is Plane's own scheduler.
+        pinned = pins()
+        pinned["images"]["beat-worker"] = "example/backend@" + DIGEST
+        self.install(Fake(), pinned=pinned, bind="100.64.0.7", port=8791)
+        with open(os.path.join(self.work, "ek.yaml"), encoding="utf-8") as handle:
+            text = handle.read()
+        block = text.split("  beat-worker:\n", 1)[1].split("\n  ", 1)[0]
+        self.assertIn("profiles:", text.split("  beat-worker:\n", 1)[1].split("\n  proxy:", 1)[0])
+        self.assertIn("image:", block)
+
     def test_default_address_is_the_machine_itself(self):
         self.install(Fake())
         with open(os.path.join(self.work, "ek.yaml"), encoding="utf-8") as handle:

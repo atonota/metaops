@@ -2,6 +2,8 @@
 # Tek kapsayıcı çalışır. Veri SQLite dosyasında ve adlı birimde durur.
 # Birim kullanıcının ev klasörüne bağlanır. Böylece birimin sahibi imajdaki temporal kullanıcısı olur.
 # Portlar yalnız TEMPORAL_IP adresine bağlanır. Bu adres sunucunun Tailscale adresidir.
+# İkinci kurulum (temporal2) aynı dosyayı başka klasörde, başka proje adıyla ve başka portlarla açar.
+# Örnek .env: TEMPORAL_PORT=7234, TEMPORAL_UI_PORT=8235. Ayrıntı README.md dosyasındadır.
 name: mo-temporal
 
 services:
@@ -23,8 +25,8 @@ services:
       - --log-level
       - warn
     ports:
-      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:7233:7233"
-      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:8233:8233"
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TEMPORAL_PORT:-7233}:7233"
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TEMPORAL_UI_PORT:-8233}:8233"
     volumes:
       - veri:/home/temporal
     mem_limit: 1g
@@ -37,10 +39,11 @@ services:
     image: mo-temporal-pano:1
     environment:
       TQ_TEMPORAL: temporal:7233
+      TQ_KUYRUK: ${TQ_KUYRUK:-agentix-urun-v1}
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
     ports:
-      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:8234:8080"
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${PANO_PORT:-8234}:8080"
     read_only: true
     mem_limit: 128m
     depends_on:

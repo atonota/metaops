@@ -11,7 +11,8 @@ import kuyruk
 import urun
 import onayli
 
-KUYRUK_KIMLIGI = "agentix-urun-v1"
+# A Plane queue is named agentix-plane-<project>. TQ_KUYRUK picks the queue for the other commands.
+KUYRUK_KIMLIGI = os.environ.get("TQ_KUYRUK", "agentix-urun-v1")
 
 
 async def _istemci():
@@ -55,6 +56,22 @@ async def baslat(a):
         task_queue=GOREV_KUYRUGU,
     )
     print("Kuyruk başladı: %s, %d görev, hesaplar %s" % (h.id, len(gorevler), " ".join(hesaplar)))
+
+
+async def plane_baslat(a):
+    import plane_akis
+    from isci_calistir import plane_kuyrugu
+
+    hesaplar = kuyruk.hesaplari_dogrula(a.hesaplar.split(","))
+    c = await _istemci()
+    ad = plane_kuyrugu(a.proje)
+    h = await c.start_workflow(
+        plane_akis.PlaneAkisi.run,
+        {"proje": a.proje, "hesaplar": hesaplar, "ardisik_hata_siniri": a.sinir},
+        id=ad,
+        task_queue=ad,
+    )
+    print("Plane kuyruğu başladı: %s, hesaplar %s" % (h.id, " ".join(hesaplar)))
 
 
 async def durum(a):
@@ -132,7 +149,11 @@ def main(argv=None):
     s.add_argument("--sinir", type=int, default=5)
     s = alt.add_parser("durum", help="Kuyruğun durumunu yazar")
     s.add_argument("--ayrinti", action="store_true")
-    for ad in ("duraklat", "devam", "durdur"):
+    s = alt.add_parser("plane-baslat", help="Plane projesinden iş alan kuyruğu başlatır")
+    s.add_argument("--proje", required=True, choices=("idpass", "corecore"))
+    s.add_argument("--hesaplar", required=True)
+    s.add_argument("--sinir", type=int, default=5)
+    for ad in ("duraklat", "devam", "durdur", "yenile"):
         alt.add_parser(ad)
     for ad in ("hesap-ekle", "hesap-cikar"):
         s = alt.add_parser(ad, help="Çalışan kuyruğa hesap ekler ya da çıkarır")
@@ -150,9 +171,9 @@ def main(argv=None):
         for depo in urun.DEPOLAR.values():
             print(depo, sum(g["depo"] == depo for g in isler))
         return
-    if a.komut in ("duraklat", "devam", "durdur"):
+    if a.komut in ("duraklat", "devam", "durdur", "yenile"):
         return asyncio.run(sinyal(a))
-    islev = {"baslat": baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
+    islev = {"baslat": baslat, "plane-baslat": plane_baslat, "durum": durum, "bitir": bitir, "hesap-ekle": hesap, "hesap-cikar": hesap,
              "ci-duzelt": ci_duzelt, "engel-kaldir": engel_kaldir}
     return asyncio.run(islev[a.komut](a))
 

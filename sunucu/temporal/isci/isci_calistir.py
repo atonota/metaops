@@ -1,6 +1,9 @@
-"""Start the queue worker. It runs until it is stopped with Ctrl+C or kill.
+"""Start the queue worker. It runs until it is stopped with kill.
 
 Required: TQ_TEMPORAL, the Temporal address such as "<tailscale-ip>:7233".
+With TQ_PLANE_PROJE (idpass or corecore) the worker serves that Plane project
+on its own task queue. It also needs TQ_PLANE_URL and TQ_PLANE_ANAHTAR, the
+path of the file that holds the Plane key.
 """
 
 import asyncio
@@ -16,9 +19,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import akis
 import etkinlik
+import plane_akis
+import plane_etkinlik
 
 NAMESPACE = os.environ.get("TQ_NAMESPACE", "agentix")
 GOREV_KUYRUGU = "agentix-urun-isleri-v2"
+
+
+def plane_kuyrugu(proje):
+    """Task queue and workflow id of one Plane project."""
+    return "agentix-plane-" + proje
 
 
 async def main():
@@ -26,16 +36,24 @@ async def main():
     if not adres:
         sys.exit("TQ_TEMPORAL değişkeni gerekli. Örnek: 100.64.0.1:7233")
     client = await Client.connect(adres, namespace=NAMESPACE)
+    proje = os.environ.get("TQ_PLANE_PROJE")
+    if proje:
+        if proje not in ("idpass", "corecore") or not os.environ.get("TQ_PLANE_URL") or not os.environ.get("TQ_PLANE_ANAHTAR"):
+            sys.exit("TQ_PLANE_PROJE idpass ya da corecore olur. TQ_PLANE_URL ve TQ_PLANE_ANAHTAR gerekli.")
+        kuyruk, akislar = plane_kuyrugu(proje), [plane_akis.PlaneAkisi]
+        etkinlikler = [etkinlik.ajan_calistir, plane_etkinlik.plane_gorev_al, plane_etkinlik.plane_sonuc_yaz]
+    else:
+        kuyruk, akislar, etkinlikler = GOREV_KUYRUGU, [akis.KuyrukAkisi], [etkinlik.ajan_calistir]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as havuz:
         worker = Worker(
             client,
-            task_queue=GOREV_KUYRUGU,
-            workflows=[akis.KuyrukAkisi],
-            activities=[etkinlik.ajan_calistir],
+            task_queue=kuyruk,
+            workflows=akislar,
+            activities=etkinlikler,
             activity_executor=havuz,
-            max_concurrent_activities=4,
+            max_concurrent_activities=8,
         )
-        print("İşçi çalışıyor: %s %s %s" % (adres, NAMESPACE, GOREV_KUYRUGU), flush=True)
+        print("İşçi çalışıyor: %s %s %s" % (adres, NAMESPACE, kuyruk), flush=True)
         await worker.run()
 
 
