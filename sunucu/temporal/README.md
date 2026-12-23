@@ -83,8 +83,10 @@ Plane'de iki proje vardır: `idpass` ve `corecore`. Her proje kendi Temporal sun
 
 | Proje | Temporal | İş akışı ve kuyruk | Depo |
 | --- | --- | --- | --- |
-| `idpass` | `mo-temporal`, port 7233 | `agentix-plane-idpass` | `atonota/idpass` |
-| `corecore` | `mo-temporal2`, port 7234 | `agentix-plane-corecore` | `atonota/corecore` |
+| `corecore` | `mo-temporal`, port 7233 | `agentix-plane-corecore` | `atonota/corecore` |
+| `idpass` | `mo-temporal2`, port 7234 | `agentix-plane-idpass` | `atonota/idpass` |
+
+Proje sahibi bu eşlemeyi 23 Aralık 2026 Çarşamba günü değiştirdi. İlk kurulumda idpass birinci Temporal'daydı.
 
 ### İşçi bir görevi nasıl alır
 
@@ -140,21 +142,21 @@ docker compose -p mo-temporal2 up -d temporal
 Her proje için bir işçi açın. İşçi `TQ_PLANE_PROJE` değişkenindeki projeden başka iş almaz.
 
 ```bash
-TQ_TEMPORAL=<b3d>:7233 TQ_PLANE_PROJE=idpass TQ_PLANE_URL=http://<b3d>:8791 \
+TQ_TEMPORAL=<b3d>:7233 TQ_PLANE_PROJE=corecore TQ_PLANE_URL=http://<b3d>:8791 \
   TQ_PLANE_ANAHTAR=~/.config/agentix/plane.anahtar venv/bin/python -I sunucu/temporal/isci/isci_calistir.py
 ```
 
 Sonra kuyruğu başlatın:
 
 ```bash
-TQ_TEMPORAL=<b3d>:7233 venv/bin/python -I sunucu/temporal/isci/komut.py plane-baslat --proje idpass --hesaplar 04,agy-gemini
+TQ_TEMPORAL=<b3d>:7233 venv/bin/python -I sunucu/temporal/isci/komut.py plane-baslat --proje corecore --hesaplar 02,03,agy-opus
 ```
 
-corecore için aynı komutları `7234` portu ve `corecore` adıyla çalıştırın.
+idpass için aynı komutları `7234` portu, `idpass` adı ve `04,agy-gemini` hesaplarıyla çalıştırın.
 
 ### Durdurma
 
-Öteki komutlar kuyruğu `TQ_KUYRUK` değişkeninden bulur. Örnek: `TQ_KUYRUK=agentix-plane-idpass`.
+Öteki komutlar kuyruğu `TQ_KUYRUK` değişkeninden bulur. Örnek: `TQ_KUYRUK=agentix-plane-corecore`.
 
 - `durum --ayrinti` kuyruğun durumunu yazar.
 - `duraklat` yeni iş vermez. `devam` dağıtımı sürdürür.
