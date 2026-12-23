@@ -117,6 +117,16 @@ class PullHaritasi(unittest.TestCase):
                        {"html_url": "https://github.com/atonota/idpass/pull/577"}):
             self.assertEqual(pano.pull_haritasi([dict(new, **change)]), {})
 
+    def test_historical_replacements_require_actual_merge_into_main(self):
+        for number, task in [(565, "CC-34"), (568, "CC-36")]:
+            url = f"https://github.com/atonota/corecore/pull/{number}"
+            pr = {"html_url": url, "number": number, "state": "closed", "base": {"ref": "main"}}
+            self.assertEqual(pano.pull_haritasi([pr]), {})
+            pr["merged_at"] = "2026-12-23T12:00:00Z"
+            self.assertEqual(pano.pull_haritasi([pr]), {task: {"kod": "birlesti", "url": url}})
+            self.assertEqual(pano.pull_haritasi([dict(pr, base={"ref": "dev"})]), {})
+            self.assertEqual(pano.pull_haritasi([dict(pr, html_url=url.replace("corecore", "idpass"))]), {})
+
     def test_other_branches_are_ignored(self):
         h = pano.pull_haritasi([
             {"html_url": "https://github.com/atonota/idpass/pull/95", "number": 95, "state": "closed",

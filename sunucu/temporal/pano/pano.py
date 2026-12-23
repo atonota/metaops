@@ -1088,7 +1088,31 @@ KAPALI_NEDENI = {
 }
 GOREV_DALI = re.compile(r"task/((?:cc|id)-\d+)")
 DUZELTME_DALI = re.compile(r"fix/((?:cc|id)-\d+)-[a-z0-9]+(?:-[a-z0-9]+)*")
+# The original task branches closed. The replacement PRs carry test_cc_34 and test_cc_36.
+# Keep only the links here. GitHub still decides whether the change reached main.
+ESKI_GOREV_BAGLARI = {
+    "https://github.com/atonota/corecore/pull/565": "CC-34",
+    "https://github.com/atonota/corecore/pull/568": "CC-36",
+}
 PR_ONCELIK = {"birlesti": 3, "acik": 2, "kapandi": 1}
+
+
+def _pr_kimligi(p, url, dal):
+    ana_dal = (p.get("base") or {}).get("ref") == "main"
+    if url in ESKI_GOREV_BAGLARI:
+        return ESKI_GOREV_BAGLARI[url] if ana_dal and p.get("merged_at") else None
+    m = GOREV_DALI.fullmatch(dal)
+    if m:
+        return m.group(1).upper()
+    m = DUZELTME_DALI.fullmatch(dal)
+    if not m or not ana_dal:
+        return None
+    depo = "corecore" if m.group(1).startswith("cc-") else "idpass"
+    if not url.startswith(f"https://github.com/atonota/{depo}/pull/"):
+        return None
+    if not re.search(r"\b" + re.escape(m.group(1)) + r"\b", p.get("title") or "", re.I):
+        return None
+    return m.group(1).upper()
 
 
 def pull_haritasi(pulls):
@@ -1099,18 +1123,10 @@ def pull_haritasi(pulls):
         url = p.get("html_url") or ""
         if not GITHUB_RE.fullmatch(url):
             continue
-        m = GOREV_DALI.fullmatch(dal)
-        if not m:
-            m = DUZELTME_DALI.fullmatch(dal)
-            if not m or (p.get("base") or {}).get("ref") != "main":
-                continue
-            depo = "corecore" if m.group(1).startswith("cc-") else "idpass"
-            if not url.startswith(f"https://github.com/atonota/{depo}/pull/"):
-                continue
-            if not re.search(r"\b" + re.escape(m.group(1)) + r"\b", p.get("title") or "", re.I):
-                continue
+        kimlik = _pr_kimligi(p, url, dal)
+        if not kimlik:
+            continue
         kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
-        kimlik = m.group(1).upper()
         eski = sonuc.get(kimlik)
         yeni = (PR_ONCELIK[kod], int(p.get("number") or 0))
         if eski is None or yeni > eski["_sira"]:
