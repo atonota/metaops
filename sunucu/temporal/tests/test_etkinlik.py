@@ -251,16 +251,17 @@ class EtiketTest(unittest.TestCase):
         sonuc, cagrilar = self.calistir("CC-07", url, self.PR)
         self.assertEqual(sonuc["tur"], "pr")
         self.assertTrue(sonuc["etiket"])
-        self.assertIn(["pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"], cagrilar)
+        self.assertIn(["pr", "edit", url, "--add-label", "propr"], cagrilar)
 
     def test_idpass_pr_de_birlestirme_etiketi_alir(self):
-        # Owner, 23 Aralık 2026: ProPR merges idpass PRs too. It merges only auto-merge labelled PRs.
+        # Owner, 23 Aralık 2026: ProPR handles idpass PRs too.
+        # No auto-merge label: ProPR's GitHub merge commits carry the bot as author (see etkinlik.py).
         url = "https://github.com/atonota/idpass/pull/9"
         pr = dict(self.PR, headRefName="task/id-57")
         sonuc, cagrilar = self.calistir("ID-57", url, pr)
         self.assertEqual(sonuc["tur"], "pr")
         self.assertTrue(sonuc["etiket"])
-        self.assertIn(["pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"], cagrilar)
+        self.assertIn(["pr", "edit", url, "--add-label", "propr"], cagrilar)
 
 
 class AnaDalKanitiTest(unittest.TestCase):
@@ -327,3 +328,10 @@ class YalnizTestPrTest(EtiketTest):
                   files=[{"path": "tests/id-43.test.mjs", "additions": 0, "deletions": 9}])
         sonuc, _ = self.calistir("ID-43", url, pr)
         self.assertEqual(sonuc["tur"], "hata")
+
+
+class OtomatikBirlestirmeYokTest(EtiketTest):
+    def test_auto_merge_etiketi_konmaz(self):
+        url = "https://github.com/atonota/corecore/pull/9"
+        _, cagrilar = self.calistir("CC-07", url, self.PR)
+        self.assertFalse(any("auto-merge" in c for c in cagrilar))

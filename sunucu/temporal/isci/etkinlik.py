@@ -278,12 +278,13 @@ def urun_dogrula(kimlik, url):
             not_ = "Yalnız test eklendi. Davranış ana dalda vardı. PR incelemede doğrulanmalı."
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
-    # Owner, 23 Aralık 2026: ProPR merges corecore and idpass PRs with green, current CI.
-    # ProPR merges only a PR with the auto-merge label (ProPR source, checkRunHelpers.ts).
-    # Each repository's .propr/workflow.yml still protects its policy paths.
+    # ProPR handles corecore and idpass PRs (propr label). The auto-merge label is not set:
+    # ProPR's GitHub merges and branch updates create commits whose author is the GitHub App
+    # bot, and the owner's fixed rule (27 Kasım 2026) requires karacaismail for those commits.
+    # The owner decides on merging; until then a person merges.
     ek = {"not": not_} if not_ else {}
     try:
-        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"],
+        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"],
                        capture_output=True, text=True, timeout=60, check=True)
     except (OSError, subprocess.SubprocessError):
         return {"tur":"pr", "ayrinti":url, "etiket":False, "not":" ".join(filter(None, [not_, "propr etiketi konamadı"]))}
