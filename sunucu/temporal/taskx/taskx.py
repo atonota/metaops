@@ -1094,7 +1094,7 @@ GOREV_DURUMLARI = (
 )
 DURUM_BILGISI = {d[0]: d for d in GOREV_DURUMLARI}
 KAPALI_NEDENI = {
-    "COMPLETED": "Plane'de sırada görev kalmadı.",
+    "COMPLETED": "Son kuyruk çalışması tamamlandı.",
     "TERMINATED": "Kuyruk elle kapatıldı.",
     "CANCELED": "Kuyruk elle kapatıldı.",
     "FAILED": "Kuyruk hata ile kapandı.",
@@ -1304,7 +1304,7 @@ def kuyruk_bandi(k):
                 '%s Kuyruğu "devam" komutu sürdürür.' % DURMA_NEDENI.get(neden, neden))
     calisan = len(d.get("calisan") or [])
     if not calisan and d.get("kaynak_bos"):
-        return "gok", "flag-checkered", "Kuyruk boş.", "Plane'de sırada görev kalmadı."
+        return "gok", "flag-checkered", "Kuyruk boş.", "Kuyruk yeni görev almadı."
     return "nane", "play-circle", "Kuyruk çalışıyor.", "Şu an %d ajan çalışıyor." % calisan
 
 

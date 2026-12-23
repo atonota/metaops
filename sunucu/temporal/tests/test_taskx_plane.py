@@ -325,6 +325,12 @@ class Sayfa(unittest.TestCase):
         k = kuyruklar(idpass={"durum": None, "hata": None, "kapali": "COMPLETED"})
         self.assertIn("Kuyruk kapandı.", taskx.plane_sayfa(topla(kuyruklar=k), SIMDI))
 
+    def test_queue_status_does_not_claim_the_plane_backlog_is_empty(self):
+        closed = {"kapali": "COMPLETED"}
+        idle = {"durum": {"kaynak_bos": True, "calisan": []}}
+        for queue in (closed, idle):
+            self.assertNotIn("Plane", taskx.kuyruk_bandi(queue)[3])
+
     def test_no_text_smaller_than_14px(self):
         for boy in re.findall(r"font-size:\s*(\d+)px", self.html):
             self.assertGreaterEqual(int(boy), 14)
