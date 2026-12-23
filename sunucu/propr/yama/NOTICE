@@ -1,0 +1,14 @@
+autoMergeUpToDate.js and checkRunHelpers.js are compiled files of ProPR
+(https://github.com/integry/propr, image revision f9a13635e9d8ffee068e4530ca22f63e965f4087,
+version 0.9.3), licensed under the Apache License, Version 2.0.
+
+Changes made on 23 December 2026:
+- autoMergeUpToDate.js: the GitHub update-branch call is replaced by updateBranchAsAuthor
+  (kimlikliBirlestirme.js), which merges the base locally as the configured commit author.
+- checkRunHelpers.js: mergePR fast-forwards the base branch instead of calling GitHub's
+  merge API.
+
+kimlikliBirlestirme.js, kimlikliBirlestirme.test.mjs and Dockerfile are new files of this
+repository (MIT).
+
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
