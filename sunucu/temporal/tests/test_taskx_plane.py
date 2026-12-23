@@ -11,9 +11,9 @@ import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pano"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "taskx"))
 
-import pano  # noqa: E402
+import taskx  # noqa: E402
 
 TR = timezone(timedelta(hours=3))
 SIMDI = datetime(2026, 12, 23, 18, 50, tzinfo=TR)
@@ -78,7 +78,7 @@ def kuyruklar(**ek):
 
 
 def topla(**ek):
-    return pano.ilerleme_topla(
+    return taskx.ilerleme_topla(
         ONAYLI, ek.get("plane", plane()), ek.get("kuyruklar", kuyruklar()), ek.get("prler", PRLER)
     )
 
@@ -97,21 +97,21 @@ def gorev(ozet, kimlik):
 
 class PullHaritasi(unittest.TestCase):
     def test_task_branch_gives_the_task_id(self):
-        h = pano.pull_haritasi([
+        h = taskx.pull_haritasi([
             {"html_url": "https://github.com/atonota/corecore/pull/7", "number": 7, "state": "open",
              "merged_at": None, "head": {"ref": "task/cc-07"}},
         ])
         self.assertEqual(h, {"CC-07": {"kod": "acik", "url": "https://github.com/atonota/corecore/pull/7"}})
 
     def test_other_branches_are_ignored(self):
-        h = pano.pull_haritasi([
+        h = taskx.pull_haritasi([
             {"html_url": "https://github.com/atonota/idpass/pull/95", "number": 95, "state": "closed",
              "merged_at": None, "head": {"ref": "entegrasyon/guvenlik"}},
         ])
         self.assertEqual(h, {})
 
     def test_merged_pr_wins_over_open_and_closed(self):
-        h = pano.pull_haritasi([
+        h = taskx.pull_haritasi([
             {"html_url": "https://github.com/atonota/idpass/pull/9", "number": 9, "state": "open",
              "merged_at": None, "head": {"ref": "task/id-88"}},
             {"html_url": "https://github.com/atonota/idpass/pull/3", "number": 3, "state": "closed",
@@ -123,7 +123,7 @@ class PullHaritasi(unittest.TestCase):
         self.assertEqual(h["ID-88"]["url"], "https://github.com/atonota/idpass/pull/3")
 
     def test_open_pr_wins_over_closed(self):
-        h = pano.pull_haritasi([
+        h = taskx.pull_haritasi([
             {"html_url": "https://github.com/atonota/idpass/pull/2", "number": 2, "state": "closed",
              "merged_at": None, "head": {"ref": "task/id-89"}},
             {"html_url": "https://github.com/atonota/idpass/pull/9", "number": 9, "state": "open",
@@ -186,7 +186,7 @@ class Toplam(unittest.TestCase):
         self.assertEqual([g["kimlik"] for g in mvp["gorevler"]], ["CC-10", "CC-11", "CC-12"])
 
     def test_ids_sort_by_number(self):
-        o = pano.ilerleme_topla(
+        o = taskx.ilerleme_topla(
             [{"kimlik": "CC-10", "baslik": "b", "asama": "mvp"}, {"kimlik": "CC-9", "baslik": "a", "asama": "mvp"}],
             {"corecore": {}, "idpass": {}}, {}, {},
         )
@@ -208,17 +208,17 @@ class Toplam(unittest.TestCase):
 class HataMetni(unittest.TestCase):
     def test_timeout_has_a_reason(self):
         # The old page printed "Neden:" with nothing after it.
-        self.assertTrue(pano.hata_metni(asyncio.TimeoutError()))
-        self.assertTrue(pano.hata_metni(TimeoutError()))
+        self.assertTrue(taskx.hata_metni(asyncio.TimeoutError()))
+        self.assertTrue(taskx.hata_metni(TimeoutError()))
 
     def test_other_errors_keep_their_text(self):
-        self.assertIn("bağlantı", pano.hata_metni(OSError("bağlantı reddedildi")))
-        self.assertTrue(pano.hata_metni(RuntimeError()))
+        self.assertIn("bağlantı", taskx.hata_metni(OSError("bağlantı reddedildi")))
+        self.assertTrue(taskx.hata_metni(RuntimeError()))
 
 
 class Sayfa(unittest.TestCase):
     def setUp(self):
-        self.html = pano.plane_sayfa(topla(), SIMDI)
+        self.html = taskx.plane_sayfa(topla(), SIMDI)
 
     def test_both_products_and_levels_are_shown(self):
         for metin in ("corecore", "idpass", "PoC", "MVP"):
@@ -234,7 +234,7 @@ class Sayfa(unittest.TestCase):
 
     def test_running_task_with_a_pr_names_its_state(self):
         o = topla(prler=dict(PRLER, **{"CC-11": {"kod": "kapandi", "url": "https://github.com/atonota/corecore/pull/9"}}))
-        self.assertIn("PR durumu: Kapandı", pano.plane_sayfa(o, SIMDI))
+        self.assertIn("PR durumu: Kapandı", taskx.plane_sayfa(o, SIMDI))
 
     def test_queue_without_answer_explains_why(self):
         self.assertIn("Yanıt 6 saniyede gelmedi.", self.html)
@@ -243,28 +243,28 @@ class Sayfa(unittest.TestCase):
         self.assertIn("6 görevden 2 görevin kodu ana dalda", self.html)
 
     def test_titles_are_escaped(self):
-        o = pano.ilerleme_topla([{"kimlik": "CC-01", "baslik": "<b>x</b>", "asama": "poc"}],
+        o = taskx.ilerleme_topla([{"kimlik": "CC-01", "baslik": "<b>x</b>", "asama": "poc"}],
                                 {"corecore": {}, "idpass": {}}, {}, {})
-        self.assertNotIn("<b>x</b>", pano.plane_sayfa(o, SIMDI))
+        self.assertNotIn("<b>x</b>", taskx.plane_sayfa(o, SIMDI))
 
     def test_unsafe_pr_address_is_not_linked(self):
         o = topla(prler={"CC-10": {"kod": "acik", "url": "javascript:alert(1)"}})
-        self.assertNotIn("javascript:", pano.plane_sayfa(o, SIMDI))
+        self.assertNotIn("javascript:", taskx.plane_sayfa(o, SIMDI))
 
     def test_plane_error_is_shown(self):
         o = topla(plane=plane(idpass=None))
         o["hatalar"] = ["Plane okunamadı: idpass. Neden: bağlantı reddedildi."]
-        self.assertIn("Plane okunamadı: idpass", pano.plane_sayfa(o, SIMDI))
+        self.assertIn("Plane okunamadı: idpass", taskx.plane_sayfa(o, SIMDI))
 
     def test_paused_queue_says_how_it_continues(self):
         k = kuyruklar()
         k["corecore"]["durum"] = dict(k["corecore"]["durum"], duraklatma_nedeni="kota", calisan=[])
-        html = pano.plane_sayfa(topla(kuyruklar=k), SIMDI)
+        html = taskx.plane_sayfa(topla(kuyruklar=k), SIMDI)
         self.assertIn("Kuyruk durdu.", html)
 
     def test_closed_queue(self):
         k = kuyruklar(idpass={"durum": None, "hata": None, "kapali": "COMPLETED"})
-        self.assertIn("Kuyruk kapandı.", pano.plane_sayfa(topla(kuyruklar=k), SIMDI))
+        self.assertIn("Kuyruk kapandı.", taskx.plane_sayfa(topla(kuyruklar=k), SIMDI))
 
     def test_no_text_smaller_than_14px(self):
         for boy in re.findall(r"font-size:\s*(\d+)px", self.html):
@@ -272,7 +272,7 @@ class Sayfa(unittest.TestCase):
 
     def test_inline_scripts_are_allowed_by_csp(self):
         for betik in re.findall(r"<script>(.*?)</script>", self.html, re.S):
-            self.assertIn(pano.betik_ozeti(betik), pano.CSP)
+            self.assertIn(taskx.betik_ozeti(betik), taskx.CSP)
 
 
 if __name__ == "__main__":

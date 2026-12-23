@@ -32,14 +32,14 @@ services:
     mem_limit: 1g
     restart: unless-stopped
 
-  # Türkçe ilerleme sayfası. Sayfa kuyruğu yalnız okur ve değiştiremez.
-  # Sayfa iki Plane kuyruğunu, Plane'i ve GitHub'ı okur.
+  # TaskX: Türkçe ilerleme uygulaması. TaskX kuyruğu yalnız okur ve değiştiremez.
+  # TaskX iki Plane kuyruğunu, Plane'i ve GitHub'ı okur. Takvim arsiv.json dosyasını da okur.
   # gorevler.json onaylı görevlerin kimliğini, başlığını ve seviyesini tutar.
-  # gizli/plane.anahtar Plane anahtarıdır. İki dosya da depoya girmez.
-  # TQ_KUYRUKLAR boş kalırsa sayfa eski tek kuyruğu (TQ_KUYRUK) okur.
-  pano:
-    build: ./pano
-    image: mo-temporal-pano:2
+  # gizli/plane.anahtar Plane anahtarıdır. arsiv.json dosyasını taskx/arsiv_disa.sh yazar.
+  # Bu dosyalar depoya girmez. TQ_KUYRUKLAR boş kalırsa TaskX eski tek kuyruğu (TQ_KUYRUK) okur.
+  taskx:
+    build: ./taskx
+    image: taskx:3
     environment:
       TQ_TEMPORAL: temporal:7233
       TQ_KUYRUK: ${TQ_KUYRUK:-agentix-urun-v1}
@@ -49,12 +49,14 @@ services:
       TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
       TQ_PLANE_ANAHTAR: /veri/plane.anahtar
       TQ_GOREVLER: /veri/gorevler.json
+      TQ_ARSIV: /veri/arsiv.json
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
       - ./gorevler.json:/veri/gorevler.json:ro
       - ./gizli/plane.anahtar:/veri/plane.anahtar:ro
+      - ./arsiv.json:/veri/arsiv.json:ro
     ports:
-      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${PANO_PORT:-8234}:8080"
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TASKX_PORT:-8234}:8080"
     read_only: true
     mem_limit: 128m
     depends_on:

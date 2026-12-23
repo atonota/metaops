@@ -6,7 +6,7 @@ Bu klasör Agentix'in görev kuyruğunu tutar. Kuyruk, görevleri sırayla ajanl
 
 - `compose.yaml` Temporal sunucusunu tek kapsayıcıda çalıştırır. Kapsayıcı, tek bir programı yalıtılmış çalıştıran kutudur.
 - `isci/` klasöründe işçi vardır. İşçi, kuyruktaki görevi alıp ajanı başlatan programdır.
-- `pano/` klasöründe Türkçe ilerleme sayfası vardır.
+- `taskx/` klasöründe TaskX vardır. TaskX, kuyruğun Türkçe ilerleme uygulamasıdır.
 - `tests/` klasöründe testler vardır.
 
 Temporal sunucusu `b3d` sunucusunda çalışır. Veri bir SQLite dosyasındadır. Portlar yalnız Tailscale adresine açılır.
@@ -137,7 +137,7 @@ Yalnız depoya girmiş işi arşivleyin. Örneğin PR'ı birleşmiş ya da kodu 
 
 ```bash
 mkdir -p /opt/mo-temporal2 && cp compose.yaml /opt/mo-temporal2/ && cd /opt/mo-temporal2
-printf "TEMPORAL_IP=$(tailscale ip -4)\nTEMPORAL_PORT=7234\nTEMPORAL_UI_PORT=8235\nPANO_PORT=8236\n" > .env
+printf "TEMPORAL_IP=$(tailscale ip -4)\nTEMPORAL_PORT=7234\nTEMPORAL_UI_PORT=8235\nTASKX_PORT=8236\n" > .env
 docker compose -p mo-temporal2 up -d temporal
 ```
 
@@ -168,9 +168,9 @@ idpass için aynı komutları `7234` portu, `idpass` adı ve `04,agy-gemini` hes
 - `bitir` kuyruğu hemen sonlandırır. Çalışan ajan durmaz, onu ayrıca kapatın.
 - İşçiyi `kill -9 <pid>` ile kapatın. Ctrl+C çalışan ajanı da öldürür.
 
-## İlerleme sayfası
+## TaskX
 
-`pano/` klasörü Türkçe bir ilerleme sayfası çalıştırır. Sayfa telefonda okunacak biçimde yapıldı.
+TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klasöründedir. TaskX telefonda okunacak biçimde yapıldı.
 
 - Sayfanın adresi `http://<b3d Tailscale adresi>:8234` olur. Adres yalnız Tailscale ağından açılır.
 - Sayfa her açılışta kuyruğun durumunu Temporal'dan okur.
@@ -198,15 +198,34 @@ Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya göre
 - Sayfa Plane'i dakikada en çok bir kez okur. GitHub'ı 5 dakikada en çok bir kez okur.
 - Bir kuyruk yanıt vermezse sayfa nedenini yazar. Öteki ürün görünmeye devam eder.
 
-Plane görünümü iki dosya daha ister. İki dosya da depoya girmez.
+Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
 
 1. `/opt/mo-temporal/gorevler.json` dosyası onaylı görevlerin listesidir. Her görevde `kimlik`, `baslik` ve `asama` alanı bulunur.
 2. `/opt/mo-temporal/gizli/plane.anahtar` dosyası Plane anahtarıdır. Klasörün izni 700 olur. Dosyanın sahibi 65534 olur. Dosyanın izni 400 olur.
+3. `/opt/mo-temporal/arsiv.json` dosyası Plane arşivindeki görevlerin bitiş zamanını tutar. Dosyayı `taskx/arsiv_disa.sh` betiği yazar.
+
+### Takvim
+
+TaskX ayın takvimini gösterir. Bir güne dokunulunca o günün listesi açılır.
+
+- Liste her ürün için ayrı bölüm gösterir.
+- Bölümde Plane'de biten görevler vardır. "Plane'de açık görev 5 azaldı" cümlesi bu görevlerin sayısıdır.
+- Bölümde o gün açılan, birleşen ve birleşmeden kapanan PR'lar da vardır.
+- Günler Türkiye saatine göre ayrılır.
+- Takvim yalnız `task/` ile başlayan dallardaki PR'ları sayar.
+
+Plane'in açık API'si arşivdeki görevleri vermez. Bu yüzden arşiv ayrı bir dosyadan okunur. Görev arşivledikten sonra `b3d` üzerinde şu komutu çalıştırın:
+
+```bash
+sh /opt/mo-temporal/taskx/arsiv_disa.sh
+```
+
+Betik zamanlanmaz. Betiği çalıştırmazsanız yeni arşivlenen görevler takvimde görünmez.
 
 Sayfayı kurmak için `b3d` üzerinde şu komutu çalıştırın:
 
 ```bash
-cd /opt/mo-temporal && docker compose up -d --build pano
+cd /opt/mo-temporal && docker compose up -d --build taskx
 ```
 
 ## Testler

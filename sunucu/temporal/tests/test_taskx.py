@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pano"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "taskx"))
 
-import pano  # noqa: E402
+import taskx  # noqa: E402
 
 TR = timezone(timedelta(hours=3))
 SIMDI = datetime(2026, 12, 22, 13, 40, tzinfo=TR)
@@ -66,18 +66,18 @@ ARAMA = {
 
 class TarihTest(unittest.TestCase):
     def test_turkce_tarih(self):
-        self.assertEqual(pano.tarih_yaz(SIMDI), "22 Aralık 2026 Salı, 13:40")
+        self.assertEqual(taskx.tarih_yaz(SIMDI), "22 Aralık 2026 Salı, 13:40")
 
 
 class PrDurumuTest(unittest.TestCase):
     def test_uc_durum(self):
-        d = pano.pr_durumlari(ARAMA)
+        d = taskx.pr_durumlari(ARAMA)
         self.assertEqual(d["https://github.com/atonota/corecore/pull/447"], "acik")
         self.assertEqual(d["https://github.com/karacaismail/frappesetup/pull/244"], "birlesti")
         self.assertEqual(d["https://github.com/atonota/corecore/pull/9"], "kapandi")
 
     def test_bos_arama(self):
-        self.assertEqual(pano.pr_durumlari({}), {})
+        self.assertEqual(taskx.pr_durumlari({}), {})
 
 
 def kart(h, ad):
@@ -87,7 +87,7 @@ def kart(h, ad):
 
 class SayfaTest(unittest.TestCase):
     def sayfa(self, d=None, prler=None):
-        return pano.sayfa(d or durum(), BASLIKLAR, pano.pr_durumlari(ARAMA) if prler is None else prler, SIMDI)
+        return taskx.sayfa(d or durum(), BASLIKLAR, taskx.pr_durumlari(ARAMA) if prler is None else prler, SIMDI)
 
     def test_ilerleme_cumlesi(self):
         h = self.sayfa()
@@ -153,12 +153,12 @@ class SayfaTest(unittest.TestCase):
         self.assertEqual(kart(h, "diger"), 3)
 
     def test_birlesen_yalniz_kuyrugun_prlari(self):
-        self.assertEqual(pano.birlesen_sayisi(durum()["sonuclar"], pano.pr_durumlari(ARAMA)), 1)
+        self.assertEqual(taskx.birlesen_sayisi(durum()["sonuclar"], taskx.pr_durumlari(ARAMA)), 1)
 
     def test_yuzde_tek_yerde_ve_sinirli(self):
-        self.assertEqual(pano.yuzde_hesapla(80, 269), 30)
-        self.assertEqual(pano.yuzde_hesapla(300, 269), 100)
-        self.assertEqual(pano.yuzde_hesapla(1, 0), 0)
+        self.assertEqual(taskx.yuzde_hesapla(80, 269), 30)
+        self.assertEqual(taskx.yuzde_hesapla(300, 269), 100)
+        self.assertEqual(taskx.yuzde_hesapla(1, 0), 0)
         h = self.sayfa()
         self.assertIn('aria-label="Yüzde 30 bakıldı"', h)
 
@@ -171,8 +171,8 @@ class SayfaTest(unittest.TestCase):
         d = durum(calisan_ayrinti=[{"kimlik": "AJA-38", "hesap": 5, "basladi": 7}])
         d["sonuclar"]["AJA-1762"] = {"tur": "pr", "ayrinti": None, "hesap": 4}
         d["sonuclar"]["AJA-2200"] = {"tur": "engel", "ayrinti": None}
-        h = pano.sayfa(d, ["liste"], pano.pr_durumlari(ARAMA), SIMDI)
-        self.assertIn("Görev kuyruğu", h)
+        h = taskx.sayfa(d, ["liste"], taskx.pr_durumlari(ARAMA), SIMDI)
+        self.assertIn("TaskX", h)
 
     def test_satir_sonlu_adres_baglanti_olmaz(self):
         d = durum()
@@ -189,30 +189,30 @@ class SayfaTest(unittest.TestCase):
     def test_ana_ekranda_cekerek_yenileme(self):
         h = self.sayfa()
         self.assertIn('id="cekme"', h)
-        self.assertIn("display-mode: standalone", pano.CEKME_JS)
-        self.assertIn("navigator.standalone", pano.CEKME_JS)
-        self.assertIn("location.reload()", pano.CEKME_JS)
-        self.assertIn("'%s'" % pano.betik_ozeti(pano.CEKME_JS), pano.CSP)
-        self.assertIn('<meta name="apple-mobile-web-app-title" content="Görev kuyruğu">', h)
+        self.assertIn("display-mode: standalone", taskx.CEKME_JS)
+        self.assertIn("navigator.standalone", taskx.CEKME_JS)
+        self.assertIn("location.reload()", taskx.CEKME_JS)
+        self.assertIn("'%s'" % taskx.betik_ozeti(taskx.CEKME_JS), taskx.CSP)
+        self.assertIn('<meta name="apple-mobile-web-app-title" content="TaskX">', h)
         # The pull indicator follows the motion tokens and honours reduced motion.
-        self.assertRegex(pano.CSS, r"\.cekme \{[^}]*transition: transform var\(--sure-cekme\) var\(--egri\)")
-        self.assertRegex(pano.CSS, r"prefers-reduced-motion: reduce\) \{[^}]*\.cekme \{ transition-duration: 1ms")
+        self.assertRegex(taskx.CSS, r"\.cekme \{[^}]*transition: transform var\(--sure-cekme\) var\(--egri\)")
+        self.assertRegex(taskx.CSS, r"prefers-reduced-motion: reduce\) \{[^}]*\.cekme \{ transition-duration: 1ms")
 
     def test_hata_sayfasinda_da_cekerek_yenileme(self):
-        self.assertIn('id="cekme"', pano.hata_sayfasi("x", SIMDI))
+        self.assertIn('id="cekme"', taskx.hata_sayfasi("x", SIMDI))
 
     def test_csp_ozetle_ve_dar(self):
-        self.assertNotIn("script-src 'self' 'unsafe-inline'", pano.CSP)
-        for betik in (pano.KLAVYE_JS, pano.GRAFIK_JS, pano.YENILEME_JS):
-            self.assertIn("'%s'" % pano.betik_ozeti(betik), pano.CSP)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", taskx.CSP)
+        for betik in (taskx.KLAVYE_JS, taskx.GRAFIK_JS, taskx.YENILEME_JS):
+            self.assertIn("'%s'" % taskx.betik_ozeti(betik), taskx.CSP)
         for parca in ("base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'", "font-src 'self'"):
-            self.assertIn(parca, pano.CSP)
+            self.assertIn(parca, taskx.CSP)
 
     def test_outfit_yazi_tipi_sunulur(self):
-        self.assertIn("@font-face", pano.CSS)
-        self.assertIn("/static/outfit-latin-ext.woff2", pano.CSS)
-        self.assertTrue(pano.statik_dosya("/static/outfit-latin.woff2"))
-        self.assertTrue(pano.statik_dosya("/static/echarts.min.js?v=1"))
+        self.assertIn("@font-face", taskx.CSS)
+        self.assertIn("/static/outfit-latin-ext.woff2", taskx.CSS)
+        self.assertTrue(taskx.statik_dosya("/static/outfit-latin.woff2"))
+        self.assertTrue(taskx.statik_dosya("/static/echarts.min.js?v=1"))
 
     def test_ci_duzeltme_basligi(self):
         d = durum(calisan=["AJA-1762-ci"])
@@ -280,15 +280,15 @@ class SayfaTest(unittest.TestCase):
             self.assertIn('id="%s"' % ad, h)
 
     def test_pastel_tokenlar_ve_vurgu_cizgisi_yok(self):
-        self.assertIn("--pastel-nane", pano.CSS)
-        self.assertNotRegex(pano.CSS, r"border-(?:left|right|top|bottom)\s*:\s*[2-9]px")
+        self.assertIn("--pastel-nane", taskx.CSS)
+        self.assertNotRegex(taskx.CSS, r"border-(?:left|right|top|bottom)\s*:\s*[2-9]px")
 
     def test_uzun_neden_satira_sarilir(self):
         # Long links in reasons must wrap, or a 320 px phone scrolls sideways.
-        self.assertRegex(pano.CSS, r"\.neden \{[^}]*overflow-wrap: anywhere")
+        self.assertRegex(taskx.CSS, r"\.neden \{[^}]*overflow-wrap: anywhere")
 
     def test_sorgu_hatasi_sayfasi(self):
-        h = pano.hata_sayfasi("bağlantı yok", SIMDI)
+        h = taskx.hata_sayfasi("bağlantı yok", SIMDI)
         self.assertIn("location.reload()", h)
         self.assertIn("Kuyruğun durumu okunamadı.", h)
         self.assertIn("bağlantı yok", h)
@@ -300,7 +300,7 @@ class ListePenceresiTest(unittest.TestCase):
     def sayfa(self):
         d = durum()
         d["sonuclar"]["AJA-1409"]["bitti"] = "2026-12-22T09:00:00Z"
-        return pano.sayfa(d, BASLIKLAR, pano.pr_durumlari(ARAMA), SIMDI)
+        return taskx.sayfa(d, BASLIKLAR, taskx.pr_durumlari(ARAMA), SIMDI)
 
     def pencere(self, h, ad):
         bas = h.index('<dialog id="liste-%s"' % ad)
@@ -336,13 +336,13 @@ class ListePenceresiTest(unittest.TestCase):
 
     def test_pencere_betigi_ve_guvenlik(self):
         h = self.sayfa()
-        self.assertIn(pano.LISTE_JS, h)
-        self.assertIn(pano.betik_ozeti(pano.LISTE_JS), pano.CSP)
-        self.assertIn("dialog[open]", pano.YENILEME_JS)
-        self.assertIn("dialog[open]", pano.CEKME_JS)
+        self.assertIn(taskx.LISTE_JS, h)
+        self.assertIn(taskx.betik_ozeti(taskx.LISTE_JS), taskx.CSP)
+        self.assertIn("dialog[open]", taskx.YENILEME_JS)
+        self.assertIn("dialog[open]", taskx.CEKME_JS)
 
     def test_telefonda_alttan_acilir(self):
-        css = pano.CSS
+        css = taskx.CSS
         self.assertIn(".pencere {", css)
         self.assertIn("env(safe-area-inset-bottom)", css)
         self.assertIn("overscroll-behavior: contain", css)
@@ -352,7 +352,7 @@ class ListePenceresiTest(unittest.TestCase):
 
 class GrafikVerisiTest(unittest.TestCase):
     def veri(self, d=None):
-        return pano.grafik_verisi(d or durum(), pano.pr_durumlari(ARAMA), SIMDI)
+        return taskx.grafik_verisi(d or durum(), taskx.pr_durumlari(ARAMA), SIMDI)
 
     def test_ilerleme(self):
         self.assertEqual(self.veri()["ilerleme"], {"bakilan": 80, "teslim": 1, "toplam": 269, "yuzde": 30})
@@ -366,7 +366,7 @@ class GrafikVerisiTest(unittest.TestCase):
         self.assertEqual(
             self.veri()["hesaplar"], [{"ad": "Claude 02", "deger": 2}, {"ad": "Claude 04", "deger": 2}]
         )
-        self.assertEqual(pano.hesap_adi("agy-gemini"), "Antigravity Gemini")
+        self.assertEqual(taskx.hesap_adi("agy-gemini"), "Antigravity Gemini")
 
     def test_saatlik(self):
         d = durum()
@@ -380,7 +380,7 @@ class GrafikVerisiTest(unittest.TestCase):
         self.assertEqual(sum(saatlik["degerler"]), 2)
 
     def test_gomulu_json_kacisi(self):
-        self.assertNotIn("<", pano.json_gom({"a": "</script><b>"}))
+        self.assertNotIn("<", taskx.json_gom({"a": "</script><b>"}))
 
 
 class BurndownTest(unittest.TestCase):
@@ -395,12 +395,12 @@ class BurndownTest(unittest.TestCase):
         return d
 
     def test_kalan_saat_saat(self):
-        b = pano.burndown_verisi(self.durum(), SIMDI)
+        b = taskx.burndown_verisi(self.durum(), SIMDI)
         self.assertEqual(b["saatler"][:4], ["10:00", "11:00", "12:00", "13:00"])
         self.assertEqual(b["kalan"][:4], [9, 8, 7, 6])
 
     def test_tahmin_son_uc_saatin_hizi(self):
-        b = pano.burndown_verisi(self.durum(), SIMDI)
+        b = taskx.burndown_verisi(self.durum(), SIMDI)
         # Last 3 hours (11:00-13:59): 3 tasks, so 1 task per hour; 6 left means 6 more hours.
         self.assertEqual(b["hiz"], 1.0)
         self.assertEqual(b["saatler"][-1], "19:00")
@@ -413,18 +413,18 @@ class BurndownTest(unittest.TestCase):
     def test_hiz_yoksa_tahmin_yok(self):
         d = durum(toplam=5, sayilar={})
         d["sonuclar"] = {}
-        b = pano.burndown_verisi(d, SIMDI)
+        b = taskx.burndown_verisi(d, SIMDI)
         self.assertEqual(b["kalan"], [5])
         self.assertIsNone(b["bitis"])
 
     def test_tahmin_en_cok_iki_gun(self):
         d = self.durum()
         d["toplam"] = 1000
-        b = pano.burndown_verisi(d, SIMDI)
+        b = taskx.burndown_verisi(d, SIMDI)
         self.assertLessEqual(len(b["saatler"]), 4 + 48)
 
     def test_sayfada_burndown(self):
-        h = pano.sayfa(self.durum(), {}, {}, SIMDI)
+        h = taskx.sayfa(self.durum(), {}, {}, SIMDI)
         self.assertIn('id="grafik-burndown"', h)
         self.assertIn("Burndown", h)
         self.assertNotIn("Burndown, kalan işin", h)
@@ -439,9 +439,9 @@ class BurndownTest(unittest.TestCase):
 
 class StatikTest(unittest.TestCase):
     def test_yol(self):
-        self.assertTrue(pano.statik_dosya("/static/echarts.min.js").endswith("echarts.min.js"))
-        self.assertIsNone(pano.statik_dosya("/static/../pano.py"))
-        self.assertIsNone(pano.statik_dosya("/static/baska.js"))
+        self.assertTrue(taskx.statik_dosya("/static/echarts.min.js").endswith("echarts.min.js"))
+        self.assertIsNone(taskx.statik_dosya("/static/../taskx.py"))
+        self.assertIsNone(taskx.statik_dosya("/static/baska.js"))
 
 
 class IkonTest(unittest.TestCase):
@@ -449,14 +449,14 @@ class IkonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "check-circle.svg"), "w") as f:
                 f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M1"/></svg>')
-            pano.ikonlari_yukle(d)
+            taskx.ikonlari_yukle(d)
             try:
-                i = pano.ikon("check-circle")
+                i = taskx.ikon("check-circle")
                 self.assertIn('aria-hidden="true"', i)
                 self.assertIn('class="ikon"', i)
-                self.assertEqual(pano.ikon("yok-boyle"), "")
+                self.assertEqual(taskx.ikon("yok-boyle"), "")
             finally:
-                pano.ikonlari_yukle(None)
+                taskx.ikonlari_yukle(None)
 
 
 if __name__ == "__main__":
