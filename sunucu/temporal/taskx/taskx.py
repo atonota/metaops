@@ -1101,19 +1101,46 @@ KAPALI_NEDENI = {
     "TIMED_OUT": "Kuyruğun süresi doldu.",
 }
 GOREV_DALI = re.compile(r"task/((?:cc|id)-\d+)")
+DUZELTME_DALI = re.compile(r"fix/((?:cc|id)-\d+)-[a-z0-9]+(?:-[a-z0-9]+)*")
+# The original task branches closed. The replacement PRs carry test_cc_34 and test_cc_36.
+# Keep only the links here. GitHub still decides whether the change reached main.
+ESKI_GOREV_BAGLARI = {
+    "https://github.com/atonota/corecore/pull/565": "CC-34",
+    "https://github.com/atonota/corecore/pull/568": "CC-36",
+}
 PR_ONCELIK = {"birlesti": 3, "acik": 2, "kapandi": 1}
+
+
+def _pr_kimligi(p, url, dal):
+    ana_dal = (p.get("base") or {}).get("ref") == "main"
+    if url in ESKI_GOREV_BAGLARI:
+        return ESKI_GOREV_BAGLARI[url] if ana_dal and p.get("merged_at") else None
+    m = GOREV_DALI.fullmatch(dal)
+    if m:
+        return m.group(1).upper()
+    m = DUZELTME_DALI.fullmatch(dal)
+    if not m or not ana_dal:
+        return None
+    depo = "corecore" if m.group(1).startswith("cc-") else "idpass"
+    if not url.startswith(f"https://github.com/atonota/{depo}/pull/"):
+        return None
+    if not re.search(r"\b" + re.escape(m.group(1)) + r"\b", p.get("title") or "", re.I):
+        return None
+    return m.group(1).upper()
 
 
 def pull_haritasi(pulls):
     """Task id -> {kod, url} from GitHub pull objects. Merged beats open, open beats closed."""
     sonuc = {}
     for p in pulls or []:
-        m = GOREV_DALI.fullmatch(((p.get("head") or {}).get("ref")) or "")
+        dal = (p.get("head") or {}).get("ref") or ""
         url = p.get("html_url") or ""
-        if not m or not GITHUB_RE.fullmatch(url):
+        if not GITHUB_RE.fullmatch(url):
+            continue
+        kimlik = _pr_kimligi(p, url, dal)
+        if not kimlik:
             continue
         kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
-        kimlik = m.group(1).upper()
         eski = sonuc.get(kimlik)
         yeni = (PR_ONCELIK[kod], int(p.get("number") or 0))
         if eski is None or yeni > eski["_sira"]:
@@ -1331,11 +1358,12 @@ def pr_olaylari(pulls):
     """Opened, merged and closed events of the task PRs."""
     olaylar = []
     for p in pulls or []:
-        m = GOREV_DALI.fullmatch(((p.get("head") or {}).get("ref")) or "")
         url = p.get("html_url") or ""
-        if not m or not GITHUB_RE.fullmatch(url):
+        if not GITHUB_RE.fullmatch(url):
             continue
-        kimlik = m.group(1).upper()
+        kimlik = _pr_kimligi(p, url, (p.get("head") or {}).get("ref") or "")
+        if not kimlik:
+            continue
         ortak = {"kimlik": kimlik, "proje": _proje_adi(kimlik), "url": url}
         if p.get("created_at"):
             olaylar.append(dict(ortak, tur="acildi", an=p["created_at"]))
@@ -1749,7 +1777,8 @@ def _pull_oku():
                         liste = json.load(yanit)
                     for p in liste:
                         _PULL["pulls"][p.get("html_url")] = {k: p.get(k) for k in (
-                            "html_url", "number", "state", "merged_at", "created_at", "closed_at")}
+                            "html_url", "number", "state", "merged_at", "created_at", "closed_at", "title")}
+                        _PULL["pulls"][p.get("html_url")]["base"] = {"ref": (p.get("base") or {}).get("ref")}
                         _PULL["pulls"][p.get("html_url")]["head"] = {"ref": (p.get("head") or {}).get("ref")}
                     if liste and (yeni_son is None or liste[0].get("updated_at", "") > yeni_son):
                         yeni_son = max(yeni_son or "", liste[0].get("updated_at", ""))

@@ -73,6 +73,13 @@ class Olaylar(unittest.TestCase):
         urller = [o.get("url") for o in taskx.pr_olaylari(PULLS)]
         self.assertNotIn("https://github.com/atonota/idpass/pull/95", urller)
 
+    def test_fix_branch_counts_for_its_task(self):
+        pr = {"html_url": "https://github.com/atonota/corecore/pull/577", "number": 577, "state": "closed",
+              "created_at": "2026-12-23T08:00:00Z", "closed_at": "2026-12-23T17:00:00Z",
+              "merged_at": "2026-12-23T17:00:00Z", "title": "Ayarları ayır (CC-57)",
+              "base": {"ref": "main"}, "head": {"ref": "fix/cc-57-ayarlar"}}
+        self.assertEqual({o["kimlik"] for o in taskx.pr_olaylari([pr])}, {"CC-57"})
+
     def test_merged_pr_gives_opened_and_merged(self):
         turler = sorted(o["tur"] for o in taskx.pr_olaylari(PULLS) if o["kimlik"] == "CC-02")
         self.assertEqual(turler, ["acildi", "birlesti"])
