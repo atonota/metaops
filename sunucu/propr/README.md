@@ -56,9 +56,9 @@ Yama 23 Aralık 2026 Çarşamba günü kuruldu. Yamadan önce ProPR idpass'te be
 ### Depo durumu
 
 - **idpass:** Ana dal korumasızdır. İleri sarma çalışır. Kuyruk işçisi idpass PR'larına `auto-merge` etiketini koyar.
-- **corecore:** Ana dal yalnız PR birleştirmesini kabul eder. Bu kural yöneticiler için de geçerlidir. Bu yüzden ileri sarma reddedilir. Kuyruk işçisi corecore PR'larına `auto-merge` koymaz. Proje sahibi ProPR uygulamasına PR kuralını atlama izni verirse corecore da açılır.
+- **corecore:** Ana dal yalnız PR birleştirmesini kabul eder. Proje sahibi 23 Aralık 2026 Çarşamba günü ProPR uygulamasına bu kuralı atlama izni verdi. İzni yalnız `atonota-propr-gate` uygulaması kullanır. Üç test denetimi ileri sarmada da zorunludur. Zorla gönderim kapalıdır.
 
-İşçinin ayarı `TQ_OTOMATIK_BIRLESTIRME` değişkenidir. Değer, virgülle ayrılmış depo listesidir. Örnek: `atonota/idpass`.
+İşçinin ayarı `TQ_OTOMATIK_BIRLESTIRME` değişkenidir. Değer, virgülle ayrılmış depo listesidir. Şu anki değer: `atonota/idpass,atonota/corecore`.
 
 ## Nasıl durdurulur
 
