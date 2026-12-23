@@ -173,6 +173,23 @@ def kanit_parcalari(ayrinti):
     return sorted(set(testler)), sorted(set(digerleri)), adlar
 
 
+def yalniz_test(kimlik, pr):
+    """True when the PR is on the task branch and only adds tests.
+
+    Owner, 23 Aralık 2026: when the behavior is already on main, the task's
+    delivery is its tests. Such a PR still needs review; ProPR merges a corecore
+    PR only when CI is green, so the new tests must pass on the existing code.
+    """
+    if (pr["headRefName"] != "task/" + kimlik.lower() or pr["baseRefName"] != "main"
+            or pr["isCrossRepository"] or pr["state"] not in ("OPEN", "MERGED")):
+        return False
+    yollar = [PurePosixPath(_yol(i["path"])) for i in pr["files"] if i.get("additions", 0) or i.get("deletions", 0)]
+    testler = [i for i in pr["files"] if _test_mi(i["path"]) and i.get("additions", 0) > 0
+               and PurePosixPath(i["path"]).suffix in (".py", ".mjs", ".js", ".ts", ".java")]
+    digerleri = [y for y in yollar if not _test_mi(str(y)) and y.suffix not in (".md", ".txt")]
+    return bool(testler) and not digerleri
+
+
 def urun_degisikligi(kimlik, pr):
     if (pr["headRefName"] != "task/" + kimlik.lower()
             or pr["baseRefName"] != "main" or pr["isCrossRepository"]

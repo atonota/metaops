@@ -301,3 +301,28 @@ class AnaDalKanitiTest(unittest.TestCase):
     def test_uygulama_dosyasi_main_dalinda_olmali(self):
         neden = self.sor("ID-01", "yeni.mjs tests/headless.test.mjs#login tests/headless.test.mjs#retry")
         self.assertIsNotNone(neden)
+
+
+class YalnizTestPrTest(EtiketTest):
+    """A task whose behavior is on main is delivered by a PR that adds only its tests."""
+
+    def test_yalniz_test_ekleyen_pr_kabul_edilir_ve_not_yazilir(self):
+        url = "https://github.com/atonota/idpass/pull/35"
+        pr = dict(self.PR, headRefName="task/id-43",
+                  files=[{"path": "tests/id-43.test.mjs", "additions": 46, "deletions": 0}])
+        sonuc, _ = self.calistir("ID-43", url, pr)
+        self.assertEqual(sonuc["tur"], "pr")
+        self.assertIn("Yalnız test", sonuc["not"])
+
+    def test_belge_ya_da_bos_pr_hala_reddedilir(self):
+        url = "https://github.com/atonota/idpass/pull/37"
+        pr = dict(self.PR, headRefName="task/id-43", files=[{"path": "README.md", "additions": 3}])
+        sonuc, _ = self.calistir("ID-43", url, pr)
+        self.assertEqual(sonuc["tur"], "hata")
+
+    def test_test_silen_pr_yalniz_test_sayilmaz(self):
+        url = "https://github.com/atonota/idpass/pull/38"
+        pr = dict(self.PR, headRefName="task/id-43",
+                  files=[{"path": "tests/id-43.test.mjs", "additions": 0, "deletions": 9}])
+        sonuc, _ = self.calistir("ID-43", url, pr)
+        self.assertEqual(sonuc["tur"], "hata")

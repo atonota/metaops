@@ -172,3 +172,9 @@ class SonucYazTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SonucNotuTest(unittest.TestCase):
+    def test_not_yorumda_gorunur(self):
+        html = plane.sonuc_html({"tur": "pr", "ayrinti": "u", "not": "Yalnız test eklendi."}, "04")
+        self.assertIn("Yalnız test eklendi.", html)

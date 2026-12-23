@@ -97,6 +97,8 @@ def sonuc_html(sonuc, hesap):
         satirlar.append("Süre: %s dakika" % sonuc["sure_dk"])
     if sonuc.get("ayrinti"):
         satirlar.append("Ayrıntı: %s" % sonuc["ayrinti"])
+    if sonuc.get("not"):
+        satirlar.append("Not: %s" % sonuc["not"])
     return aciklama_html("\n".join(satirlar))
 
 
