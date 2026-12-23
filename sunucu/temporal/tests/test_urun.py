@@ -120,3 +120,23 @@ class RetryCommands(unittest.IsolatedAsyncioTestCase):
         from temporalio.exceptions import ApplicationError
         with self.assertRaises(ApplicationError):
             await akis.KuyrukAkisi().run({"gorevler":[{"kimlik":"CC-01","baslik":"Yeni görev"}]})
+
+
+class HazirCalismaTest(unittest.TestCase):
+    # Owner, 23 Aralık 2026: do not write Codex's prepared change a second time.
+    def istem(self, kimlik):
+        return urun.istem({"kimlik": kimlik, "baslik": "İş", "aciklama": ""})
+
+    def test_hazir_pr_once_incelenir(self):
+        cc, idp = self.istem("CC-49"), self.istem("ID-57")
+        self.assertIn("https://github.com/atonota/corecore/pull/501", cc)
+        self.assertNotIn("idpass/pull/1", cc)
+        self.assertIn("https://github.com/atonota/idpass/pull/1", idp)
+        for metin in (cc, idp):
+            self.assertIn("aynı değişikliği yeniden yazma", metin)
+
+    def test_ci_ayni_dalda_beklenir_ve_wcmatch_engel_sayilmaz(self):
+        metin = self.istem("CC-49")
+        self.assertIn("gh pr checks", metin)
+        self.assertIn("GHSA-5fhc-4v76-7q52", metin)
+        self.assertIn("istisna yazma", metin)
