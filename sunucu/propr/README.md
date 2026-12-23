@@ -35,7 +35,17 @@ Araçlar gizli değeri ekrana yazmaz. Gizli değer yalnız root'un okuduğu dosy
 
 ## Birleştirme
 
-ProPR yalnız `auto-merge` etiketli PR'ı birleştirir. Bu kural ProPR'ın kaynak kodundadır: `checkRunHelpers.ts`. Kuyruk işçisi açtığı PR'a `propr` ve `auto-merge` etiketlerini koyar. PR, CI geçince ve ana dalı içerince birleşir. Korunan yolu değiştiren PR proje sahibini bekler.
+ProPR yalnız `auto-merge` etiketli PR'ı kendisi birleştirir. Bu kural ProPR'ın kaynak kodundadır: `checkRunHelpers.ts`.
+
+23 Aralık 2026 Çarşamba günü ProPR idpass'te üç PR'ı birleştirdi: #10, #35 ve #36. Bu birleştirmelerin commit yazarı `atonota-propr-gate[bot]` oldu. Dalı ana dalla güncelleyen commit'in yazarı da bot oldu.
+
+Proje sahibinin 27 Kasım 2026 kuralı bu commit'lerde karacaismail kimliğini ister. Bu yüzden otomatik birleştirme durduruldu:
+
+- Kuyruk işçisi yalnız `propr` etiketini koyar.
+- Açık PR'lardan `auto-merge` etiketi kaldırıldı.
+- PR'ları proje sahibi ya da yetkili bir kişi birleştirir.
+
+Proje sahibi bu commit'ler için istisna verirse işçi yeniden `auto-merge` etiketi koyabilir.
 
 ## Nasıl durdurulur
 
