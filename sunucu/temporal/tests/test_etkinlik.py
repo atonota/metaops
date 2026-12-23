@@ -68,6 +68,25 @@ class EtkinlikTest(unittest.TestCase):
         with mock.patch.dict(os.environ, ortam), mock.patch.object(etkinlik, "_kalp_atisi", lambda: None):
             return etkinlik.ajan_calistir_yerel(GOREV, hesap)
 
+    def test_two_products_use_distinct_repositories(self):
+        for key, repo in [("ID-57", "atonota/idpass"), ("CC-49", "atonota/corecore")]:
+            with mock.patch.dict(GOREV, kimlik=key):
+                result = self.calistir("TQ_SONUC: YEREL abc1234 yetki yok")
+                self.assertEqual(result["tur"], "yerel")
+                folder = os.path.join(self.ortam["TQ_CALISMA_KOK"], key.lower())
+                with open(os.path.join(folder, "istem.txt")) as f:
+                    prompt = f.read()
+                self.assertIn("Yalnız " + repo + " deposunda", prompt)
+                self.assertIn("task/" + key.lower(), prompt)
+                with open(os.path.join(folder, "argumanlar.txt")) as f:
+                    self.assertNotIn("--dangerously-skip-permissions", f.read())
+
+    def test_no_false_closure(self):
+        with mock.patch.dict(GOREV, kimlik="ID-57"):
+            for line in ["KAPSAM_DISI idpass", "PR https://github.com/atonota/corecore/pull/2",
+                         "GEREKSIZ login.test.mjs#first login.test.mjs#second"]:
+                self.assertEqual(self.calistir("TQ_SONUC: " + line)["tur"], "hata")
+
     def test_pr_sonucu_ve_hesap_klasoru(self):
         sonuc = self.calistir("TQ_SONUC: PR https://x/pull/9")
         self.assertEqual(sonuc["tur"], "pr")

@@ -117,7 +117,6 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
             "-p",
             "--output-format",
             "text",
-            "--dangerously-skip-permissions",
             "--strict-mcp-config",
             "--max-turns",
             "300",
@@ -190,6 +189,8 @@ def ajan_calistir_yerel(gorev, hesap):
             sonuc = {"tur":"hata", "ayrinti":"Görevin deposu ile PR adresi uyuşmuyor."}
         else:
             sonuc = urun_dogrula(kimlik, sonuc["ayrinti"])
+    elif not eski and sonuc["tur"] == "kapsam_disi":
+        sonuc = {"tur":"hata", "ayrinti":"Doğrulanmış ürün görevi kapsam dışı olarak kapatılamaz."}
     elif not eski and sonuc["tur"] == "gereksiz":
         if not urun.kanit_var(sonuc["ayrinti"]):
             sonuc = {"tur":"hata", "ayrinti":"İki test ve uygulama dosyası kanıtı eksik."}

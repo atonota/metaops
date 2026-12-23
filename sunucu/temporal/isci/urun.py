@@ -98,8 +98,12 @@ Yalnız güvenli ürün kodu ilerleyemiyorsa PROPR_BLOCKED: <kanıt ve eksik gir
 
 
 def kanit_var(ayrinti):
-    return (bool(re.search(r"\S+\.(py|mjs|ftl|json|java|ts)\b", ayrinti))
-            and len(set(re.findall(r"\btest_[\w]+|[\w.-]+\.test\.mjs(?:#[\w.-]+)?\b", ayrinti))) >= 2)
+    yollar = re.findall(r"[\w./-]+\.(?:py|mjs|ftl|json|java|js|ts)\b", ayrinti)
+    uygulama = any("tests" not in PurePosixPath(y).parts and ".test." not in y
+                   and not PurePosixPath(y).name.startswith("test_") and y != "products.json"
+                   for y in yollar)
+    testler = set(re.findall(r"\btest_[\w]+|[\w.-]+\.test\.mjs(?:#[\w.-]+)?\b", ayrinti))
+    return uygulama and len(testler) >= 2
 
 
 def urun_degisikligi(kimlik, pr):
