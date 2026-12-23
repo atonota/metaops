@@ -1,0 +1,11 @@
+# ProPR uygulama imajının b3d (amd64) eşi. Mac'teki propr-app-mergiraf:aja7165 ile aynı katmanlar.
+# Derleme klasörüne iki dosya konur:
+#   mergeConflictHelpers.js  Mac imajından alınan düzeltme (sha256 7c1bd6a0...)
+#   mergiraf                 mergiraf 0.20.0 x86_64-unknown-linux-musl (sha256 47b64ee8...)
+FROM propr/app:f9a13635e9d8ffee068e4530ca22f63e965f4087
+LABEL org.atonota.aja7165.base-image=propr/app:f9a13635e9d8ffee068e4530ca22f63e965f4087
+COPY mergeConflictHelpers.js /usr/src/app/dist/src/jobs/mergeConflictHelpers.js
+LABEL org.atonota.mergiraf.version=0.20.0
+LABEL org.atonota.mergiraf.sha256=47b64ee837b110acd48a633c0bd13ff09e6a794b9739f896362464e64f7c7217
+COPY mergiraf /usr/local/bin/mergiraf
+RUN chmod 0755 /usr/local/bin/mergiraf  && mergiraf --version  && git config --system merge.mergiraf.name "mergiraf structured merge"  && git config --system merge.mergiraf.driver "mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -l %L"  && mergiraf languages --gitattributes > /etc/gitattributes  && git config --system core.attributesfile /etc/gitattributes
