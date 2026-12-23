@@ -22,6 +22,7 @@ ProPR, PR'ları güncelleyen ve birleştiren araçtır. Proje sahibi 23 Aralık 
 | `uret.py` | Mac'teki container ayarlarını okur, yolları `/srv/propr` altına çevirir |
 | `baslat.py` | b3d'de container'ları başlatır ya da durdurur |
 | `db_ayar.py` | Kapasiteyi 8 yapar ve idpass'i izlenen depolara ekler |
+| `yama/` | Commit kimliği yaması, testleri ve imaj dosyası |
 
 Araçlar gizli değeri ekrana yazmaz. Gizli değer yalnız root'un okuduğu dosyalarda durur.
 
@@ -33,19 +34,31 @@ Araçlar gizli değeri ekrana yazmaz. Gizli değer yalnız root'un okuduğu dosy
 - Docker sunucusu değişince Redis'teki `propr:agent-admission:{...}:config` anahtarı silinir. ProPR ilk ajan başlatmada yeni kaydı yazar. Silmeden önce çalışan ajan olmadığını denetleyin.
 - corecore'un kendi sınırı `.propr/workflow.yml` dosyasındadır: 3 hat.
 
-## Birleştirme
+## Birleştirme ve commit kimliği
 
 ProPR yalnız `auto-merge` etiketli PR'ı kendisi birleştirir. Bu kural ProPR'ın kaynak kodundadır: `checkRunHelpers.ts`.
 
-23 Aralık 2026 Çarşamba günü ProPR idpass'te üç PR'ı birleştirdi: #10, #35 ve #36. Bu birleştirmelerin commit yazarı `atonota-propr-gate[bot]` oldu. Dalı ana dalla güncelleyen commit'in yazarı da bot oldu.
+Proje sahibinin 27 Kasım 2026 kuralı şunu ister: ProPR'ın oluşturduğu her commit'in yazarı ve committer'ı karacaismail olur. GitHub'ın `update-branch` ve `merge` çağrıları ise commit'i GitHub App botu adına yazar. Bu yüzden b3d'deki ProPR yamalıdır. Yama `yama/` klasöründedir.
 
-Proje sahibinin 27 Kasım 2026 kuralı bu commit'lerde karacaismail kimliğini ister. Bu yüzden otomatik birleştirme durduruldu:
+1. **Dal güncellemesi:** ProPR ana dalı PR dalına kendi kopyasında birleştirir. Yazar ve committer `PROPR_AGENT_COMMIT_AUTHOR_NAME` ile `PROPR_AGENT_COMMIT_AUTHOR_EMAIL` değerleridir. Gönderim, ProPR'ın baktığı commit'e kilitlidir (`--force-with-lease`).
+2. **Birleştirme:** ProPR ana dalı PR'ın son commit'ine ileri sarar. Yeni commit oluşmaz. PR ana dalı içermiyorsa birleştirme olmaz. GitHub'ın merge çağrısına geri dönülmez.
 
-- Kuyruk işçisi yalnız `propr` etiketini koyar.
-- Açık PR'lardan `auto-merge` etiketi kaldırıldı.
-- PR'ları proje sahibi ya da yetkili bir kişi birleştirir.
+ProPR çekirdeğinin iki kopyası vardır: `dist/packages/core/src` ve `packages/core/dist`. API ve daemon ikinci kopyayı yükler. Yama ikisine de konur.
 
-Proje sahibi bu commit'ler için istisna verirse işçi yeniden `auto-merge` etiketi koyabilir.
+Testler ProPR imajının içinde koşar:
+
+```bash
+node --test yama/kimlikliBirlestirme.test.mjs
+```
+
+Yama 23 Aralık 2026 Çarşamba günü kuruldu. Yamadan önce ProPR idpass'te beş PR'ı bot adına birleştirmişti: #10, #11, #13, #35 ve #36. Bu commit'ler ana dalın geçmişinde kalır, çünkü ana dalın geçmişi yeniden yazılmaz.
+
+### Depo durumu
+
+- **idpass:** Ana dal korumasızdır. İleri sarma çalışır. Kuyruk işçisi idpass PR'larına `auto-merge` etiketini koyar.
+- **corecore:** Ana dal yalnız PR birleştirmesini kabul eder. Bu kural yöneticiler için de geçerlidir. Bu yüzden ileri sarma reddedilir. Kuyruk işçisi corecore PR'larına `auto-merge` koymaz. Proje sahibi ProPR uygulamasına PR kuralını atlama izni verirse corecore da açılır.
+
+İşçinin ayarı `TQ_OTOMATIK_BIRLESTIRME` değişkenidir. Değer, virgülle ayrılmış depo listesidir. Örnek: `atonota/idpass`.
 
 ## Nasıl durdurulur
 
