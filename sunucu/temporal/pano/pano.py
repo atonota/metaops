@@ -1087,6 +1087,7 @@ KAPALI_NEDENI = {
     "TIMED_OUT": "Kuyruğun süresi doldu.",
 }
 GOREV_DALI = re.compile(r"task/((?:cc|id)-\d+)")
+DUZELTME_DALI = re.compile(r"fix/((?:cc|id)-\d+)-[a-z0-9]+(?:-[a-z0-9]+)*")
 PR_ONCELIK = {"birlesti": 3, "acik": 2, "kapandi": 1}
 
 
@@ -1094,10 +1095,20 @@ def pull_haritasi(pulls):
     """Task id -> {kod, url} from GitHub pull objects. Merged beats open, open beats closed."""
     sonuc = {}
     for p in pulls or []:
-        m = GOREV_DALI.fullmatch(((p.get("head") or {}).get("ref")) or "")
+        dal = (p.get("head") or {}).get("ref") or ""
         url = p.get("html_url") or ""
-        if not m or not GITHUB_RE.fullmatch(url):
+        if not GITHUB_RE.fullmatch(url):
             continue
+        m = GOREV_DALI.fullmatch(dal)
+        if not m:
+            m = DUZELTME_DALI.fullmatch(dal)
+            if not m or (p.get("base") or {}).get("ref") != "main":
+                continue
+            depo = "corecore" if m.group(1).startswith("cc-") else "idpass"
+            if not url.startswith(f"https://github.com/atonota/{depo}/pull/"):
+                continue
+            if not re.search(r"\b" + re.escape(m.group(1)) + r"\b", p.get("title") or "", re.I):
+                continue
         kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
         kimlik = m.group(1).upper()
         eski = sonuc.get(kimlik)
@@ -1494,7 +1505,8 @@ def _pull_oku():
                     with urllib.request.urlopen(istek, timeout=10) as yanit:
                         liste = json.load(yanit)
                     for p in liste:
-                        _PULL["pulls"][p.get("html_url")] = {k: p.get(k) for k in ("html_url", "number", "state", "merged_at")}
+                        _PULL["pulls"][p.get("html_url")] = {k: p.get(k) for k in ("html_url", "number", "state", "merged_at", "title")}
+                        _PULL["pulls"][p.get("html_url")]["base"] = {"ref": (p.get("base") or {}).get("ref")}
                         _PULL["pulls"][p.get("html_url")]["head"] = {"ref": (p.get("head") or {}).get("ref")}
                     if liste and (yeni_son is None or liste[0].get("updated_at", "") > yeni_son):
                         yeni_son = max(yeni_son or "", liste[0].get("updated_at", ""))
