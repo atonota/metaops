@@ -44,6 +44,9 @@ SETTING = re.compile(r"^([A-Z_0-9]+)=(.*)$")
 # Plane's own scheduler. Agentix runs no scheduled jobs, so this service never starts.
 # A profile keeps it out of "docker compose up" unless someone names that profile.
 OFF_SERVICES = ("beat-worker",)
+# Celery starts one process per CPU. Two processes are enough for the Agentix load.
+WORKER_COMMAND = ('["sh", "-c", "python manage.py wait_for_db && python manage.py wait_for_migrations'
+                  ' && exec celery -A plane worker -l info --concurrency=2"]')
 
 
 def is_private(bind):
@@ -90,6 +93,8 @@ def override(images, bind, port):
         lines.append("  %s:" % service)
         if service in images:
             lines.append('    image: "%s"' % images[service])
+        if service == "worker":
+            lines.append("    command: " + WORKER_COMMAND)
         if service in OFF_SERVICES:
             lines.append('    profiles: ["zamanlayici"]')
         if service == "proxy":

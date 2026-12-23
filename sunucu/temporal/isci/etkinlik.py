@@ -225,8 +225,16 @@ def urun_dogrula(kimlik, url):
             return {"tur":"hata", "ayrinti":"Ürün kodu, test veya doğru dal eksik: " + url}
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
-    # Product review is explicit. Do not opt new work into automatic merging.
-    return {"tur":"pr", "ayrinti":url, "etiket":False}
+    # Owner, 23 Aralık 2026: ProPR merges only labelled corecore PRs with green, current CI.
+    # idpass has no CI and no ProPR, so its PRs get no label.
+    if urun.depo(kimlik) != "atonota/corecore":
+        return {"tur":"pr", "ayrinti":url, "etiket":False}
+    try:
+        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"], capture_output=True, text=True,
+                       timeout=60, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return {"tur":"pr", "ayrinti":url, "etiket":False, "not":"propr etiketi konamadı"}
+    return {"tur":"pr", "ayrinti":url, "etiket":True}
 
 
 @activity.defn(name="ajan_calistir")

@@ -22,7 +22,7 @@ Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
 
 `agentix-urun-v1` iş akışı `agentix-urun-isleri-v2` kuyruğunu kullanır. Eski akışı devralmaz. Frappesetup'tan alınmış sürüm 1.0.0 uygulama formları kabul edilir. Özetler, eski görev dökümleri ve hedefi uyuşmayan formlar reddedilir. CC işleri atonota/corecore, ID işleri atonota/idpass deposuna gider. Aşamalar iş sırasını belirler. Bir ürün ötekini beklemez.
 
-İşçi her işte kod ve test ister. PR (Pull Request — değişiklik birleştirme isteği) adresini, deposunu, dalını ve değişen dosyaları denetler. Dosya denetimi davranışın doğrulandığı anlamına gelmez. Test sonucu ve inceleme ayrıca gerekir. Var olan bir özellik için uygulama yolu ve iki test adı gerekir. Gönderilemeyen yerel kayıt yeni iş dağıtımını durdurur. Kaydı gönderip incelemeye açmadan dağıtımı sürdürmeyin. Kendiliğinden birleştirme yapılmaz.
+İşçi her işte kod ve test ister. PR (Pull Request, değişiklik birleştirme isteği) adresini, deposunu, dalını ve değişen dosyaları denetler. Dosya denetimi davranışın doğrulandığı anlamına gelmez. Test sonucu ve inceleme ayrıca gerekir. Var olan bir özellik için uygulama yolu ve iki test adı gerekir. Gönderilemeyen yerel kayıt yeni iş dağıtımını durdurur. Kaydı gönderip incelemeye açmadan dağıtımı sürdürmeyin. Kendiliğinden birleştirme yapılmaz.
 
 ## Görev sınırı
 
@@ -74,6 +74,93 @@ venv/bin/python -I sunucu/temporal/isci/komut.py durum --ayrinti
 ```
 
 `duraklat` yeni işleri bekletir. `devam` dağıtımı sürdürür. `durdur` çalışan işleri bekleyerek kapatır. `engel-kaldir` komutuna yalnız nedeni giderilmiş işlerin kimliklerini verin.
+
+## Plane kuyruğu
+
+Proje sahibi 23 Aralık 2026 Çarşamba günü görev kaynağını değiştirdi. Görevler artık Plane'den gelir. Plane, görev takip uygulamasıdır.
+
+Plane'de iki proje vardır: `idpass` ve `corecore`. Her proje kendi Temporal sunucusunda kendi kuyruğuyla çalışır.
+
+| Proje | Temporal | İş akışı ve kuyruk | Depo |
+| --- | --- | --- | --- |
+| `idpass` | `mo-temporal`, port 7233 | `agentix-plane-idpass` | `atonota/idpass` |
+| `corecore` | `mo-temporal2`, port 7234 | `agentix-plane-corecore` | `atonota/corecore` |
+
+### İşçi bir görevi nasıl alır
+
+1. Bir hesap boşalınca iş akışı Plane'e sorar.
+2. Plane'de "Todo" durumundaki en acil ve en eski iş seçilir.
+3. İşçi işi "In Progress" durumuna alır ve yorum yazar.
+4. Ajan kodu, testi ve PR'ı hazırlar.
+5. İşçi sonucu Plane'e yorum olarak yazar. PR adresi bağlantı olarak eklenir.
+6. Hesap boşalınca 1. adım yeniden başlar.
+
+Sonuca göre iş şu duruma geçer:
+
+| Sonuç | Plane durumu |
+| --- | --- |
+| PR ya da "gereksiz" | "Done" |
+| Engel, hata ya da yerel kayıt | "Engelli" |
+| Kota ya da giriş sorunu | "Todo", başka hesap alır |
+
+Kuyruk Plane'i belli aralıkla yoklamaz. Plane'de iş kalmazsa kuyruk çalışan işler bitince kapanır. Yeni iş eklediyseniz `yenile` komutu Plane'e bir kez daha sorar.
+
+Corecore PR'larına işçi `propr` etiketi koyar. ProPR yalnız bu etiketi taşıyan PR'ı birleştirir. idpass'te CI ve ProPR yoktur. Bu yüzden idpass PR'ına etiket konmaz.
+
+### Hangi iş alınır
+
+- İçe aktarılan 305 görev kendi kimliğini taşır. Örneğin `ID-01` ya da `CC-49`.
+- Proje sahibi Plane'de yeni iş açabilir. Bu iş `ID-P140` gibi bir kimlik alır.
+- Ajanlar Plane'e işçinin anahtarıyla erişir. Bu yüzden işçinin anahtarıyla açılan yeni iş alınmaz. Bu iş "Engelli" durumuna geçer ve bir yorum alır.
+- Başka ürünün kimliğini taşıyan iş de alınmaz.
+
+### Kurulum
+
+Plane kurulumu `sunucu/plane/README.md` dosyasındadır. Kurulumdan sonra Plane'in içinde `sunucu/plane/hazirla.py` betiğini çalıştırın. Betik işçi hesabını, çalışma alanını ve anahtarı açar.
+
+Anahtarı Mac'te yalnız sahibinin okuyabildiği bir dosyada tutun. Örnek yol `~/.config/agentix/plane.anahtar` olur. Anahtar depoya ve ekrana yazılmaz.
+
+Görevleri bir kez içe aktarın:
+
+```bash
+TQ_PLANE_URL=http://<b3d>:8791 TQ_PLANE_ANAHTAR=~/.config/agentix/plane.anahtar \
+  venv/bin/python -I sunucu/temporal/isci/plane_aktar.py gorevler.json --sonuclar eski-durum.json
+```
+
+İkinci Temporal sunucusunu b3d üzerinde şöyle açın:
+
+```bash
+mkdir -p /opt/mo-temporal2 && cp compose.yaml /opt/mo-temporal2/ && cd /opt/mo-temporal2
+printf "TEMPORAL_IP=$(tailscale ip -4)\nTEMPORAL_PORT=7234\nTEMPORAL_UI_PORT=8235\nPANO_PORT=8236\n" > .env
+docker compose -p mo-temporal2 up -d temporal
+```
+
+### Başlatma
+
+Her proje için bir işçi açın. İşçi `TQ_PLANE_PROJE` değişkenindeki projeden başka iş almaz.
+
+```bash
+TQ_TEMPORAL=<b3d>:7233 TQ_PLANE_PROJE=idpass TQ_PLANE_URL=http://<b3d>:8791 \
+  TQ_PLANE_ANAHTAR=~/.config/agentix/plane.anahtar venv/bin/python -I sunucu/temporal/isci/isci_calistir.py
+```
+
+Sonra kuyruğu başlatın:
+
+```bash
+TQ_TEMPORAL=<b3d>:7233 venv/bin/python -I sunucu/temporal/isci/komut.py plane-baslat --proje idpass --hesaplar 04,agy-gemini
+```
+
+corecore için aynı komutları `7234` portu ve `corecore` adıyla çalıştırın.
+
+### Durdurma
+
+Öteki komutlar kuyruğu `TQ_KUYRUK` değişkeninden bulur. Örnek: `TQ_KUYRUK=agentix-plane-idpass`.
+
+- `durum --ayrinti` kuyruğun durumunu yazar.
+- `duraklat` yeni iş vermez. `devam` dağıtımı sürdürür.
+- `durdur` çalışan işleri bekler ve kuyruğu kapatır.
+- `bitir` kuyruğu hemen sonlandırır. Çalışan ajan durmaz, onu ayrıca kapatın.
+- İşçiyi `kill -9 <pid>` ile kapatın. Ctrl+C çalışan ajanı da öldürür.
 
 ## İlerleme sayfası
 

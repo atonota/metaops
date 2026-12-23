@@ -147,6 +147,17 @@ class InstallTest(unittest.TestCase):
         self.assertIn("profiles:", text.split("  beat-worker:\n", 1)[1].split("\n  proxy:", 1)[0])
         self.assertIn("image:", block)
 
+    def test_background_worker_has_few_processes(self):
+        # Celery starts one process per CPU. b3d has 48 CPUs, so the worker took 3 GB.
+        pinned = pins()
+        pinned["images"]["worker"] = "example/backend@" + DIGEST
+        self.install(Fake(), pinned=pinned, bind="100.64.0.7", port=8791)
+        with open(os.path.join(self.work, "ek.yaml"), encoding="utf-8") as handle:
+            text = handle.read()
+        block = text.split("  worker:\n", 1)[1]
+        self.assertIn("--concurrency=2", block)
+        self.assertIn("wait_for_migrations", block)
+
     def test_default_address_is_the_machine_itself(self):
         self.install(Fake())
         with open(os.path.join(self.work, "ek.yaml"), encoding="utf-8") as handle:

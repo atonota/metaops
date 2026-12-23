@@ -226,3 +226,36 @@ class EtkinlikTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EtiketTest(unittest.TestCase):
+    """Owner's request, 23 Aralık 2026: every corecore PR of the worker carries the propr label."""
+
+    PR = {"headRefName": "task/cc-07", "baseRefName": "main", "isCrossRepository": False, "state": "OPEN",
+          "files": [{"path": "apps/x.py", "additions": 3}, {"path": "apps/tests/test_x.py", "additions": 3}]}
+
+    def calistir(self, kimlik, url, pr):
+        cagrilar = []
+
+        def sahte(args, **kw):
+            cagrilar.append(args[1:])
+            veri = pr if args[1:3] == ["pr", "view"] else {}
+            return subprocess.CompletedProcess(args, 0, json.dumps(veri), "")
+
+        with mock.patch.object(etkinlik.subprocess, "run", side_effect=sahte):
+            return etkinlik.urun_dogrula(kimlik, url), cagrilar
+
+    def test_corecore_pr_propr_etiketi_alir(self):
+        url = "https://github.com/atonota/corecore/pull/9"
+        sonuc, cagrilar = self.calistir("CC-07", url, self.PR)
+        self.assertEqual(sonuc["tur"], "pr")
+        self.assertTrue(sonuc["etiket"])
+        self.assertIn(["pr", "edit", url, "--add-label", "propr"], cagrilar)
+
+    def test_idpass_pr_etiket_almaz(self):
+        url = "https://github.com/atonota/idpass/pull/9"
+        pr = dict(self.PR, headRefName="task/id-57")
+        sonuc, cagrilar = self.calistir("ID-57", url, pr)
+        self.assertEqual(sonuc["tur"], "pr")
+        self.assertFalse(sonuc["etiket"])
+        self.assertFalse(any(c[:2] == ["pr", "edit"] for c in cagrilar))
