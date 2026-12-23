@@ -251,15 +251,16 @@ class EtiketTest(unittest.TestCase):
         sonuc, cagrilar = self.calistir("CC-07", url, self.PR)
         self.assertEqual(sonuc["tur"], "pr")
         self.assertTrue(sonuc["etiket"])
-        self.assertIn(["pr", "edit", url, "--add-label", "propr"], cagrilar)
+        self.assertIn(["pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"], cagrilar)
 
-    def test_idpass_pr_etiket_almaz(self):
+    def test_idpass_pr_de_birlestirme_etiketi_alir(self):
+        # Owner, 23 Aralık 2026: ProPR merges idpass PRs too. It merges only auto-merge labelled PRs.
         url = "https://github.com/atonota/idpass/pull/9"
         pr = dict(self.PR, headRefName="task/id-57")
         sonuc, cagrilar = self.calistir("ID-57", url, pr)
         self.assertEqual(sonuc["tur"], "pr")
-        self.assertFalse(sonuc["etiket"])
-        self.assertFalse(any(c[:2] == ["pr", "edit"] for c in cagrilar))
+        self.assertTrue(sonuc["etiket"])
+        self.assertIn(["pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"], cagrilar)
 
 
 class AnaDalKanitiTest(unittest.TestCase):

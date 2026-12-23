@@ -278,14 +278,13 @@ def urun_dogrula(kimlik, url):
             not_ = "Yalnız test eklendi. Davranış ana dalda vardı. PR incelemede doğrulanmalı."
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
-    # Owner, 23 Aralık 2026: ProPR merges only labelled corecore PRs with green, current CI.
-    # idpass has no CI and no ProPR, so its PRs get no label.
+    # Owner, 23 Aralık 2026: ProPR merges corecore and idpass PRs with green, current CI.
+    # ProPR merges only a PR with the auto-merge label (ProPR source, checkRunHelpers.ts).
+    # Each repository's .propr/workflow.yml still protects its policy paths.
     ek = {"not": not_} if not_ else {}
-    if urun.depo(kimlik) != "atonota/corecore":
-        return dict({"tur":"pr", "ayrinti":url, "etiket":False}, **ek)
     try:
-        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"], capture_output=True, text=True,
-                       timeout=60, check=True)
+        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"],
+                       capture_output=True, text=True, timeout=60, check=True)
     except (OSError, subprocess.SubprocessError):
         return {"tur":"pr", "ayrinti":url, "etiket":False, "not":" ".join(filter(None, [not_, "propr etiketi konamadı"]))}
     return dict({"tur":"pr", "ayrinti":url, "etiket":True}, **ek)
