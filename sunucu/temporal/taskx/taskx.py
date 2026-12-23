@@ -1129,22 +1129,36 @@ def _pr_kimligi(p, url, dal):
     return m.group(1).upper()
 
 
+# These merged idpass integrations carry the original task tests.
+IDPASS_TESLIMLERI = {
+    "https://github.com/atonota/idpass/pull/101": ("ID-44", "ID-68", "ID-69", "ID-94", "ID-104", "ID-105", "ID-107"),
+    "https://github.com/atonota/idpass/pull/112": ("ID-109",),
+    "https://github.com/atonota/idpass/pull/114": ("ID-124",),
+    "https://github.com/atonota/idpass/pull/141": ("ID-111", "ID-21"),
+}
+
+
+def _pr_kimlikleri(p, url):
+    if url in IDPASS_TESLIMLERI:
+        if (p.get("base") or {}).get("ref") == "main" and p.get("merged_at"):
+            return IDPASS_TESLIMLERI[url]
+    kimlik = _pr_kimligi(p, url, (p.get("head") or {}).get("ref") or "")
+    return (kimlik,) if kimlik else ()
+
+
 def pull_haritasi(pulls):
     """Task id -> {kod, url} from GitHub pull objects. Merged beats open, open beats closed."""
     sonuc = {}
     for p in pulls or []:
-        dal = (p.get("head") or {}).get("ref") or ""
         url = p.get("html_url") or ""
         if not GITHUB_RE.fullmatch(url):
             continue
-        kimlik = _pr_kimligi(p, url, dal)
-        if not kimlik:
-            continue
-        kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
-        eski = sonuc.get(kimlik)
-        yeni = (PR_ONCELIK[kod], int(p.get("number") or 0))
-        if eski is None or yeni > eski["_sira"]:
-            sonuc[kimlik] = {"kod": kod, "url": url, "_sira": yeni}
+        for kimlik in _pr_kimlikleri(p, url):
+            kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
+            eski = sonuc.get(kimlik)
+            yeni = (PR_ONCELIK[kod], int(p.get("number") or 0))
+            if eski is None or yeni > eski["_sira"]:
+                sonuc[kimlik] = {"kod": kod, "url": url, "_sira": yeni}
     return {k: {"kod": v["kod"], "url": v["url"]} for k, v in sonuc.items()}
 
 
@@ -1362,10 +1376,11 @@ def pr_olaylari(pulls):
         url = p.get("html_url") or ""
         if not GITHUB_RE.fullmatch(url):
             continue
-        kimlik = _pr_kimligi(p, url, (p.get("head") or {}).get("ref") or "")
-        if not kimlik:
+        kimlikler = _pr_kimlikleri(p, url)
+        if not kimlikler:
             continue
-        ortak = {"kimlik": kimlik, "proje": _proje_adi(kimlik), "url": url}
+        # One calendar event per PR, even if the change delivers several tasks.
+        ortak = {"kimlik": ", ".join(kimlikler), "proje": _proje_adi(kimlikler[0]), "url": url}
         if p.get("created_at"):
             olaylar.append(dict(ortak, tur="acildi", an=p["created_at"]))
         if p.get("merged_at"):

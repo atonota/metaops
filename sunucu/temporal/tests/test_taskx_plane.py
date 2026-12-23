@@ -96,6 +96,19 @@ def gorev(ozet, kimlik):
 
 
 class PullHaritasi(unittest.TestCase):
+    def test_idpass_integrations_link_each_task_once_only_after_main_merge(self):
+        for number, tasks in [
+            (101, ["ID-44", "ID-68", "ID-69", "ID-94", "ID-104", "ID-105", "ID-107"]),
+            (112, ["ID-109"]), (114, ["ID-124"]), (141, ["ID-111", "ID-21"]),
+        ]:
+            url = f"https://github.com/atonota/idpass/pull/{number}"
+            pr = {"html_url": url, "number": number, "head": {"ref": "entegrasyon/giris"},
+                  "base": {"ref": "main"}, "merged_at": "2026-12-23T13:00:00Z"}
+            self.assertEqual(taskx.pull_haritasi([dict(pr, merged_at=None)]), {})
+            self.assertEqual(taskx.pull_haritasi([dict(pr, base={"ref": "release"})]), {})
+            self.assertEqual(taskx.pull_haritasi([pr]), {k: {"kod": "birlesti", "url": url} for k in tasks})
+            self.assertEqual([e["kimlik"] for e in taskx.pr_olaylari([pr])], [", ".join(tasks)])
+
     def test_task_branch_gives_the_task_id(self):
         h = taskx.pull_haritasi([
             {"html_url": "https://github.com/atonota/corecore/pull/7", "number": 7, "state": "open",
