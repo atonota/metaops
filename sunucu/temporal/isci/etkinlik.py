@@ -290,7 +290,24 @@ def urun_dogrula(kimlik, url):
                        capture_output=True, text=True, timeout=60, check=True)
     except (OSError, subprocess.SubprocessError):
         return {"tur":"pr", "ayrinti":url, "etiket":False, "not":" ".join(filter(None, [not_, "propr etiketi konamadı"]))}
+    if otomatik:
+        _testi_yeniden_baslat(gh, depo, pr["headRefName"])
     return dict({"tur":"pr", "ayrinti":url, "etiket":True}, **ek)
+
+
+def _testi_yeniden_baslat(gh, depo, dal):
+    """Reruns the branch's latest workflow run. ProPR decides on a merge only when a check
+    finishes; a label added after CI would otherwise wait for an event that never comes.
+    A failure here is not fatal: the next push or check event also starts the decision."""
+    try:
+        r = subprocess.run([gh, "run", "list", "-R", depo, "--branch", dal, "-L", "1", "--json", "databaseId"],
+                           capture_output=True, text=True, timeout=60, check=True)
+        calismalar = json.loads(r.stdout or "[]")
+        if isinstance(calismalar, list) and calismalar and calismalar[0].get("databaseId"):
+            subprocess.run([gh, "run", "rerun", str(calismalar[0]["databaseId"]), "-R", depo],
+                           capture_output=True, text=True, timeout=60, check=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
 
 
 @activity.defn(name="ajan_calistir")

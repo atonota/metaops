@@ -355,3 +355,39 @@ class OtomatikBirlestirmeTest(EtiketTest):
             os.environ.pop("TQ_OTOMATIK_BIRLESTIRME", None)
             _, cagrilar = self.calistir("ID-57", url, pr)
         self.assertFalse(any("auto-merge" in c for c in cagrilar))
+
+
+class TestYenidenTest(unittest.TestCase):
+    """ProPR decides on a merge only when a check finishes. A label added after CI gets no decision,
+    so the worker reruns the branch's latest workflow run after labelling it auto-merge."""
+
+    PR = dict(EtiketTest.PR, headRefName="task/id-57")
+
+    def calistir(self, ortam):
+        cagrilar = []
+
+        def sahte(args, **kw):
+            cagrilar.append(args[1:])
+            if args[1:3] == ["pr", "view"]:
+                cikti = json.dumps(self.PR)
+            elif args[1:3] == ["run", "list"]:
+                cikti = json.dumps([{"databaseId": 4242}])
+            else:
+                cikti = ""
+            return subprocess.CompletedProcess(args, 0, cikti, "")
+
+        with mock.patch.object(etkinlik.subprocess, "run", side_effect=sahte), mock.patch.dict(os.environ, ortam):
+            etkinlik.urun_dogrula("ID-57", "https://github.com/atonota/idpass/pull/9")
+        return cagrilar
+
+    def test_auto_merge_sonrasi_son_test_yeniden_baslar(self):
+        cagrilar = self.calistir({"TQ_OTOMATIK_BIRLESTIRME": "atonota/idpass"})
+        sira = [c[:2] for c in cagrilar]
+        self.assertLess(sira.index(["pr", "edit"]), sira.index(["run", "rerun"]))
+        self.assertIn(["run", "rerun", "4242", "-R", "atonota/idpass"], cagrilar)
+        liste = next(c for c in cagrilar if c[:2] == ["run", "list"])
+        self.assertIn("task/id-57", liste)
+
+    def test_otomatik_birlestirme_yoksa_test_yeniden_baslamaz(self):
+        cagrilar = self.calistir({"TQ_OTOMATIK_BIRLESTIRME": ""})
+        self.assertFalse(any(c[:2] == ["run", "rerun"] for c in cagrilar))
