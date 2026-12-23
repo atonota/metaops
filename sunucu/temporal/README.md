@@ -186,6 +186,23 @@ idpass için aynı komutları `7234` portu, `idpass` adı ve `04,agy-gemini` hes
 
 Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.
 
+### Plane görünümü
+
+`TQ_KUYRUKLAR` ayarı doluysa sayfa iki Plane kuyruğunu gösterir. Ayar `compose.yaml` dosyasındadır.
+
+- Sayfa corecore ve idpass ürünlerini ayrı bölümlerde gösterir.
+- Her ürünün görevleri seviyelere ayrılır. Seviyeler PoC, MVP, MVP sonrası, Büyüme ve Kurumsal olur.
+- Bir seviyeye dokunulunca o seviyenin görevleri açılır. Her satırda görevin durumu ve PR bağlantısı vardır.
+- Görevin durumu Plane'den gelir. Çalışan görevi ve hesabı Temporal verir.
+- Görev PR'ı birleşince "Ana dalda" sayılır. Arşivdeki görevler de "Ana dalda" sayılır. Plane'de yalnız kodu ana dalda olan görevler arşivlendi.
+- Sayfa Plane'i dakikada en çok bir kez okur. GitHub'ı 5 dakikada en çok bir kez okur.
+- Bir kuyruk yanıt vermezse sayfa nedenini yazar. Öteki ürün görünmeye devam eder.
+
+Plane görünümü iki dosya daha ister. İki dosya da depoya girmez.
+
+1. `/opt/mo-temporal/gorevler.json` dosyası onaylı görevlerin listesidir. Her görevde `kimlik`, `baslik` ve `asama` alanı bulunur.
+2. `/opt/mo-temporal/gizli/plane.anahtar` dosyası Plane anahtarıdır. Klasörün izni 700 olur. Dosyanın sahibi 65534 olur. Dosyanın izni 400 olur.
+
 Sayfayı kurmak için `b3d` üzerinde şu komutu çalıştırın:
 
 ```bash

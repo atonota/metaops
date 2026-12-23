@@ -35,6 +35,7 @@ DURMA_NEDENI = {
     "teslim": "Yerel kayıt gönderilemedi. Yeni iş dağıtımı durdu.",
     "ardisik_hata": "Üst üste birkaç görev hata ile bitti.",
     "elle": "Kuyruk elle duraklatıldı.",
+    "plane": "Kuyruk Plane'e ulaşamadı.",
 }
 PR_ETIKETI = {"birlesti": "Birleşti", "acik": "Açık", "kapandi": "Kapandı", "bilinmiyor": "Bilinmiyor"}
 PR_RENGI = {"birlesti": "nane", "acik": "limon", "kapandi": "gri", "bilinmiyor": "gri"}
@@ -1041,6 +1042,323 @@ def hata_sayfasi(neden, simdi):
     )
 
 
+def hata_metni(e):
+    """A reason a person can read. A timeout has no text of its own."""
+    if isinstance(e, (asyncio.TimeoutError, TimeoutError)):
+        return "Yanıt %d saniyede gelmedi." % KUYRUK_SURESI
+    metin = str(e).strip()
+    return metin or "Bilinmeyen hata (%s)." % type(e).__name__
+
+
+# ---- Plane view -----------------------------------------------------------
+# Plane is the task list of both products. Temporal tells which task runs now.
+# GitHub tells which PR is merged. Only a merged PR puts the code on main.
+
+PROJELER = (
+    ("corecore", "CC", "Frappe tabanlı SaaS çekirdeği."),
+    ("idpass", "ID", "Keycloak tabanlı giriş hizmeti."),
+)
+SEVIYELER = ("poc", "mvp", "post-mvp", "scale", "enterprise", "")
+SEVIYE_ADI = {
+    "poc": ("PoC", "İlk deneme. Fikrin çalıştığını gösterir."),
+    "mvp": ("MVP", "İlk kullanılabilir sürüm."),
+    "post-mvp": ("MVP sonrası", "İlk sürümden sonra gelen işler."),
+    "scale": ("Büyüme", "Çok sayıda müşteri için hazırlık."),
+    "enterprise": ("Kurumsal", "Büyük şirketlerin istediği işler."),
+    "": ("Seviyesiz", "Plane'de bu görevin seviye etiketi yok."),
+}
+# Key, label, colour, icon, note. The order is the stripe order.
+GOREV_DURUMLARI = (
+    ("ana_dal", "Ana dalda", "nane", "git-merge", "PR birleşti. Kod ana dalda."),
+    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", "Ajan işi bitirdi. PR açık."),
+    ("kapandi", "PR kapandı", "gul", "x-circle", "PR birleşmeden kapandı."),
+    ("gereksiz", "Gerek kalmadı", "gri", "recycle", "Ajan görevi kapattı. PR açılmadı."),
+    ("calisiyor", "Çalışıyor", "lavanta", "circle-notch", "Bir ajan şu an bu görevde."),
+    ("engelli", "Engelde", "seftali", "warning-circle", "Ajan görevi bitiremedi."),
+    ("sirada", "Sırada", "limon", "hourglass-medium", "Bu göreve henüz başlanmadı."),
+    ("bilinmiyor", "Bilinmiyor", "gri", "list-checks", "Plane okunamadı."),
+)
+DURUM_BILGISI = {d[0]: d for d in GOREV_DURUMLARI}
+KAPALI_NEDENI = {
+    "COMPLETED": "Plane'de sırada görev kalmadı.",
+    "TERMINATED": "Kuyruk elle kapatıldı.",
+    "CANCELED": "Kuyruk elle kapatıldı.",
+    "FAILED": "Kuyruk hata ile kapandı.",
+    "TIMED_OUT": "Kuyruğun süresi doldu.",
+}
+GOREV_DALI = re.compile(r"task/((?:cc|id)-\d+)")
+PR_ONCELIK = {"birlesti": 3, "acik": 2, "kapandi": 1}
+
+
+def pull_haritasi(pulls):
+    """Task id -> {kod, url} from GitHub pull objects. Merged beats open, open beats closed."""
+    sonuc = {}
+    for p in pulls or []:
+        m = GOREV_DALI.fullmatch(((p.get("head") or {}).get("ref")) or "")
+        url = p.get("html_url") or ""
+        if not m or not GITHUB_RE.fullmatch(url):
+            continue
+        kod = "birlesti" if p.get("merged_at") else ("acik" if p.get("state") == "open" else "kapandi")
+        kimlik = m.group(1).upper()
+        eski = sonuc.get(kimlik)
+        yeni = (PR_ONCELIK[kod], int(p.get("number") or 0))
+        if eski is None or yeni > eski["_sira"]:
+            sonuc[kimlik] = {"kod": kod, "url": url, "_sira": yeni}
+    return {k: {"kod": v["kod"], "url": v["url"]} for k, v in sonuc.items()}
+
+
+def _kimlik_sirasi(kimlik):
+    parcalar = re.split(r"(\d+)", kimlik)
+    return [int(x) if x.isdigit() else x for x in parcalar]
+
+
+def gorev_durumu(plane_durum, plane_okundu, calisiyor, pr_kod):
+    if calisiyor:
+        return "calisiyor"
+    if pr_kod == "birlesti":
+        return "ana_dal"
+    if not plane_okundu:
+        return "bilinmiyor"
+    if plane_durum is None:
+        return "ana_dal"  # archived: only tasks whose code is on main were archived
+    if plane_durum == "Done":
+        return {"acik": "bekliyor", "kapandi": "kapandi"}.get(pr_kod, "gereksiz")
+    if plane_durum == "In Progress":
+        return "calisiyor"
+    if plane_durum == "Engelli":
+        return "engelli"
+    return "sirada"
+
+
+def _sayilar(gorevler):
+    sayilar = {}
+    for g in gorevler:
+        sayilar[g["durum"]] = sayilar.get(g["durum"], 0) + 1
+    return sayilar
+
+
+def ilerleme_topla(onayli, plane, kuyruklar, prler):
+    """Join the approved list, Plane, the queues and GitHub into one summary.
+
+    plane[project] is {task id: {durum, asama, baslik}}, or None when Plane could not
+    be read. An approved task missing from a readable Plane list is archived.
+    """
+    plane = plane or {}
+    kuyruklar = kuyruklar or {}
+    prler = prler or {}
+    projeler = []
+    for ad, onek, aciklama in PROJELER:
+        isler = plane.get(ad)
+        okundu = isler is not None
+        isler = isler or {}
+        k = kuyruklar.get(ad) or {}
+        kd = k.get("durum") or {}
+        calisan = {a.get("kimlik"): a for a in kd.get("calisan_ayrinti") or []}
+        for kimlik in kd.get("calisan") or []:
+            calisan.setdefault(kimlik, {"kimlik": kimlik})
+        kaynak = {}
+        for g in onayli or []:
+            if str(g.get("kimlik", "")).startswith(onek + "-"):
+                kaynak[g["kimlik"]] = {"baslik": g.get("baslik") or "", "asama": g.get("asama") or ""}
+        for kimlik, i in isler.items():
+            if kimlik not in kaynak:
+                kaynak[kimlik] = {"baslik": i.get("baslik") or "", "asama": i.get("asama") or ""}
+        gorevler = []
+        for kimlik in sorted(kaynak, key=_kimlik_sirasi):
+            i = isler.get(kimlik)
+            pr = prler.get(kimlik) or {}
+            a = calisan.get(kimlik)
+            asama = (i or {}).get("asama") or kaynak[kimlik]["asama"]
+            gorevler.append({
+                "kimlik": kimlik,
+                "baslik": (i or {}).get("baslik") or kaynak[kimlik]["baslik"],
+                "asama": asama if asama in SEVIYELER else "",
+                "durum": gorev_durumu((i or {}).get("durum"), okundu, a is not None, pr.get("kod")),
+                "pr_url": pr.get("url") or "",
+                "pr_kod": pr.get("kod") or "",
+                "hesap": (a or {}).get("hesap"),
+                "basladi": (a or {}).get("basladi"),
+            })
+        seviyeler = []
+        for s in SEVIYELER:
+            sg = [g for g in gorevler if g["asama"] == s]
+            if sg:
+                sy = _sayilar(sg)
+                seviyeler.append({"ad": s, "toplam": len(sg), "sayilar": sy,
+                                  "yuzde": yuzde_hesapla(sy.get("ana_dal", 0), len(sg)), "gorevler": sg})
+        sayilar = _sayilar(gorevler)
+        projeler.append({
+            "ad": ad, "aciklama": aciklama, "toplam": len(gorevler), "sayilar": sayilar,
+            "yuzde": yuzde_hesapla(sayilar.get("ana_dal", 0), len(gorevler)), "seviyeler": seviyeler,
+            "gorevler": gorevler, "kuyruk": k or None, "plane_okundu": okundu,
+            "calisan": [g for g in gorevler if g["durum"] == "calisiyor"],
+        })
+    toplam = sum(p["toplam"] for p in projeler)
+    sayilar = {}
+    for p in projeler:
+        for d, n in p["sayilar"].items():
+            sayilar[d] = sayilar.get(d, 0) + n
+    return {"projeler": projeler, "toplam": toplam, "sayilar": sayilar,
+            "yuzde": yuzde_hesapla(sayilar.get("ana_dal", 0), toplam), "hatalar": []}
+
+
+def _serit(sayilar, toplam):
+    parcalar = [(d[1], d[2], sayilar.get(d[0], 0)) for d in GOREV_DURUMLARI if sayilar.get(d[0])]
+    if not parcalar and toplam:
+        parcalar = [("Bilinmiyor", "bos", toplam)]
+    return '<div class="serit" aria-hidden="true">%s</div>' % "".join(
+        '<span class="serit-%s" style="flex-grow:%d" title="%s: %d görev"></span>' % (r, n, _e(e), n)
+        for e, r, n in parcalar
+    )
+
+
+def _durum_listesi(sayilar, notlu=False):
+    """Legend of the stripe: one row per state, with the stripe colour and the count."""
+    return '<ul class="lejant">%s</ul>' % "".join(
+        '<li><span class="renk serit-%s" aria-hidden="true"></span><span class="ad">%s%s</span><b>%d</b></li>'
+        % (d[2], _e(d[1]), ('<small>%s</small>' % _e(d[4])) if notlu else "", sayilar[d[0]])
+        for d in GOREV_DURUMLARI if sayilar.get(d[0])
+    )
+
+
+def _ana_dal_cumlesi(sayilar, toplam, yuzde):
+    return "%d görevden %d görevin kodu ana dalda. Bu, yüzde %d eder." % (toplam, sayilar.get("ana_dal", 0), yuzde)
+
+
+def kuyruk_bandi(k):
+    """Colour, icon, sentence and detail for one queue."""
+    if not k:
+        return "gri", "list-checks", "Kuyruk ayarlı değil.", "Bu ürün için kuyruk adresi verilmedi."
+    if k.get("hata"):
+        return ("gul", "warning-circle", "Kuyruk okunamadı.",
+                "Neden: %s İşçi Mac'te çalışır. Mac kapalıysa ya da uykudaysa kuyruk yanıt vermez." % k["hata"])
+    if k.get("kapali"):
+        return "gri", "flag-checkered", "Kuyruk kapandı.", KAPALI_NEDENI.get(k["kapali"], "Kuyruk çalışmıyor.")
+    d = k.get("durum") or {}
+    if d.get("durdur_istendi"):
+        return "gul", "stop-circle", "Kuyruk kapanıyor.", "Çalışan görevler bitince kuyruk kapanır."
+    neden = d.get("duraklatma_nedeni")
+    if neden:
+        return ("gul", "pause-circle", "Kuyruk durdu.",
+                '%s Kuyruğu "devam" komutu sürdürür.' % DURMA_NEDENI.get(neden, neden))
+    calisan = len(d.get("calisan") or [])
+    if not calisan and d.get("kaynak_bos"):
+        return "gok", "flag-checkered", "Kuyruk boş.", "Plane'de sırada görev kalmadı."
+    return "nane", "play-circle", "Kuyruk çalışıyor.", "Şu an %d ajan çalışıyor." % calisan
+
+
+def _hesap_satiri(k):
+    d = (k or {}).get("durum") or {}
+    hesaplar = d.get("hesaplar") or []
+    if not hesaplar:
+        return ""
+    dolu = set(d.get("dolu_hesaplar") or [])
+    haplar = "".join(
+        _hap(hesap_adi(h) + (": kota dolu" if h in dolu else ""), "gul" if h in dolu else "lavanta")
+        for h in hesaplar
+    )
+    return '<div class="hesaplar"><p class="soluk">Bu kuyrukta %d hesap var.</p><div class="satir">%s</div></div>' % (
+        len(hesaplar), haplar)
+
+
+def _gorev_satiri(g, simdi):
+    d = DURUM_BILGISI[g["durum"]]
+    ekler = [_hap(d[1], d[2])]
+    if g["pr_url"] and GITHUB_RE.fullmatch(g["pr_url"]):
+        if g["durum"] not in ("ana_dal", "bekliyor", "kapandi") and g.get("pr_kod") in PR_ETIKETI:
+            ekler.append(_hap("PR durumu: " + PR_ETIKETI[g["pr_kod"]], PR_RENGI[g["pr_kod"]]))
+        ekler.append('<a href="%s">PR\'ı aç%s</a>' % (_e(g["pr_url"]), ikon("arrow-square-out")))
+    if g.get("hesap"):
+        ekler.append(_hap(hesap_adi(g["hesap"]), "lavanta"))
+        sure = _sure_yaz(g.get("basladi"), simdi)
+        if sure:
+            ekler.append('<span class="soluk">%s</span>' % _e(sure))
+    return '<li>%s<div class="govde"><div><span class="kimlik">%s</span> %s</div><div class="satir">%s</div></div></li>' % (
+        ikon(d[3]), _e(g["kimlik"]), _e(g["baslik"]), "".join(ekler))
+
+
+def _seviye(s, simdi):
+    ad, aciklama = SEVIYE_ADI[s["ad"]]
+    return (
+        '<details class="seviye"><summary><span class="kimlik-blok"><b>%s</b> '
+        '<span class="soluk">%s</span><br>%s%s</span><span class="ok">%s</span></summary>'
+        '<div class="icerik"><ul class="liste">%s</ul></div></details>'
+        % (_e(ad), _e(aciklama), _e(_ana_dal_cumlesi(s["sayilar"], s["toplam"], s["yuzde"])),
+           _serit(s["sayilar"], s["toplam"]), ikon("caret-down"),
+           "".join(_gorev_satiri(g, simdi) for g in s["gorevler"]))
+    )
+
+
+def plane_sayfa(ozet, simdi):
+    p = [
+        '<header class="ust"><div><h1>Görev kuyruğu</h1>'
+        '<p class="soluk">corecore ve idpass ürünlerinin ilerlemesi. Bilgi Plane, Temporal ve GitHub\'dan gelir.</p></div>'
+        '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler.</p>'
+        '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
+        "<span>Otomatik yenilemeyi durdur</span></button></div></header>"
+        % (ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle"))
+    ]
+    for hata in ozet.get("hatalar") or []:
+        p.append('<div class="bant pastel-gul" role="status">%s<p>%s</p></div>' % (ikon("warning-circle"), _e(hata)))
+    p.append(
+        '<section class="ilerleme" aria-label="İki ürünün toplam ilerlemesi"><div>'
+        "<h2>%sİki ürün birlikte</h2><p><b>%s</b></p>%s"
+        '<p class="soluk">Kod yalnız PR birleşince ana dala girer. Ajanın bitirdiği iş PR birleşene kadar bekler.</p>'
+        "</div>%s</section>"
+        % (ikon("chart-donut"), _e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"])),
+           _serit(ozet["sayilar"], ozet["toplam"]), _durum_listesi(ozet["sayilar"], notlu=True))
+    )
+    for pr in ozet["projeler"]:
+        renk, ikon_adi, metin, ayrinti = kuyruk_bandi(pr["kuyruk"])
+        p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
+        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (pr["ad"], ikon("cpu"), _e(pr["ad"]), _e(pr["aciklama"])))
+        p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
+                 % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
+        p.append(_hesap_satiri(pr["kuyruk"]))
+        if not pr["plane_okundu"]:
+            p.append('<p class="soluk">Plane okunamadı. Yalnız GitHub\'da birleşen PR\'lar bilinir.</p>')
+        p.append("<p><b>%s</b></p>" % _e(_ana_dal_cumlesi(pr["sayilar"], pr["toplam"], pr["yuzde"])))
+        p.append(_serit(pr["sayilar"], pr["toplam"]))
+        p.append(_durum_listesi(pr["sayilar"]))
+        p.append("<h3>Şu an çalışan görevler</h3>")
+        if pr["calisan"]:
+            p.append('<ul class="liste">%s</ul>' % "".join(_gorev_satiri(g, simdi) for g in pr["calisan"]))
+        else:
+            p.append('<p class="bos">Şu an çalışan görev yok.</p>')
+        p.append("<h3>Seviyelere göre görevler</h3>")
+        p.append('<p class="soluk">Görevleri görmek için bir seviyeye dokunun.</p>')
+        p.extend(_seviye(s, simdi) for s in pr["seviyeler"])
+        p.append("</section>")
+    p.append(
+        '<p class="soluk" style="margin-top: var(--bosluk-4)">Arşivdeki görevlerin kodu ana daldadır. '
+        "Bu yüzden arşivdeki görevler “Ana dalda” sayılır.</p>"
+    )
+    return _iskelet("".join(p))
+
+
+CSS += """
+.proje { margin-top: var(--bosluk-4); }
+.proje > h2 { margin-top: 0; }
+.proje .bant { margin-bottom: var(--bosluk-2); }
+.proje h3 { margin-top: var(--bosluk-3); }
+.ilerleme h2 { margin-top: 0; }
+.seviye .serit { margin: var(--bosluk-1) 0 0; height: 0.75rem; }
+.seviye summary { min-height: var(--boy-dokunma); }
+.seviye .kimlik-blok { min-width: 0; flex: 1; overflow-wrap: break-word; }
+.seviye .icerik { padding: 0; }
+.seviye .liste { box-shadow: none; border-radius: 0 0 var(--yaricap) var(--yaricap); }
+.hesaplar { margin-bottom: var(--bosluk-3); }
+.hesaplar p { margin-bottom: var(--bosluk-1); }
+.lejant { list-style: none; margin: 0 0 var(--bosluk-2); padding: 0; display: grid; gap: var(--bosluk-1);
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
+.lejant li { display: flex; align-items: flex-start; gap: var(--bosluk-1); }
+.lejant .renk { width: 1rem; height: 1rem; border-radius: 4px; flex: none; margin-top: 0.2rem; }
+.lejant .ad { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lejant small { color: var(--soluk); font-size: var(--boy-kucuk); }
+.lejant b { font-size: var(--boy-alt); }
+"""
+
+
 # ---- Server -------------------------------------------------------------
 
 _GITHUB = {"zaman": 0.0, "veri": {}}
@@ -1083,6 +1401,150 @@ async def _kuyruk_oku():
 
     c = await Client.connect(os.environ["TQ_TEMPORAL"], namespace=os.environ.get("TQ_NAMESPACE", "agentix"))
     return await c.get_workflow_handle(os.environ.get("TQ_KUYRUK", "agentix-urun-v1")).query("durum")
+
+
+KUYRUK_SURESI = 6
+PLANE_SURE = 60
+_PLANE = {"zaman": 0.0, "veri": None, "hatalar": [], "kimlikler": {}}
+_PULL = {"zaman": 0.0, "pulls": {}, "son": {}}
+_PLANE_KILIT = threading.Lock()
+_PULL_KILIT = threading.Lock()
+
+
+def _plane_istek(yol):
+    with open(os.environ.get("TQ_PLANE_ANAHTAR", "/veri/plane.anahtar"), encoding="utf-8") as f:
+        anahtar = f.read().strip()
+    istek = urllib.request.Request(os.environ["TQ_PLANE_URL"].rstrip("/") + yol,
+                                   headers={"X-Api-Key": anahtar, "Accept": "application/json"})
+    with urllib.request.urlopen(istek, timeout=15) as yanit:
+        return json.load(yanit)
+
+
+def _plane_hepsi(yol):
+    sonuc, imlec = [], None
+    for _ in range(20):
+        cevap = _plane_istek(yol + ("&" if "?" in yol else "?") + "per_page=100" + ("&cursor=" + imlec if imlec else ""))
+        if isinstance(cevap, list):
+            return cevap
+        sonuc.extend(cevap.get("results") or [])
+        if not cevap.get("next_page_results") or not cevap.get("next_cursor"):
+            break
+        imlec = cevap["next_cursor"]
+    return sonuc
+
+
+def _plane_proje(alan, ad, onek, proje_id):
+    yol = "/api/v1/workspaces/%s/projects/%s" % (alan, proje_id)
+    durumlar = {d["id"]: d["name"] for d in _plane_hepsi(yol + "/states/")}
+    etiketler = {e["id"]: e["name"] for e in _plane_hepsi(yol + "/labels/")}
+    isler = {}
+    for i in _plane_hepsi(yol + "/issues/"):
+        kimlik = i.get("external_id") or "%s-P%s" % (onek, i.get("sequence_id"))
+        if not str(kimlik).startswith(onek + "-"):
+            continue
+        asama = ""
+        for e in i.get("labels") or []:
+            e_ad = etiketler.get(e if isinstance(e, str) else (e or {}).get("id"))
+            if e_ad in SEVIYELER:
+                asama = e_ad
+        isler[kimlik] = {"durum": durumlar.get(i.get("state")), "asama": asama, "baslik": i.get("name") or ""}
+    return isler
+
+
+def _plane_oku():
+    """Plane items of both products. A minute-old answer is reused."""
+    with _PLANE_KILIT:
+        if _PLANE["veri"] is not None and time.time() - _PLANE["zaman"] < PLANE_SURE:
+            return _PLANE["veri"], _PLANE["hatalar"]
+        alan = os.environ.get("TQ_PLANE_ALAN", "agentix")
+        veri, hatalar = {}, []
+        try:
+            if not _PLANE["kimlikler"]:
+                _PLANE["kimlikler"] = {p["name"]: p["id"] for p in _plane_hepsi("/api/v1/workspaces/%s/projects/" % alan)}
+        except Exception as e:
+            hatalar.append("Plane okunamadı. Neden: %s" % hata_metni(e))
+        for ad, onek, _ in PROJELER:
+            if hatalar:
+                veri[ad] = None
+                continue
+            try:
+                veri[ad] = _plane_proje(alan, ad, onek, _PLANE["kimlikler"][ad])
+            except Exception as e:
+                veri[ad] = None
+                hatalar.append("Plane okunamadı: %s. Neden: %s" % (ad, hata_metni(e)))
+        _PLANE.update(zaman=time.time(), veri=veri, hatalar=hatalar)
+        return veri, hatalar
+
+
+def _pull_oku():
+    """Task PRs of both repositories. The first read takes every page; later reads stop at known PRs."""
+    with _PULL_KILIT:
+        if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
+            return pull_haritasi(_PULL["pulls"].values()), None
+        hata = None
+        for depo in os.environ.get("TQ_DEPOLAR", "atonota/corecore,atonota/idpass").split(","):
+            son = _PULL["son"].get(depo)
+            yeni_son = son
+            try:
+                for sayfa_no in range(1, 11):
+                    url = "https://api.github.com/repos/%s/pulls?%s" % (depo, urllib.parse.urlencode(
+                        {"state": "all", "sort": "updated", "direction": "desc", "per_page": 100, "page": sayfa_no}))
+                    istek = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                                                 "User-Agent": "agentix-pano"})
+                    with urllib.request.urlopen(istek, timeout=10) as yanit:
+                        liste = json.load(yanit)
+                    for p in liste:
+                        _PULL["pulls"][p.get("html_url")] = {k: p.get(k) for k in ("html_url", "number", "state", "merged_at")}
+                        _PULL["pulls"][p.get("html_url")]["head"] = {"ref": (p.get("head") or {}).get("ref")}
+                    if liste and (yeni_son is None or liste[0].get("updated_at", "") > yeni_son):
+                        yeni_son = max(yeni_son or "", liste[0].get("updated_at", ""))
+                    if len(liste) < 100 or (son and liste and liste[-1].get("updated_at", "") < son):
+                        break
+                _PULL["son"][depo] = yeni_son
+            except Exception as e:  # GitHub is optional; Plane still gives the states.
+                hata = "GitHub okunamadı. PR durumları eksik olabilir. Neden: %s" % hata_metni(e)
+                print(hata, file=sys.stderr, flush=True)
+        _PULL["zaman"] = time.time()
+        return pull_haritasi(_PULL["pulls"].values()), hata
+
+
+async def _bir_kuyruk(adres, akis):
+    from temporalio.client import Client, WorkflowExecutionStatus
+
+    c = await Client.connect(adres, namespace=os.environ.get("TQ_NAMESPACE", "agentix"))
+    h = c.get_workflow_handle(akis)
+    ds = await h.describe()
+    if ds.status != WorkflowExecutionStatus.RUNNING:
+        return {"durum": None, "hata": None, "kapali": ds.status.name if ds.status else "COMPLETED"}
+    return {"durum": await h.query("durum"), "hata": None, "kapali": None}
+
+
+async def _kuyruklari_oku(ayar):
+    async def biri(ad, adres, akis):
+        try:
+            return ad, await asyncio.wait_for(_bir_kuyruk(adres, akis), KUYRUK_SURESI)
+        except Exception as e:
+            return ad, {"durum": None, "hata": hata_metni(e), "kapali": None}
+
+    return dict(await asyncio.gather(*(biri(k["proje"], k["adres"], k["akis"]) for k in ayar)))
+
+
+def _onayli():
+    try:
+        with open(os.environ.get("TQ_GOREVLER", "/veri/gorevler.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def plane_govdesi(simdi):
+    ayar = json.loads(os.environ["TQ_KUYRUKLAR"])
+    kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
+    plane, hatalar = _plane_oku()
+    prler, gh_hata = _pull_oku()
+    ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler)
+    ozet["hatalar"] = list(hatalar) + ([gh_hata] if gh_hata else [])
+    return plane_sayfa(ozet, simdi)
 
 
 def _basliklar():
@@ -1130,10 +1592,13 @@ class Isleyici(BaseHTTPRequestHandler):
             return
         simdi = datetime.now(TR)
         try:
-            d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
-            govde = sayfa(d, _basliklar(), _github_oku(), simdi)
+            if os.environ.get("TQ_KUYRUKLAR"):
+                govde = plane_govdesi(simdi)
+            else:
+                d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
+                govde = sayfa(d, _basliklar(), _github_oku(), simdi)
         except Exception as e:
-            govde = hata_sayfasi("Neden: %s" % e, simdi)
+            govde = hata_sayfasi("Neden: %s" % hata_metni(e), simdi)
         self._gonder(govde.encode("utf-8"), "text/html; charset=utf-8", "no-store")
 
     def log_message(self, fmt, *args):

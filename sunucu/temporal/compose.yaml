@@ -33,15 +33,26 @@ services:
     restart: unless-stopped
 
   # Türkçe ilerleme sayfası. Sayfa kuyruğu yalnız okur ve değiştiremez.
-  # basliklar.json görev kimliğini görev başlığına eşler. Dosya depoya girmez.
+  # Sayfa iki Plane kuyruğunu, Plane'i ve GitHub'ı okur.
+  # gorevler.json onaylı görevlerin kimliğini, başlığını ve seviyesini tutar.
+  # gizli/plane.anahtar Plane anahtarıdır. İki dosya da depoya girmez.
+  # TQ_KUYRUKLAR boş kalırsa sayfa eski tek kuyruğu (TQ_KUYRUK) okur.
   pano:
     build: ./pano
-    image: mo-temporal-pano:1
+    image: mo-temporal-pano:2
     environment:
       TQ_TEMPORAL: temporal:7233
       TQ_KUYRUK: ${TQ_KUYRUK:-agentix-urun-v1}
+      TQ_KUYRUKLAR: >-
+        [{"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
+        {"proje": "idpass", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-idpass"}]
+      TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
+      TQ_PLANE_ANAHTAR: /veri/plane.anahtar
+      TQ_GOREVLER: /veri/gorevler.json
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
+      - ./gorevler.json:/veri/gorevler.json:ro
+      - ./gizli/plane.anahtar:/veri/plane.anahtar:ro
     ports:
       - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${PANO_PORT:-8234}:8080"
     read_only: true

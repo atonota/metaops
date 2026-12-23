@@ -1,0 +1,279 @@
+"""Tests for the Plane view of the progress page.
+
+The page joins three sources: the approved task list, Plane and the two
+Temporal queues. GitHub tells which PRs are merged.
+"""
+
+import asyncio
+import os
+import re
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pano"))
+
+import pano  # noqa: E402
+
+TR = timezone(timedelta(hours=3))
+SIMDI = datetime(2026, 12, 23, 18, 50, tzinfo=TR)
+
+ONAYLI = [
+    {"kimlik": "CC-01", "baslik": "Aynı uygulamayı iki siteye kurun", "asama": "poc"},
+    {"kimlik": "CC-02", "baslik": "Modülü bildirim dosyasından tanıyın", "asama": "poc"},
+    {"kimlik": "CC-10", "baslik": "Başka şirketin kaydını engelleyin", "asama": "mvp"},
+    {"kimlik": "CC-11", "baslik": "Alan iznini sınayın", "asama": "mvp"},
+    {"kimlik": "CC-12", "baslik": "Kur farkını gösterin", "asama": "mvp"},
+    {"kimlik": "CC-13", "baslik": "Rapor ekranını açın", "asama": "scale"},
+    {"kimlik": "ID-01", "baslik": "Doğrulanan kimlikle oturum açın", "asama": "poc"},
+    {"kimlik": "ID-02", "baslik": "Tek uygulamadan güvenli çıkış yapın", "asama": "mvp"},
+]
+
+
+def plane(**ek):
+    p = {
+        "corecore": {
+            # CC-01 is archived: it is not in the Plane list.
+            "CC-02": {"durum": "Done", "asama": "poc", "baslik": "Modülü bildirim dosyasından tanıyın"},
+            "CC-10": {"durum": "Done", "asama": "mvp", "baslik": "Başka şirketin kaydını engelleyin"},
+            "CC-11": {"durum": "In Progress", "asama": "mvp", "baslik": "Alan iznini sınayın"},
+            "CC-12": {"durum": "Engelli", "asama": "mvp", "baslik": "Kur farkını gösterin"},
+            "CC-13": {"durum": "Todo", "asama": "scale", "baslik": "Rapor ekranını açın"},
+        },
+        "idpass": {
+            "ID-01": {"durum": "Done", "asama": "poc", "baslik": "Doğrulanan kimlikle oturum açın"},
+            "ID-02": {"durum": "Todo", "asama": "mvp", "baslik": "Tek uygulamadan güvenli çıkış yapın"},
+        },
+    }
+    p.update(ek)
+    return p
+
+
+PRLER = {
+    "CC-02": {"kod": "birlesti", "url": "https://github.com/atonota/corecore/pull/20"},
+    "CC-10": {"kod": "acik", "url": "https://github.com/atonota/corecore/pull/21"},
+    "ID-01": {"kod": "kapandi", "url": "https://github.com/atonota/idpass/pull/5"},
+}
+
+
+def kuyruklar(**ek):
+    k = {
+        "corecore": {
+            "durum": {
+                "calisan": ["CC-11"],
+                "calisan_ayrinti": [{"kimlik": "CC-11", "hesap": "03", "basladi": "2026-12-23T15:20:00+00:00"}],
+                "hesaplar": ["agy-opus", "02", "03"],
+                "dolu_hesaplar": ["agy-opus"],
+                "duraklatma_nedeni": None,
+                "durdur_istendi": False,
+                "kaynak_bos": False,
+            },
+            "hata": None,
+            "kapali": None,
+        },
+        "idpass": {"durum": None, "hata": "Yanıt 6 saniyede gelmedi.", "kapali": None},
+    }
+    k.update(ek)
+    return k
+
+
+def topla(**ek):
+    return pano.ilerleme_topla(
+        ONAYLI, ek.get("plane", plane()), ek.get("kuyruklar", kuyruklar()), ek.get("prler", PRLER)
+    )
+
+
+def proje(ozet, ad):
+    return next(p for p in ozet["projeler"] if p["ad"] == ad)
+
+
+def gorev(ozet, kimlik):
+    for p in ozet["projeler"]:
+        for g in p["gorevler"]:
+            if g["kimlik"] == kimlik:
+                return g
+    raise KeyError(kimlik)
+
+
+class PullHaritasi(unittest.TestCase):
+    def test_task_branch_gives_the_task_id(self):
+        h = pano.pull_haritasi([
+            {"html_url": "https://github.com/atonota/corecore/pull/7", "number": 7, "state": "open",
+             "merged_at": None, "head": {"ref": "task/cc-07"}},
+        ])
+        self.assertEqual(h, {"CC-07": {"kod": "acik", "url": "https://github.com/atonota/corecore/pull/7"}})
+
+    def test_other_branches_are_ignored(self):
+        h = pano.pull_haritasi([
+            {"html_url": "https://github.com/atonota/idpass/pull/95", "number": 95, "state": "closed",
+             "merged_at": None, "head": {"ref": "entegrasyon/guvenlik"}},
+        ])
+        self.assertEqual(h, {})
+
+    def test_merged_pr_wins_over_open_and_closed(self):
+        h = pano.pull_haritasi([
+            {"html_url": "https://github.com/atonota/idpass/pull/9", "number": 9, "state": "open",
+             "merged_at": None, "head": {"ref": "task/id-88"}},
+            {"html_url": "https://github.com/atonota/idpass/pull/3", "number": 3, "state": "closed",
+             "merged_at": "2026-12-23T10:00:00Z", "head": {"ref": "task/id-88"}},
+            {"html_url": "https://github.com/atonota/idpass/pull/2", "number": 2, "state": "closed",
+             "merged_at": None, "head": {"ref": "task/id-88"}},
+        ])
+        self.assertEqual(h["ID-88"]["kod"], "birlesti")
+        self.assertEqual(h["ID-88"]["url"], "https://github.com/atonota/idpass/pull/3")
+
+    def test_open_pr_wins_over_closed(self):
+        h = pano.pull_haritasi([
+            {"html_url": "https://github.com/atonota/idpass/pull/2", "number": 2, "state": "closed",
+             "merged_at": None, "head": {"ref": "task/id-89"}},
+            {"html_url": "https://github.com/atonota/idpass/pull/9", "number": 9, "state": "open",
+             "merged_at": None, "head": {"ref": "task/id-89"}},
+        ])
+        self.assertEqual(h["ID-89"], {"kod": "acik", "url": "https://github.com/atonota/idpass/pull/9"})
+
+
+class Durum(unittest.TestCase):
+    def test_archived_task_counts_as_on_main(self):
+        # Only tasks whose code is on main were archived.
+        self.assertEqual(gorev(topla(), "CC-01")["durum"], "ana_dal")
+
+    def test_merged_pr_counts_as_on_main(self):
+        self.assertEqual(gorev(topla(), "CC-02")["durum"], "ana_dal")
+
+    def test_done_with_open_pr_waits_for_merge(self):
+        g = gorev(topla(), "CC-10")
+        self.assertEqual(g["durum"], "bekliyor")
+        self.assertEqual(g["pr_url"], "https://github.com/atonota/corecore/pull/21")
+
+    def test_done_with_closed_pr_is_shown_as_closed(self):
+        self.assertEqual(gorev(topla(), "ID-01")["durum"], "kapandi")
+
+    def test_done_without_pr_is_not_needed(self):
+        p = plane()
+        p["corecore"]["CC-02"] = dict(p["corecore"]["CC-02"])
+        self.assertEqual(gorev(topla(plane=p, prler={}), "CC-02")["durum"], "gereksiz")
+
+    def test_running_task_shows_the_account(self):
+        g = gorev(topla(), "CC-11")
+        self.assertEqual(g["durum"], "calisiyor")
+        self.assertEqual(g["hesap"], "03")
+
+    def test_blocked_and_waiting(self):
+        o = topla()
+        self.assertEqual(gorev(o, "CC-12")["durum"], "engelli")
+        self.assertEqual(gorev(o, "CC-13")["durum"], "sirada")
+
+    def test_unreadable_plane_gives_unknown_not_done(self):
+        o = topla(plane=plane(corecore=None))
+        self.assertEqual(gorev(o, "CC-01")["durum"], "bilinmiyor")
+        self.assertEqual(gorev(o, "CC-13")["durum"], "bilinmiyor")
+        # A merged PR is still known without Plane.
+        self.assertEqual(gorev(o, "CC-02")["durum"], "ana_dal")
+
+
+class Toplam(unittest.TestCase):
+    def test_counts_per_project(self):
+        cc = proje(topla(), "corecore")
+        self.assertEqual(cc["toplam"], 6)
+        self.assertEqual(cc["sayilar"], {"ana_dal": 2, "bekliyor": 1, "calisiyor": 1, "engelli": 1, "sirada": 1})
+        self.assertEqual(cc["yuzde"], 33)
+
+    def test_levels_keep_the_product_order(self):
+        cc = proje(topla(), "corecore")
+        self.assertEqual([s["ad"] for s in cc["seviyeler"]], ["poc", "mvp", "scale"])
+        mvp = cc["seviyeler"][1]
+        self.assertEqual(mvp["toplam"], 3)
+        self.assertEqual([g["kimlik"] for g in mvp["gorevler"]], ["CC-10", "CC-11", "CC-12"])
+
+    def test_ids_sort_by_number(self):
+        o = pano.ilerleme_topla(
+            [{"kimlik": "CC-10", "baslik": "b", "asama": "mvp"}, {"kimlik": "CC-9", "baslik": "a", "asama": "mvp"}],
+            {"corecore": {}, "idpass": {}}, {}, {},
+        )
+        self.assertEqual([g["kimlik"] for g in proje(o, "corecore")["gorevler"]], ["CC-9", "CC-10"])
+
+    def test_overall_total(self):
+        o = topla()
+        self.assertEqual(o["toplam"], 8)
+        self.assertEqual(o["sayilar"]["ana_dal"], 2)
+
+    def test_task_written_by_a_person_in_plane_is_shown(self):
+        p = plane()
+        p["corecore"]["CC-P7"] = {"durum": "Todo", "asama": "mvp", "baslik": "Elle eklenen görev"}
+        cc = proje(topla(plane=p), "corecore")
+        self.assertEqual(cc["toplam"], 7)
+        self.assertIn("CC-P7", [g["kimlik"] for g in cc["gorevler"]])
+
+
+class HataMetni(unittest.TestCase):
+    def test_timeout_has_a_reason(self):
+        # The old page printed "Neden:" with nothing after it.
+        self.assertTrue(pano.hata_metni(asyncio.TimeoutError()))
+        self.assertTrue(pano.hata_metni(TimeoutError()))
+
+    def test_other_errors_keep_their_text(self):
+        self.assertIn("bağlantı", pano.hata_metni(OSError("bağlantı reddedildi")))
+        self.assertTrue(pano.hata_metni(RuntimeError()))
+
+
+class Sayfa(unittest.TestCase):
+    def setUp(self):
+        self.html = pano.plane_sayfa(topla(), SIMDI)
+
+    def test_both_products_and_levels_are_shown(self):
+        for metin in ("corecore", "idpass", "PoC", "MVP"):
+            self.assertIn(metin, self.html)
+
+    def test_task_rows_show_id_title_and_pr(self):
+        self.assertIn("CC-10", self.html)
+        self.assertIn("Başka şirketin kaydını engelleyin", self.html)
+        self.assertIn('href="https://github.com/atonota/corecore/pull/21"', self.html)
+
+    def test_running_task_is_listed_with_its_account(self):
+        self.assertIn("Claude 03", self.html)
+
+    def test_running_task_with_a_pr_names_its_state(self):
+        o = topla(prler=dict(PRLER, **{"CC-11": {"kod": "kapandi", "url": "https://github.com/atonota/corecore/pull/9"}}))
+        self.assertIn("PR durumu: Kapandı", pano.plane_sayfa(o, SIMDI))
+
+    def test_queue_without_answer_explains_why(self):
+        self.assertIn("Yanıt 6 saniyede gelmedi.", self.html)
+
+    def test_percent_counts_only_code_on_main(self):
+        self.assertIn("6 görevden 2 görevin kodu ana dalda", self.html)
+
+    def test_titles_are_escaped(self):
+        o = pano.ilerleme_topla([{"kimlik": "CC-01", "baslik": "<b>x</b>", "asama": "poc"}],
+                                {"corecore": {}, "idpass": {}}, {}, {})
+        self.assertNotIn("<b>x</b>", pano.plane_sayfa(o, SIMDI))
+
+    def test_unsafe_pr_address_is_not_linked(self):
+        o = topla(prler={"CC-10": {"kod": "acik", "url": "javascript:alert(1)"}})
+        self.assertNotIn("javascript:", pano.plane_sayfa(o, SIMDI))
+
+    def test_plane_error_is_shown(self):
+        o = topla(plane=plane(idpass=None))
+        o["hatalar"] = ["Plane okunamadı: idpass. Neden: bağlantı reddedildi."]
+        self.assertIn("Plane okunamadı: idpass", pano.plane_sayfa(o, SIMDI))
+
+    def test_paused_queue_says_how_it_continues(self):
+        k = kuyruklar()
+        k["corecore"]["durum"] = dict(k["corecore"]["durum"], duraklatma_nedeni="kota", calisan=[])
+        html = pano.plane_sayfa(topla(kuyruklar=k), SIMDI)
+        self.assertIn("Kuyruk durdu.", html)
+
+    def test_closed_queue(self):
+        k = kuyruklar(idpass={"durum": None, "hata": None, "kapali": "COMPLETED"})
+        self.assertIn("Kuyruk kapandı.", pano.plane_sayfa(topla(kuyruklar=k), SIMDI))
+
+    def test_no_text_smaller_than_14px(self):
+        for boy in re.findall(r"font-size:\s*(\d+)px", self.html):
+            self.assertGreaterEqual(int(boy), 14)
+
+    def test_inline_scripts_are_allowed_by_csp(self):
+        for betik in re.findall(r"<script>(.*?)</script>", self.html, re.S):
+            self.assertIn(pano.betik_ozeti(betik), pano.CSP)
+
+
+if __name__ == "__main__":
+    unittest.main()
