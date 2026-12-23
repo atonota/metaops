@@ -278,13 +278,15 @@ def urun_dogrula(kimlik, url):
             not_ = "Yalnız test eklendi. Davranış ana dalda vardı. PR incelemede doğrulanmalı."
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         return {"tur":"hata", "ayrinti":"PR doğrulanamadı: " + url}
-    # ProPR handles corecore and idpass PRs (propr label). The auto-merge label is not set:
-    # ProPR's GitHub merges and branch updates create commits whose author is the GitHub App
-    # bot, and the owner's fixed rule (27 Kasım 2026) requires karacaismail for those commits.
-    # The owner decides on merging; until then a person merges.
+    # ProPR handles corecore and idpass PRs (propr label). It merges a PR by itself only with
+    # the auto-merge label. The b3d ProPR merges by fast-forward and updates branches as
+    # karacaismail (owner rule, 27 Kasım 2026), see metaops sunucu/propr. A fast-forward needs
+    # a base branch that accepts it, so TQ_OTOMATIK_BIRLESTIRME lists the repositories.
     ek = {"not": not_} if not_ else {}
+    depo = urun.depo(kimlik)
+    otomatik = depo in [d.strip() for d in os.environ.get("TQ_OTOMATIK_BIRLESTIRME", "").split(",") if d.strip()]
     try:
-        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"],
+        subprocess.run([gh, "pr", "edit", url, "--add-label", "propr"] + (["--add-label", "auto-merge"] if otomatik else []),
                        capture_output=True, text=True, timeout=60, check=True)
     except (OSError, subprocess.SubprocessError):
         return {"tur":"pr", "ayrinti":url, "etiket":False, "not":" ".join(filter(None, [not_, "propr etiketi konamadı"]))}

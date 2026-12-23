@@ -330,8 +330,28 @@ class YalnizTestPrTest(EtiketTest):
         self.assertEqual(sonuc["tur"], "hata")
 
 
-class OtomatikBirlestirmeYokTest(EtiketTest):
-    def test_auto_merge_etiketi_konmaz(self):
+class OtomatikBirlestirmeTest(EtiketTest):
+    """TQ_OTOMATIK_BIRLESTIRME lists the repositories whose PRs ProPR merges by itself."""
+
+    def test_listede_olmayan_depo_auto_merge_almaz(self):
         url = "https://github.com/atonota/corecore/pull/9"
-        _, cagrilar = self.calistir("CC-07", url, self.PR)
+        with mock.patch.dict(os.environ, {"TQ_OTOMATIK_BIRLESTIRME": "atonota/idpass"}):
+            _, cagrilar = self.calistir("CC-07", url, self.PR)
+        self.assertIn(["pr", "edit", url, "--add-label", "propr"], cagrilar)
+        self.assertFalse(any("auto-merge" in c for c in cagrilar))
+
+    def test_listedeki_depo_auto_merge_alir(self):
+        url = "https://github.com/atonota/idpass/pull/9"
+        pr = dict(self.PR, headRefName="task/id-57")
+        with mock.patch.dict(os.environ, {"TQ_OTOMATIK_BIRLESTIRME": "atonota/idpass"}):
+            sonuc, cagrilar = self.calistir("ID-57", url, pr)
+        self.assertIn(["pr", "edit", url, "--add-label", "propr", "--add-label", "auto-merge"], cagrilar)
+        self.assertTrue(sonuc["etiket"])
+
+    def test_ayar_yoksa_auto_merge_konmaz(self):
+        url = "https://github.com/atonota/idpass/pull/9"
+        pr = dict(self.PR, headRefName="task/id-57")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("TQ_OTOMATIK_BIRLESTIRME", None)
+            _, cagrilar = self.calistir("ID-57", url, pr)
         self.assertFalse(any("auto-merge" in c for c in cagrilar))
