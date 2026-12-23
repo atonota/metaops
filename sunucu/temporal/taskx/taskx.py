@@ -1154,10 +1154,11 @@ def _kimlik_sirasi(kimlik):
 
 
 def gorev_durumu(plane_durum, plane_okundu, calisiyor, pr_kod):
-    if calisiyor:
-        return "calisiyor"
+    # A worker can still be finishing after GitHub has confirmed delivery.
     if pr_kod == "birlesti":
         return "ana_dal"
+    if calisiyor:
+        return "calisiyor"
     if not plane_okundu:
         return "bilinmiyor"
     if plane_durum is None:

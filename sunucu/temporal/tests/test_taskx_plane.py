@@ -177,6 +177,18 @@ class Durum(unittest.TestCase):
         p["corecore"]["CC-02"] = dict(p["corecore"]["CC-02"])
         self.assertEqual(gorev(topla(plane=p, prler={}), "CC-02")["durum"], "gereksiz")
 
+    def test_merged_task_counts_once_even_while_worker_is_finishing(self):
+        p = plane()
+        p["corecore"]["CC-11"]["durum"] = "Done"
+        prs = {**PRLER, "CC-11": {"kod": "birlesti", "url": "https://github.com/atonota/corecore/pull/22"}}
+        o = topla(plane=p, prler=prs)
+        self.assertEqual(gorev(o, "CC-11")["durum"], "ana_dal")
+        self.assertEqual(gorev(o, "CC-11")["hesap"], "03")
+        cc = proje(o, "corecore")
+        self.assertEqual(cc["sayilar"]["ana_dal"], 3)
+        self.assertEqual(sum(cc["sayilar"].values()), 6)
+        self.assertNotIn("calisiyor", cc["sayilar"])
+
     def test_running_task_shows_the_account(self):
         g = gorev(topla(), "CC-11")
         self.assertEqual(g["durum"], "calisiyor")
