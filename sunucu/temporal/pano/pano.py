@@ -1055,7 +1055,7 @@ def _github_oku():
     with _KILIT:
         if time.time() - _GITHUB["zaman"] < GITHUB_SURE:
             return _GITHUB["veri"]
-        sorgu = os.environ.get("TQ_GITHUB_ARAMA", "is:pr author:karacaismail created:>=2026-12-22")
+        sorgu = os.environ.get("TQ_GITHUB_ARAMA", "is:pr author:karacaismail updated:>=2026-12-22")
         sonuc = {}
         try:
             for sayfa_no in (1, 2, 3):

@@ -461,3 +461,13 @@ class IkonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GithubAramaTest(unittest.TestCase):
+    def test_eski_acilan_pr_de_okunur(self):
+        # PR #55 was opened before the queue started and merged on 23 Aralık 2026.
+        # The search must look at updated PRs, not only at PRs created after the start.
+        import inspect
+        kaynak = inspect.getsource(pano._github_oku)
+        self.assertIn("updated:>=2026-12-22", kaynak)
+        self.assertNotIn("created:>=", kaynak)
