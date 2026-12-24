@@ -6,6 +6,10 @@ product is refused. The Plane key is read from the file in TQ_PLANE_ANAHTAR.
 """
 
 import os
+import time
+from socket import gaierror
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 
 from temporalio import activity
 
@@ -13,35 +17,89 @@ import kuyruk
 import plane
 
 
-def _proje(proje_adi):
+def _proje(proje_adi, *, sureli=False):
     beklenen = os.environ.get("TQ_PLANE_PROJE")
     if proje_adi not in plane.URUNLER or proje_adi != beklenen:
         raise ValueError("Bu işçi yalnız %s projesinden iş alır." % beklenen)
+    if sureli:
+        return plane.ortamdan(proje_adi, istek=_sureli_istek())
     return plane.ortamdan(proje_adi)
+
+
+def _sureli_istek():
+    # Leave room within the five-minute activity for GitHub checks (45+45+30s).
+    deadline = time.monotonic() + 150
+    reserved = False
+    key = plane.anahtar_oku(os.environ["TQ_PLANE_ANAHTAR"])
+
+    def request(method, path, body=None):
+        nonlocal reserved
+        # After the last eligibility read, allow a separate window for the
+        # reservation PATCH and the subsequent ownership check.
+        if method == "PATCH":
+            reserved = True
+        left = deadline + (80 if reserved else 0) - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Plane istek süresi doldu.")
+        # Temporal retries the same reservation. The persistent poller rechecks
+        # unclaimed tasks after its idle wait, including after a 429 response.
+        call = plane.http_istek(os.environ["TQ_PLANE_URL"], key,
+                                zaman_asimi=min(30, left), deneme=1)
+        result = call(method, path, body)
+        if not reserved and time.monotonic() >= deadline:
+            raise TimeoutError("Plane okuma süresi doldu.")
+        return result
+
+    return request
 
 
 @activity.defn(name="plane_gorev_al")
 def plane_gorev_al(proje_adi, hesap, yayin=None):
     kuyruk.hesaplari_dogrula([hesap], proje_adi)
     if proje_adi == "idpass" and (yayin is not None or os.environ.get("TQ_IDPASS_LISTE")):
-        import idpass_yayin
         if yayin is None:
             raise ValueError("Yayın işçisi ayrı görev listesi bekliyor.")
-        project = _proje(proje_adi)
-        rows, port = idpass_yayin.config(project, hesap)
         info = activity.info()
+        port = urlsplit("//" + os.environ["TQ_TEMPORAL"]).port
         receipt = os.path.join(os.environ["TQ_CALISMA_KOK"],
                                f"claim-{port}-{info.workflow_run_id}-{info.activity_id}")
-        if "TQ_IDPASS_KAPASITE" in os.environ and not os.path.exists(receipt):
-            todo = project.durumlar()["Todo"]
-            ids = {i["id"] for i in project.isler() if i["state"] == todo}
-            rows = [r for r in rows if r["key"] in yayin["active"] or
-                    (r["id"] in ids and r["port"] == port and r["mode"] == "code")]
-            if not any(r["id"] in ids and r["key"] not in yayin["active"] for r in rows):
+        try:
+            return _idpass_al(hesap, yayin, receipt)
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            # The continuous workflow polls again when idle. After a reservation,
+            # only the same activity may retry, even if a later read failed.
+            if "TQ_IDPASS_KAPASITE" not in os.environ or not _gecici(exc):
+                raise
+            try:
+                os.stat(receipt, follow_symlinks=False)
+            except FileNotFoundError:
+                activity.logger.warning("Plane bağlantısı kesildi. idpass listeyi yeniden okuyacak.")
                 return None
-        return idpass_yayin.claim(project, rows, port, yayin["active"], yayin["done"],
-                                    receipt, idpass_yayin.open_files())
+            raise
     return _proje(proje_adi).gorev_al(hesap)
+
+
+def _gecici(exc):
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 429, 500, 502, 503, 504)
+    cause = exc.reason if isinstance(exc, URLError) else exc
+    return isinstance(cause, (TimeoutError, ConnectionError, gaierror))
+
+
+def _idpass_al(hesap, yayin, receipt):
+    import idpass_yayin
+    project = _proje("idpass", sureli="TQ_IDPASS_KAPASITE" in os.environ)
+    rows, port = idpass_yayin.config(project, hesap)
+
+    if "TQ_IDPASS_KAPASITE" in os.environ and not os.path.exists(receipt):
+        todo = project.durumlar()["Todo"]
+        ids = {i["id"] for i in project.isler() if i["state"] == todo}
+        rows = [r for r in rows if r["key"] in yayin["active"] or
+                (r["id"] in ids and r["port"] == port and r["mode"] == "code")]
+        if not any(r["id"] in ids and r["key"] not in yayin["active"] for r in rows):
+            return None
+    return idpass_yayin.claim(project, rows, port, yayin["active"], yayin["done"],
+                                receipt, idpass_yayin.open_files())
 
 
 @activity.defn(name="plane_sonuc_yaz")
