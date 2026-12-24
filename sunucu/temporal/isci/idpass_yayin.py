@@ -48,13 +48,37 @@ def open_files():
     gh = os.environ.get("TQ_GH_BIN") or os.path.expanduser("~/.local/bin/gh")
     answer = subprocess.run(
         [gh, "pr", "list", "--repo", "atonota/idpass", "--state", "open",
-         "--json", "files,changedFiles,headRefName", "--limit", "100"],
+         "--json", "files,changedFiles,headRefName,number,headRefOid", "--limit", "100"],
         capture_output=True, text=True, check=True, timeout=45,
     )
     prs = json.loads(answer.stdout)
-    if len(prs) >= 100 or any(len(pr["files"]) != pr["changedFiles"] for pr in prs):
-        raise ValueError("Açık değişikliklerin dosya listesi eksik.")
-    return {f["path"] for pr in prs for f in pr["files"]} | {pr["headRefName"] for pr in prs}
+    error = "Açık değişikliklerin dosya listesi eksik."
+    if len(prs) >= 100:
+        raise ValueError(error)
+    pending = set()
+    for pr in prs:
+        pending.add(pr["headRefName"])
+        paths = {item["path"] for item in pr["files"]}
+        if len(paths) != pr["changedFiles"]:
+            # GraphQL lists only the first 100 files. Verify the head after pagination.
+            endpoint = "repos/atonota/idpass/pulls/" + str(int(pr["number"]))
+            pages = subprocess.run(
+                [gh, "api", endpoint + "/files?per_page=100", "--paginate", "--slurp"],
+                capture_output=True, text=True, check=True, timeout=45,
+            )
+            files = [f for page in json.loads(pages.stdout) for f in page]
+            current = subprocess.run(
+                [gh, "api", endpoint, "--jq", ".head.sha"],
+                capture_output=True, text=True, check=True, timeout=30,
+            )
+            all_paths = {f["filename"] for f in files}
+            if (current.stdout.strip() != pr["headRefOid"] or len(all_paths) != pr["changedFiles"]
+                    or not paths.issubset(all_paths)):
+                raise ValueError(error)
+            paths = all_paths
+            pending.update(f["previous_filename"] for f in files if f.get("previous_filename"))
+        pending.update(paths)
+    return pending
 
 
 def claim(project, rows, port, active, done, receipt, pending=()):

@@ -3,7 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
 import idpass_yayin as y
@@ -68,3 +68,17 @@ class YayinTest(unittest.TestCase):
         self.p.durum_yap.assert_not_called()
         y.result(self.p,"u",{"tur":"kota"},"02")
         self.p.durum_yap.assert_called_once_with("u","Todo")
+
+
+class PaginationTest(unittest.TestCase):
+    def test_all_files_are_locked_and_partial_or_moved_heads_are_rejected(self):
+        first = Mock(stdout='[{"headRefName":"topic","number":4,"headRefOid":"abc",'
+                            '"files":[{"path":"a"}],"changedFiles":2}]')
+        full = Mock(stdout='[[{"filename":"a"}],[{"filename":"b","previous_filename":"c"}]]')
+        partial = Mock(stdout='[[{"filename":"a"}]]')
+        with patch.object(y.subprocess, "run", side_effect=[first, full, Mock(stdout="abc")]):
+            self.assertEqual(y.open_files(), {"topic", "a", "b", "c"})
+        for files, head in [(partial, "abc"), (full, "def")]:
+            with patch.object(y.subprocess, "run", side_effect=[first, files, Mock(stdout=head)]):
+                with self.assertRaises(ValueError):
+                    y.open_files()
