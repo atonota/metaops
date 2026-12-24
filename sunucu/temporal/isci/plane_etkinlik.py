@@ -21,11 +21,29 @@ def _proje(proje_adi):
 
 
 @activity.defn(name="plane_gorev_al")
-def plane_gorev_al(proje_adi, hesap):
+def plane_gorev_al(proje_adi, hesap, yayin=None):
     kuyruk.hesaplari_dogrula([hesap], proje_adi)
+    if proje_adi == "idpass" and (yayin is not None or os.environ.get("TQ_IDPASS_LISTE")):
+        import idpass_yayin
+        if yayin is None:
+            raise ValueError("Yayın işçisi ayrı görev listesi bekliyor.")
+        project = _proje(proje_adi)
+        rows, port = idpass_yayin.config(project, hesap)
+        info = activity.info()
+        receipt = os.path.join(os.environ["TQ_CALISMA_KOK"],
+                               f"claim-{port}-{info.workflow_run_id}-{info.activity_id}")
+        return idpass_yayin.claim(project, rows, port, yayin["active"], yayin["done"],
+                                    receipt, idpass_yayin.open_files())
     return _proje(proje_adi).gorev_al(hesap)
 
 
 @activity.defn(name="plane_sonuc_yaz")
 def plane_sonuc_yaz(proje_adi, plane_id, sonuc, hesap):
-    _proje(proje_adi).sonuc_yaz(plane_id, sonuc, hesap)
+    project = _proje(proje_adi)
+    if proje_adi == "idpass" and os.environ.get("TQ_IDPASS_LISTE"):
+        import idpass_yayin
+        rows, port = idpass_yayin.config(project, hesap)
+        if not any(r["id"] == plane_id and r["port"] == port and r["mode"] == "code" for r in rows):
+            raise ValueError("Başka kuyruğun görevine yazılamaz.")
+        return idpass_yayin.result(project, plane_id, sonuc, hesap)
+    project.sonuc_yaz(plane_id, sonuc, hesap)

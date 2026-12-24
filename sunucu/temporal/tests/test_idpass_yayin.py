@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+import os
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
+import idpass_yayin as y
+import kuyruk
+
+
+class YayinTest(unittest.TestCase):
+    def setUp(self):
+        self.p = Mock(ad="idpass", yol="/idpass")
+        self.p.durumlar.return_value = {"Todo":"t", "In Progress":"i"}
+        self.item = dict(id="u", name="Giriş", external_id="IP-B10", external_source="idpass-release",
+                         sequence_id=222, description_html="<p>İki kurum</p>", priority="high", state="t")
+        self.row = dict(id="u", digest=y.digest(self.item), key="ID-P222", locks=["a"],
+                        port=7233, mode="code", phase="mvp")
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.receipt = os.path.join(self.temp.name, "claim")
+
+    def test_claim_and_retry(self):
+        self.p.istek.side_effect = [self.item, dict(self.item, state="i")]
+        task = y.claim(self.p, [self.row], 7233, [], [], self.receipt)
+        self.assertEqual(task["gorev"]["dal"], "task/id-p222")
+        self.assertEqual(task, y.claim(self.p, [self.row], 7233, [], [], self.receipt))
+        self.p.durum_yap.assert_called_once_with("u", "In Progress")
+
+    def test_human_other_lane_active_completed(self):
+        rows = [dict(self.row,mode="manual"),dict(self.row,port=7234),
+                dict(self.row,key="active"),dict(self.row,key="done",locks=["b"]),self.row]
+        self.assertIsNone(y.claim(self.p, rows, 7233, ["active"], ["done"], self.receipt))
+        self.p.istek.assert_not_called()
+
+    def test_changed_item_is_never_claimed(self):
+        for changes in (dict(description_html="changed"),dict(id="other"),dict(external_source="other"),
+                        dict(name="changed"),dict(state="i")):
+            self.p.istek.return_value=dict(self.item,**changes)
+            self.assertIsNone(y.claim(self.p,[self.row],7233,[],[],self.receipt))
+        self.p.durum_yap.assert_not_called()
+
+    def test_no_cross_lane_or_duplicate_rows(self):
+        for other in (dict(self.row, id="v"),dict(self.row,key="b"),
+                      dict(self.row,id="w",key="c",port=7234)):
+            with self.assertRaises(ValueError):
+                y.validate([self.row,other])
+
+    def test_pending_pr_is_excluded(self):
+        self.assertIsNone(y.claim(self.p, [self.row], 7233, [], [], self.receipt, {"a"}))
+        self.p.istek.assert_not_called()
+
+    def test_error_not_left_running(self):
+        y.result(self.p, "u", {"tur":"hata", "ayrinti":"secret"}, "02")
+        self.p.durum_yap.assert_called_once_with("u", "Engelli")
+        self.assertNotIn("secret", self.p.yorum.call_args.args[1])
+
+    def test_restricted_account(self):
+        self.assertEqual(kuyruk.hesaplari_dogrula(["06"],"idpass"),["06"])
+        with self.assertRaises(ValueError):
+            kuyruk.hesaplari_dogrula(["06"],"corecore")
+
+    def test_no_automatic_acceptance(self):
+        for kind in ("gereksiz","pr"):
+            y.result(self.p,"u",{"tur":kind,"ayrinti":"not a url"},"02")
+        self.p.durum_yap.assert_not_called()
+        y.result(self.p,"u",{"tur":"kota"},"02")
+        self.p.durum_yap.assert_called_once_with("u","Todo")

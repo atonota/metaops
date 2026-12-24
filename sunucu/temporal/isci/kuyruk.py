@@ -61,7 +61,7 @@ def plane_hesaplari(proje, secim):
 def hesaplari_dogrula(hesaplar, proje=None):
     """Keep the Codex subscription exclusive to the idpass Plane worker."""
     for h in hesaplar:
-        if h in (IDPASS_CODEX, IDPASS_AGY) and proje == "idpass":
+        if h in (IDPASS_CODEX, IDPASS_AGY, "06") and proje == "idpass":
             continue
         if h not in IZINLI_HESAPLAR:
             raise ValueError("izinsiz hesap: %s" % h)

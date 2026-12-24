@@ -64,12 +64,21 @@ async def plane_baslat(a):
 
     import etkinlik
 
+    yayin = a.proje == "idpass" and bool(os.environ.get("TQ_IDPASS_LISTE"))
+    if yayin and not a.hesaplar:
+        raise ValueError("Bu sunucu için ayrılan hesapları belirtin.")
     hesaplar = etkinlik.plane_secimi(a.proje, a.hesaplar)
+    if yayin:
+        import idpass_yayin
+        import plane
+        project = plane.ortamdan(a.proje)
+        for account in hesaplar:
+            idpass_yayin.config(project, account)
     c = await _istemci()
     ad = plane_kuyrugu(a.proje)
     h = await c.start_workflow(
         plane_akis.PlaneAkisi.run,
-        {"proje": a.proje, "hesaplar": hesaplar, "ardisik_hata_siniri": a.sinir},
+        {"proje": a.proje, "hesaplar": hesaplar, "ardisik_hata_siniri": a.sinir, "yayin": yayin},
         id=ad,
         task_queue=ad,
     )

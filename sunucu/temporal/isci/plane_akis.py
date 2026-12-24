@@ -41,6 +41,7 @@ class PlaneAkisi:
     @workflow.run
     async def run(self, girdi):
         self.proje = girdi["proje"]
+        self.yayin = self.proje == "idpass" and girdi.get("yayin", False)
         self.hesaplar = list(girdi["hesaplar"])
         self.sinir = int(girdi.get("ardisik_hata_siniri", 5))
         while True:
@@ -69,8 +70,12 @@ class PlaneAkisi:
             if self.kaynak_bos or self.durdur_istendi or self.duraklatma_nedeni:
                 return
             try:
+                args = [self.proje, h]
+                if self.yayin:
+                    args.append({"active": [key for key, _ in self.calisan.values()],
+                                 "done": list(self.sonuclar)})
                 alinan = await workflow.execute_activity(
-                    "plane_gorev_al", args=[self.proje, h],
+                    "plane_gorev_al", args=args,
                     start_to_close_timeout=timedelta(minutes=5), retry_policy=PLANE_DENEME)
             except ActivityError:
                 self.duraklatma_nedeni = "plane"
@@ -106,6 +111,9 @@ class PlaneAkisi:
             if not t.done():
                 continue
             del self.calisan[hesap]
+            if self.yayin:
+                # A completed job can free a file needed by the remaining jobs.
+                self.kaynak_bos = False
             sonuc = t.result()
             if sonuc["tur"] in HESAP_SORUNU:
                 self.dolu.add(hesap)

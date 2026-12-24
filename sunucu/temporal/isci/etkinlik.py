@@ -158,7 +158,12 @@ def _canli_pid_mi(pid):
 
 
 def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok):
-    istem = kuyruk.istem_yaz(gorev)
+    release = os.environ.get("TQ_PLANE_PROJE") == "idpass" and os.environ.get("TQ_IDPASS_LISTE")
+    if release:
+        import idpass_yayin
+        istem = idpass_yayin.prompt(gorev)
+    else:
+        istem = kuyruk.istem_yaz(gorev)
     model = kuyruk.agy_modeli(hesap)
     if model:
         ortam, args, girdi = _agy_hazirla(istem, model, hesap)
@@ -194,6 +199,8 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
         girdi = istem
     # The child needs repository access, not workflow control settings.
     ortam = {k:v for k,v in ortam.items() if not k.startswith(("TQ_TEMPORAL","TQ_NAMESPACE","TEMPORAL_"))}
+    if release:
+        ortam = {k: v for k, v in ortam.items() if not k.startswith("TQ_")}
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
     # Codex repeats the prompt and tool output on stderr. Neither is a result.

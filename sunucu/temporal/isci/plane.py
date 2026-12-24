@@ -195,7 +195,8 @@ class Proje:
         person sees why it was skipped.
         """
         todo = self.durumlar()[ALINACAK]
-        adaylar = [i for i in self.isler() if i.get("state") == todo]
+        adaylar = [i for i in self.isler() if i.get("state") == todo
+                   and not (self.ad == "idpass" and i.get("external_source") == "idpass-release")]
         adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
         etiketler = self.etiketler() if adaylar else {}
         for is_ in adaylar:

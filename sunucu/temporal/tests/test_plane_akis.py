@@ -38,8 +38,13 @@ class SahteDunya:
         self.bekle = bekle
 
     @activity.defn(name="plane_gorev_al")
-    async def gorev_al(self, proje, hesap):
+    async def gorev_al(self, proje, hesap, yayin=None):
         assert proje == "idpass"
+        if yayin is not None:
+            if set(yayin["active"]) & set(yayin["done"]):
+                raise ValueError("Görev iki kez sayıldı.")
+            if yayin["active"]:  # All tasks in this test use the same file.
+                return None
         if not self.todo:
             return None
         k = self.todo.pop(0)
@@ -75,11 +80,11 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.env.shutdown()
 
-    async def calistir(self, dunya, hesaplar=("02", "03"), sinir=5, islem=None):
+    async def calistir(self, dunya, hesaplar=("02", "03"), sinir=5, islem=None, yayin=False):
         async with Worker(self.env.client, task_queue=KUYRUK, workflows=[plane_akis.PlaneAkisi],
                           activities=[dunya.gorev_al, dunya.ajan_calistir, dunya.sonuc_yaz]):
             h = await self.env.client.start_workflow(
-                plane_akis.PlaneAkisi.run, {"proje": "idpass", "hesaplar": list(hesaplar), "ardisik_hata_siniri": sinir},
+                plane_akis.PlaneAkisi.run, {"proje": "idpass", "hesaplar": list(hesaplar), "ardisik_hata_siniri": sinir, "yayin": yayin},
                 id="t-" + uuid.uuid4().hex, task_queue=KUYRUK)
             if islem:
                 await islem(h)
@@ -91,6 +96,13 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(son["sayilar"], {"pr": 5})
         self.assertEqual(sorted(p for p, _, _ in d.yazilan), ["p-ID-%02d" % i for i in range(1, 6)])
         self.assertTrue(son["kaynak_bos"])
+
+    async def test_yayin_kilit_acilinca_kalanlari_alir(self):
+        d = SahteDunya(4)
+        son = await self.calistir(d, yayin=True)
+        self.assertEqual(son["sayilar"], {"pr": 4})
+        self.assertEqual(d.en_cok, 1)
+        self.assertEqual(len({p for p, _, _ in d.yazilan}), 4)
 
     async def test_hesap_ayni_anda_tek_is(self):
         d = SahteDunya(6)
