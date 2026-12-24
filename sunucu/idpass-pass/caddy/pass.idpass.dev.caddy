@@ -1,0 +1,14 @@
+# pass.idpass.dev: idpass giriş sunucusu, herkese açık. Uygulama: /opt/idpass-pass (Keycloak, 127.0.0.1:18180)
+# TLS: standart ACME (TLS-ALPN-01, 443). Bu yüzden Cloudflare kaydı "DNS only" kalır.
+# Yönetim yolları burada kapalıdır. Yönetim ekranı Tailscale ağında açılır (tailscale serve, 8446).
+pass.idpass.dev {
+	bind {$PUBLIC_IP}
+	import common pass.idpass.dev
+
+	# Güvenlik başlıklarını Keycloak kendisi yazar. Caddy başlık eklemez.
+
+	@closed path /admin /admin/* /realms/master /realms/master/* /metrics /metrics/* /health /health/*
+	respond @closed 404
+
+	reverse_proxy 127.0.0.1:18180
+}
