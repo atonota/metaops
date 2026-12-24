@@ -1116,6 +1116,9 @@ def _pr_kimligi(p, url, dal):
     if url in ESKI_GOREV_BAGLARI:
         return ESKI_GOREV_BAGLARI[url] if ana_dal and p.get("merged_at") else None
     if ana_dal and re.fullmatch(r"https://github\.com/atonota/idpass/pull/\d+", url):
+        release = re.fullmatch(r"(?:fix|test)/(id-p[1-9]\d*)-[a-z0-9]+(?:-[a-z0-9]+)*", dal)
+        if release and re.search(r"\b" + release[1] + r"\b", p.get("title") or "", re.I):
+            return release[1].upper()
         feature = re.fullmatch(r"feat/(id-\d+)", dal)
         if feature:
             return feature.group(1).upper()
@@ -1505,10 +1508,11 @@ DURUM_BILGISI.update({d[0]: d for d in YAYIN_DURUMLARI if d[0] not in DURUM_BILG
 
 def _yayin_maddesi(item, active, pull):
     state = item.get("durum")
-    if active:
-        status = "calisiyor"
-    elif state == "Done":
+    if state == "Done":
         status = "kabul"
+        active = None
+    elif active:
+        status = "calisiyor"
     elif state == "Engelli":
         status = "engelli"
     elif pull.get("kod") == "acik":

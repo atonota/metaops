@@ -39,6 +39,22 @@ class YayinTest(unittest.TestCase):
         self.assertEqual(s["toplam"],0)
         self.assertEqual(len(queues["idpass"]["durum"]["calisan"]),2)
 
+    def test_release_fix_and_trial_need_matching_project_and_title(self):
+        url = "https://github.com/atonota/idpass/pull/330"
+        for prefix in ("fix", "test"):
+            branch = prefix + "/id-p347-frappe-sign-out"
+            pr = {"title": "ID-P347 Ortak çıkış", "base": {"ref": "main"}}
+            self.assertEqual(taskx._pr_kimligi(pr, url, branch), "ID-P347")
+            self.assertIsNone(taskx._pr_kimligi(dict(pr, title="ID-P3470"), url, branch))
+            self.assertIsNone(taskx._pr_kimligi(pr, url.replace("atonota", "other"), branch))
+            self.assertIsNone(taskx._pr_kimligi(dict(pr, base={"ref":"test"}), url, branch))
+
+    def test_done_remains_done_while_old_worker_exits(self):
+        item = {"durum":"Done", "yayin":"IP-S07", "baslik":"Çıkış"}
+        row = taskx._yayin_maddesi(item, {"hesap":"02"}, {})
+        self.assertEqual(row["durum"], "kabul")
+        self.assertIsNone(row["hesap"])
+
     def test_wrong_repo_is_not_counted(self):
         self.assertFalse(taskx.pull_haritasi([dict(html_url="https://github.com/other/demo/pull/3",
               base={"ref":"main"},head={"ref":"task/id-p216"},merged_at="now")]))
