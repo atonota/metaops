@@ -54,3 +54,18 @@ class YayinTest(unittest.TestCase):
         result = taskx.ilerleme_topla([], {"idpass":{"ID-P214":item}}, queues, {})
         rows = next(p for p in result["projeler"] if p["ad"] == "idpass")["yayin"]
         self.assertEqual(rows[0]["durum"], "bilinmiyor")
+
+    def test_release_list_survives_other_project_error_and_plane_outage(self):
+        rows = {"ID-P213": {"yayin": "IP-B01", "baslik": "Giriş", "durum": "Done"}}
+        cache = {"zaman": 0, "veri": None, "kimlikler": {ad: ad for ad, _, _ in taskx.PROJELER}}
+        def get(_, project, *_args):
+            if project != "idpass":
+                raise TimeoutError()
+            return rows
+        with patch.object(taskx, "_PLANE", cache), patch.object(taskx, "_plane_proje", side_effect=get):
+            self.assertEqual(taskx._plane_oku()[0]["idpass"], rows)
+            cache["zaman"] = 0
+            with patch.object(taskx, "_plane_proje", side_effect=TimeoutError()):
+                data, warnings = taskx._plane_oku()
+                self.assertEqual(data["idpass"], rows)
+                self.assertIn("Son başarılı", " ".join(warnings))

@@ -1642,6 +1642,8 @@ def plane_sayfa(ozet, simdi):
             p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
                      % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
             p.append(_hesap_satiri(queue))
+        if pr["ad"] == "idpass" and not pr["plane_okundu"]:
+            p.append('<p role="status">Yayın maddeleri şu an okunamıyor. Aşağıdaki sayı yalnız önceki görevleri kapsar.</p>')
         if pr.get("yayin"):
             p.append(_yayin_html(pr["yayin"], simdi))
             p.append('<details class="seviye"><summary><b>Önceki geliştirme görevleri</b>'
@@ -1850,7 +1852,7 @@ def _plane_oku():
         except Exception as e:
             hatalar.append("Plane okunamadı. Neden: %s" % hata_metni(e))
         for ad, onek, _ in PROJELER:
-            if hatalar:
+            if ad not in _PLANE["kimlikler"]:
                 veri[ad] = None
                 continue
             try:
@@ -1858,6 +1860,12 @@ def _plane_oku():
             except Exception as e:
                 veri[ad] = None
                 hatalar.append("Plane okunamadı: %s. Neden: %s" % (ad, hata_metni(e)))
+        if veri.get("idpass") is not None:
+            _PLANE["idpass_okuma"] = datetime.now(TR)
+        elif _PLANE.get("idpass_okuma") and (_PLANE.get("veri") or {}).get("idpass"):
+            veri["idpass"] = _PLANE["veri"]["idpass"]
+            hatalar.append("idpass için eski Plane verileri gösteriliyor. Son başarılı okuma %s."
+                           % tarih_yaz(_PLANE["idpass_okuma"]))
         _PLANE.update(zaman=time.time(), veri=veri, hatalar=hatalar)
         return veri, hatalar
 
