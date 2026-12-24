@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Queue workflow that takes its tasks from one Plane project.
 
-Each account runs at most one task. When an account finishes, the workflow asks
-Plane for the next "Todo" item and gives it to that account. The workflow has
-no timer and does not poll: when Plane has no task left, it ends after the
-running tasks finish. The "yenile" signal asks Plane once more.
+By default the queue closes when empty and runs one job per account.
+An explicit idpass release capacity enables shared accounts and idle refresh.
 """
 
 import asyncio
@@ -22,12 +20,20 @@ HESAP_SORUNU = ("kota", "giris")
 PLANE_DENEME = RetryPolicy(maximum_attempts=5, initial_interval=timedelta(seconds=5))
 
 
+def release_capacity(value):
+    capacity = int(value)
+    if not 1 <= capacity <= 50:
+        raise ValueError("idpass kapasitesi 1 ile 50 arasında olmalı.")
+    return capacity
+
+
 @workflow.defn
 class PlaneAkisi:
     def __init__(self):
         self.proje = None
         self.hesaplar = []
-        self.calisan = {}  # account -> (task id, asyncio.Task)
+        self.kapasite = None
+        self.calisan = {}  # (account, slot) -> (task id, asyncio.Task)
         self.basladi = {}
         self.sonuclar = {}
         self.dolu = set()
@@ -43,37 +49,71 @@ class PlaneAkisi:
         self.proje = girdi["proje"]
         self.yayin = self.proje == "idpass" and girdi.get("yayin", False)
         self.hesaplar = list(girdi["hesaplar"])
+        if self.yayin and "kapasite" in girdi:
+            self.kapasite = release_capacity(girdi["kapasite"])
+            self.sonuclar = girdi.get("previous", {})
+            self.alinan = girdi.get("total", 0)
+            self.dolu = set(girdi.get("exhausted", []))
+            self.ardisik_hata = girdi.get("errors", 0)
         self.sinir = int(girdi.get("ardisik_hata_siniri", 5))
         while True:
             self._bitenleri_isle()
-            if not self.calisan and (self.durdur_istendi or self.kaynak_bos):
+            if self._bitmeli():
                 break
             if self.duraklatma_nedeni is None and not self.durdur_istendi:
                 await self._is_ver()
-            await workflow.wait_condition(self._uyanmali)
+            if self.kapasite and self.kaynak_bos and not self.durdur_istendi and not self.duraklatma_nedeni:
+                if not self.calisan and workflow.info().is_continue_as_new_suggested():
+                    workflow.continue_as_new(dict(girdi, previous=self.sonuclar, total=self.alinan,
+                                                  hesaplar=self.hesaplar, exhausted=sorted(self.dolu),
+                                                  errors=self.ardisik_hata))
+                try:
+                    await workflow.wait_condition(
+                        lambda: self._uyanmali() or bool(self.duraklatma_nedeni) or self.durdur_istendi,
+                        timeout=timedelta(minutes=3))
+                except asyncio.TimeoutError:
+                    self.kaynak_bos = False
+            else:
+                await workflow.wait_condition(self._uyanmali)
         return self.durum()
 
     def _bos_hesaplar(self):
-        return [h for h in self.hesaplar if h not in self.calisan and h not in self.dolu]
+        if not self.hesaplar:
+            return []
+        n = len(self.hesaplar)
+        slots = [(self.hesaplar[i % n], i // n) for i in range(self.kapasite or n)]
+        free = [s for s in slots if s not in self.calisan and s[0] not in self.dolu]
+        return free[:max(0, self.kapasite - len(self.calisan))] if self.kapasite else free
+
+    def _bitmeli(self):
+        return not self.calisan and (self.durdur_istendi or (self.kaynak_bos and not self.kapasite))
 
     def _uyanmali(self):
         if any(t.done() for _, t in self.calisan.values()):
             return True
-        if not self.calisan and (self.durdur_istendi or self.kaynak_bos):
+        if self._bitmeli():
             return True
         return (self.duraklatma_nedeni is None and not self.durdur_istendi and not self.kaynak_bos
                 and bool(self._bos_hesaplar()))
 
     async def _is_ver(self):
         # One claim at a time, so two accounts never get the same Plane item.
-        for h in self._bos_hesaplar():
+        for slot in self._bos_hesaplar():
+            h = slot[0]
+            if self.kapasite:
+                self._bitenleri_isle()
+                if slot not in self._bos_hesaplar():
+                    continue
             if self.kaynak_bos or self.durdur_istendi or self.duraklatma_nedeni:
                 return
             try:
                 args = [self.proje, h]
                 if self.yayin:
-                    args.append({"active": [key for key, _ in self.calisan.values()],
-                                 "done": list(self.sonuclar)})
+                    # In persistent mode only Plane can reopen a task. Never retry an
+                    # unacknowledged write or overwrite work awaiting delivery.
+                    done = [key for key, result in self.sonuclar.items()
+                            if not self.kapasite or "plane_yazilamadi" in result or result["tur"] == "yerel"]
+                    args.append({"active": [key for key, _ in self.calisan.values()], "done": done})
                 alinan = await workflow.execute_activity(
                     "plane_gorev_al", args=args,
                     start_to_close_timeout=timedelta(minutes=5), retry_policy=PLANE_DENEME)
@@ -85,8 +125,11 @@ class PlaneAkisi:
                 return
             self.alinan += 1
             kimlik = alinan["gorev"]["kimlik"]
-            self.calisan[h] = (kimlik, asyncio.ensure_future(self._calistir(alinan, h)))
-            self.basladi[h] = workflow.now().isoformat()
+            if self.kapasite:
+                # The previous attempt stays in Temporal history and Plane comments.
+                self.sonuclar.pop(kimlik, None)
+            self.calisan[slot] = (kimlik, asyncio.ensure_future(self._calistir(alinan, h)))
+            self.basladi[slot] = workflow.now().isoformat()
         if not self.calisan and not self._bos_hesaplar():
             self.duraklatma_nedeni = "kota"
 
@@ -107,10 +150,11 @@ class PlaneAkisi:
         return dict(sonuc, plane_id=alinan["plane_id"])
 
     def _bitenleri_isle(self):
-        for hesap, (kimlik, t) in list(self.calisan.items()):
+        for slot, (kimlik, t) in list(self.calisan.items()):
             if not t.done():
                 continue
-            del self.calisan[hesap]
+            hesap = slot[0]
+            del self.calisan[slot]
             if self.yayin:
                 # A completed job can free a file needed by the remaining jobs.
                 self.kaynak_bos = False
@@ -139,6 +183,8 @@ class PlaneAkisi:
 
     @workflow.signal
     def devam(self):
+        if self.kapasite:
+            self.kaynak_bos = False
         self.duraklatma_nedeni = None
         self.dolu.clear()
         self.ardisik_hata = 0
@@ -168,6 +214,7 @@ class PlaneAkisi:
         return {
             "proje": self.proje,
             "kaynak": "plane",
+            "kapasite": self.kapasite or len(self.hesaplar),
             "toplam": self.alinan,
             "cikarilan": 0,
             "bekleyen": 0,
@@ -175,7 +222,7 @@ class PlaneAkisi:
             "bilinen": sorted(set(self.sonuclar) | {k for k, _ in self.calisan.values()}),
             "calisan": sorted(k for k, _ in self.calisan.values()),
             "calisan_ayrinti": [
-                {"kimlik": k, "hesap": h, "basladi": self.basladi.get(h)}
+                {"kimlik": k, "hesap": h[0], "basladi": self.basladi.get(h)}
                 for h, (k, _) in sorted(self.calisan.items())
             ],
             "sayilar": dict(Counter(s["tur"] for s in self.sonuclar.values())),

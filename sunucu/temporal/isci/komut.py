@@ -65,6 +65,9 @@ async def plane_baslat(a):
     import etkinlik
 
     yayin = a.proje == "idpass" and bool(os.environ.get("TQ_IDPASS_LISTE"))
+    options = {}
+    if yayin and "TQ_IDPASS_KAPASITE" in os.environ:
+        options["kapasite"] = plane_akis.release_capacity(os.environ["TQ_IDPASS_KAPASITE"])
     if yayin and not a.hesaplar:
         raise ValueError("Bu sunucu için ayrılan hesapları belirtin.")
     hesaplar = etkinlik.plane_secimi(a.proje, a.hesaplar)
@@ -78,7 +81,7 @@ async def plane_baslat(a):
     ad = plane_kuyrugu(a.proje)
     h = await c.start_workflow(
         plane_akis.PlaneAkisi.run,
-        {"proje": a.proje, "hesaplar": hesaplar, "ardisik_hata_siniri": a.sinir, "yayin": yayin},
+        {"proje": a.proje, "hesaplar": hesaplar, "ardisik_hata_siniri": a.sinir, "yayin": yayin, **options},
         id=ad,
         task_queue=ad,
     )

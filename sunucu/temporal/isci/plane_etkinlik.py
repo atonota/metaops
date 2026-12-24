@@ -32,6 +32,13 @@ def plane_gorev_al(proje_adi, hesap, yayin=None):
         info = activity.info()
         receipt = os.path.join(os.environ["TQ_CALISMA_KOK"],
                                f"claim-{port}-{info.workflow_run_id}-{info.activity_id}")
+        if "TQ_IDPASS_KAPASITE" in os.environ and not os.path.exists(receipt):
+            todo = project.durumlar()["Todo"]
+            ids = {i["id"] for i in project.isler() if i["state"] == todo}
+            rows = [r for r in rows if r["key"] in yayin["active"] or
+                    (r["id"] in ids and r["port"] == port and r["mode"] == "code")]
+            if not any(r["id"] in ids and r["key"] not in yayin["active"] for r in rows):
+                return None
         return idpass_yayin.claim(project, rows, port, yayin["active"], yayin["done"],
                                     receipt, idpass_yayin.open_files())
     return _proje(proje_adi).gorev_al(hesap)

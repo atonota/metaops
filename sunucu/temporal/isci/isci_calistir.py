@@ -44,14 +44,19 @@ async def main():
         etkinlikler = [etkinlik.ajan_calistir, plane_etkinlik.plane_gorev_al, plane_etkinlik.plane_sonuc_yaz]
     else:
         kuyruk, akislar, etkinlikler = GOREV_KUYRUGU, [akis.KuyrukAkisi], [etkinlik.ajan_calistir]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as havuz:
+    size = 8
+    if proje == "idpass" and os.environ.get("TQ_IDPASS_LISTE") and "TQ_IDPASS_KAPASITE" in os.environ:
+        if not os.path.isfile(os.environ["TQ_PLANE_ANAHTAR"]):
+            sys.exit("Plane anahtar dosyası bulunamadı.")
+        size = max(size, plane_akis.release_capacity(os.environ["TQ_IDPASS_KAPASITE"]) + 2)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=size) as havuz:
         worker = Worker(
             client,
             task_queue=kuyruk,
             workflows=akislar,
             activities=etkinlikler,
             activity_executor=havuz,
-            max_concurrent_activities=8,
+            max_concurrent_activities=size,
         )
         print("İşçi çalışıyor: %s %s %s" % (adres, NAMESPACE, kuyruk), flush=True)
         await worker.run()
