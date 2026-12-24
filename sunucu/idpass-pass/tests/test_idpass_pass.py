@@ -28,7 +28,7 @@ class RealmTest(unittest.TestCase):
         for iz in ("localhost", "idpass-local", "idpass-mail", "deneme", "kurum-saml", "kurum-dizini"):
             self.assertNotIn(iz, metin, iz)
 
-    def test_eposta_olmadan_kayit_ve_sifirlama_kapali(self):
+    def test_realm_dosyasinda_kayit_ve_sifirlama_kapali_baslar(self):
         self.assertIs(REALM["registrationAllowed"], False)
         self.assertIs(REALM["resetPasswordAllowed"], False)
 
@@ -106,6 +106,17 @@ class SmtpBetikTest(unittest.TestCase):
         for betik in (self.AYARLA, self.DENE):
             for yasak in ("restart", "compose up", "compose down", "docker stop", "docker rm"):
                 self.assertNotIn(yasak, betik, yasak)
+
+    def test_kayit_eposta_olmadan_acilmaz(self):
+        betik = (KOK / "kayit-ac.sh").read_text(encoding="utf-8")
+        denetim = betik.index("smtpServer")
+        acma = betik.index("registrationAllowed=true")
+        self.assertLess(denetim, acma)
+        self.assertIn("resetPasswordAllowed=true", betik)
+        self.assertIn("exit 1", betik[denetim:acma])
+        self.assertNotIn("--password", betik)
+        for yasak in ("restart", "compose up", "compose down", "docker stop"):
+            self.assertNotIn(yasak, betik, yasak)
 
     def test_deneme_kullanicisi_silinir(self):
         gonder = self.DENE.index("execute-actions-email")

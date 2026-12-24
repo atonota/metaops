@@ -24,6 +24,7 @@ Uygulamalar şu belgeyi okur: `https://pass.idpass.dev/realms/platform/.well-kno
 | `secret.env.example` | Sır dosyasının örneğidir. | `/opt/idpass-pass/secret.env` |
 | `smtp-ayarla.sh` | E-posta ayarını canlı realm'e yazar. | `/opt/idpass-pass/` |
 | `smtp-dene.sh` | Bir deneme e-postası gönderir. | `/opt/idpass-pass/` |
+| `kayit-ac.sh` | Kaydı ve parola sıfırlamayı açar. | `/opt/idpass-pass/` |
 
 Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platform` olur.
 
@@ -34,7 +35,9 @@ Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platfor
 - Caddy şu yolları dışarıya 404 ile kapatır: `/admin`, `/realms/master`, `/metrics` ve `/health`.
 - Yönetim ekranı Tailscale üzerinden açılır. Bu ayarı `tailscale serve` komutu yapar.
 - Realm dosyasında deneme kullanıcısı, deneme istemcisi ve dış sağlayıcı yoktur.
-- Kayıt ve parola sıfırlama kapalıdır. E-posta artık çalışıyor. İki özelliği açma kararı ayrı verilecek.
+- Realm dosyasında kayıt ve parola sıfırlama kapalı başlar. Yeni kurulum e-postasız açılırsa bu iki özellik çalışmaz.
+- Canlı sunucuda kayıt ve parola sıfırlama açıktır. Bu ayarı `kayit-ac.sh` yaptı.
+- Kayıt formunda parola alanı yoktur. Kullanıcı önce e-postasını doğrular, sonra parolasını belirler.
 - E-posta anahtarı yalnız `idpass.dev` adından gönderim yapabilir. Anahtar başka bir iş yapamaz.
 - Parolalar yalnız sunucudaki `secret.env` dosyasında durur. Bu dosya depoya girmez.
 
@@ -80,6 +83,10 @@ E-posta ayarını şu adımlarla kurun:
 `delivered@resend.dev` Resend'in deneme adresidir. Bu adrese giden ileti gerçek bir kişiye ulaşmaz.
 
 Betikler Keycloak'ı yeniden başlatmaz. Anahtarı değiştirmek için 2. ve 3. adımı yeniden uygulayın.
+
+E-posta çalışınca kaydı ve parola sıfırlamayı açın: `sudo /opt/idpass-pass/kayit-ac.sh`
+
+Betik önce e-posta ayarını denetler. E-posta ayarı yoksa betik hiçbir şeyi değiştirmez.
 
 ## Kurulum
 
@@ -150,6 +157,5 @@ Yeni bir sürüme geçiş bozulursa eski imaja dönün:
 
 ## Açık işler
 
-- Kayıt ve parola sıfırlama hâlâ kapalıdır. E-posta çalışıyor ve bu iki özellik açılabilir.
 - Gerçek bir kullanıcıyla giriş henüz denenmedi.
 - Bu klasörün testi metaops CI'ına eklenmedi. CI dosyası SecOps onayı ister.
