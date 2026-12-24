@@ -10,6 +10,8 @@ import re
 # Each slot is one model with its own quota.
 AGY_MODELLERI = {"agy-opus": "claude-opus-5-5-high", "agy-gemini": "gemini-4-carbon-high"}
 IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
+IDPASS_CODEX = "codex-02"
+IDPASS_HESAPLARI = ("02", "03", "04", "agy-gemini", IDPASS_CODEX)
 SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
 SONUC_TURU = {"YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
 ENGEL_RE = re.compile(r"^\s*PROPR_BLOCKED:\s*(.*)$", re.M)
@@ -45,9 +47,22 @@ def agy_modeli(hesap):
     return AGY_MODELLERI.get(hesap)
 
 
-def hesaplari_dogrula(hesaplar):
-    """Only Claude 02-05 and the Antigravity slots may run agents. Account 01 is forbidden."""
+def plane_hesaplari(proje, secim):
+    if secim is None and proje == "idpass":
+        return list(IDPASS_HESAPLARI)
+    if not secim:
+        raise ValueError("Bu proje için hesap seçin.")
+    hesaplar = secim.split(",")
+    if len(set(hesaplar)) != len(hesaplar):
+        raise ValueError("Aynı hesabı yalnızca bir kez seçin.")
+    return hesaplari_dogrula(hesaplar, proje)
+
+
+def hesaplari_dogrula(hesaplar, proje=None):
+    """Keep the Codex subscription exclusive to the idpass Plane worker."""
     for h in hesaplar:
+        if h == IDPASS_CODEX and proje == "idpass":
+            continue
         if h not in IZINLI_HESAPLAR:
             raise ValueError("izinsiz hesap: %s" % h)
     return list(hesaplar)

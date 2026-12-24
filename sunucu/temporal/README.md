@@ -9,14 +9,20 @@ Bu klasör Agentix'in görev kuyruğunu tutar. Kuyruk, görevleri sırayla ajanl
 - `taskx/` klasöründe TaskX vardır. TaskX, kuyruğun Türkçe ilerleme uygulamasıdır.
 - `tests/` klasöründe testler vardır.
 
-Temporal sunucusu `b3d` sunucusunda çalışır. Veri bir SQLite dosyasındadır. Portlar yalnız Tailscale adresine açılır.
+b3d'de iki ayrı Temporal sunucusu çalışır. Temporal 7233, Temporal 2 ise 7234 bağlantı noktasını kullanır.
+İkisine de yalnızca Tailscale üzerinden erişilir. ProPR da b3d'de çalışır. ProPR kendi hesap oturumlarını kullanır.
 
-İşçi Mac'te çalışır. Bunun iki nedeni var:
+Görevleri Mac'teki işçiler alır. Kuyruk çalışırken Mac açık kalmalıdır.
+İki sunucu aynı Plane listesini okur. Aynı listeyi iki sunucuda birden başlatmayın.
 
-1. Claude hesapları Mac'tedir.
-2. ProPR Mac'te çalışır.
+### idpass hesapları
 
-Bu yüzden kuyruk çalışırken Mac açık kalmalıdır.
+`plane-baslat --proje idpass` komutu beş hesabı seçer.
+Claude için `02`, `03` ve `04` kullanılır. Gemini için `agy-gemini` kullanılır.
+Yalnızca idpass işçisi `codex-02.sh` ile Codex'i başlatabilir.
+Codex, çalışma klasörünün dışına çıkmak için otomatik onay denetiminden geçer.
+Hesapları sınırlamak için örneğin `--hesaplar 04,agy-gemini` ekleyin.
+Plane'de “Todo” durumunda görev kalmazsa çalışma biter. İşçi yeni bir çalışma bekler.
 
 ## Ürün işleri
 

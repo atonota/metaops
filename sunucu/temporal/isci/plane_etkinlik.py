@@ -9,6 +9,7 @@ import os
 
 from temporalio import activity
 
+import kuyruk
 import plane
 
 
@@ -21,6 +22,7 @@ def _proje(proje_adi):
 
 @activity.defn(name="plane_gorev_al")
 def plane_gorev_al(proje_adi, hesap):
+    kuyruk.hesaplari_dogrula([hesap], proje_adi)
     return _proje(proje_adi).gorev_al(hesap)
 
 

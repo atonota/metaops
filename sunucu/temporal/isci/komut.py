@@ -62,7 +62,7 @@ async def plane_baslat(a):
     import plane_akis
     from isci_calistir import plane_kuyrugu
 
-    hesaplar = kuyruk.hesaplari_dogrula(a.hesaplar.split(","))
+    hesaplar = kuyruk.plane_hesaplari(a.proje, a.hesaplar)
     c = await _istemci()
     ad = plane_kuyrugu(a.proje)
     h = await c.start_workflow(
@@ -151,7 +151,7 @@ def main(argv=None):
     s.add_argument("--ayrinti", action="store_true")
     s = alt.add_parser("plane-baslat", help="Plane projesinden iş alan kuyruğu başlatır")
     s.add_argument("--proje", required=True, choices=("idpass", "corecore"))
-    s.add_argument("--hesaplar", required=True)
+    s.add_argument("--hesaplar", help="idpass varsayılan olarak beş hesabı kullanır.")
     s.add_argument("--sinir", type=int, default=5)
     for ad in ("duraklat", "devam", "durdur", "yenile"):
         alt.add_parser(ad)

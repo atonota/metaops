@@ -1,4 +1,4 @@
-"""Activity: run one Claude agent for one task and read its result.
+"""Activity: run one agent for one task and read its result.
 
 Each task gets its own folder under TQ_CALISMA_KOK. The agent's full output
 goes to cikti.log there and the parsed result to sonuc.json.
@@ -10,6 +10,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import time
 
 from temporalio import activity
@@ -111,6 +112,16 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
     model = kuyruk.agy_modeli(hesap)
     if model:
         ortam, args, girdi = _agy_hazirla(istem, model)
+    elif hesap == kuyruk.IDPASS_CODEX:
+        ortam = {k: v for k, v in os.environ.items()
+                 if not k.startswith(("CLAUDE_", "ANTHROPIC_", "CODEX_", "TQ_"))}
+        args = [
+            os.path.join(EV, ".config/claude-denetim/codex-02.sh"),
+            # The CLI pairs automatic review with its workspace-write sandbox.
+            "exec", "--ephemeral", "--approve-for-me",
+            "--skip-git-repo-check", "-",
+        ]
+        girdi = istem
     else:
         ortam = dict(os.environ, CLAUDE_CONFIG_DIR=os.path.join(hesap_kok, hesap))
         args = [
@@ -135,11 +146,14 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
     ortam = {k:v for k,v in ortam.items() if not k.startswith(("TQ_TEMPORAL","TQ_NAMESPACE","TEMPORAL_"))}
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
-    with open(log_yolu, "w", encoding="utf-8") as log:
+    # Codex repeats the prompt and tool output on stderr. Neither is a result.
+    codex = hesap == kuyruk.IDPASS_CODEX
+    errors = tempfile.TemporaryFile() if codex else contextlib.nullcontext(subprocess.STDOUT)
+    with errors as err, open(log_yolu, "w", encoding="utf-8") as log:
         log.write("# %s hesap=%s basladi=%s\n" % (gorev["kimlik"], hesap, time.strftime("%Y-%m-%d %H:%M:%S")))
         log.flush()
         proc = subprocess.Popen(
-            args, cwd=klasor, env=ortam, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True
+            args, cwd=klasor, env=ortam, stdin=subprocess.PIPE, stdout=log, stderr=err, text=True
         )
         with open(pid_yolu, "w") as f:
             f.write(str(proc.pid))
@@ -157,6 +171,16 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
                 proc.wait()
                 break
             _kalp_atisi()
+        if codex and proc.returncode:
+            log.seek(0)
+            log.truncate()
+            log.write("# %s hesap=%s çıkış=%s\n" % (gorev["kimlik"], hesap, proc.returncode))
+            err.seek(max(0, err.tell() - 4096))
+            tail = err.read().decode("utf-8", "replace")
+            if kuyruk.AUTH_RE.search(tail):
+                log.write("\nnot logged in\n")
+            elif kuyruk.LIMIT_RE.search(tail):
+                log.write("\nusage limit reached\n")
     return proc.returncode
 
 
@@ -166,7 +190,7 @@ def ajan_calistir_yerel(gorev, hesap):
     proje = os.environ.get("TQ_PLANE_PROJE")
     if proje and urun.depo(gorev["kimlik"]) != "atonota/" + proje:
         raise ValueError("Bu işçi yalnız %s görevini çalıştırır." % proje)
-    kuyruk.hesaplari_dogrula([hesap])
+    kuyruk.hesaplari_dogrula([hesap], proje)
     claude = _ayar("TQ_CLAUDE_BIN", os.path.join(EV, ".local/bin/claude"))
     hesap_kok = _ayar("TQ_HESAP_KOK", os.path.join(EV, ".config/claude-denetim/accounts"))
     calisma_kok = _ayar("TQ_CALISMA_KOK", os.path.join(EV, "Developer/ajan-calisma/tq"))

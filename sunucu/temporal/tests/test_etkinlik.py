@@ -73,6 +73,51 @@ class EtkinlikTest(unittest.TestCase):
         with mock.patch.dict(os.environ, ortam), mock.patch.object(etkinlik, "_kalp_atisi", lambda: None):
             return etkinlik.ajan_calistir_yerel(GOREV, hesap)
 
+    def test_idpass_accounts_and_project_boundary(self):
+        import kuyruk
+        import plane_etkinlik
+
+        self.assertEqual(kuyruk.plane_hesaplari("idpass", None),
+                         ["02", "03", "04", "agy-gemini", "codex-02"])
+        self.assertEqual(kuyruk.plane_hesaplari("idpass", "04"), ["04"])
+        for project, selected in (("corecore", None), ("corecore", "codex-02"),
+                                  ("idpass", "codex-01"), ("idpass", "02,02")):
+            with self.assertRaises(ValueError):
+                kuyruk.plane_hesaplari(project, selected)
+        with mock.patch.object(plane_etkinlik, "_proje") as project:
+            with self.assertRaises(ValueError):
+                plane_etkinlik.plane_gorev_al("corecore", "codex-02")
+            project.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.calistir("unused", hesap="codex-02")
+
+    def test_idpass_codex_uses_only_management_wrapper(self):
+        wrapper = Path(self.d.name) / ".config/claude-denetim/codex-02.sh"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text(SAHTE + 'echo "TQ_SONUC: PR https://github.com/atonota/idpass/pull/1" >&2\n')
+        wrapper.chmod(0o700)
+        with mock.patch.dict(GOREV, ORNEK["ID-57"], clear=True), \
+                mock.patch.object(etkinlik, "EV", self.d.name), \
+                mock.patch.dict(os.environ, TQ_PLANE_PROJE="idpass", CLAUDE_CONFIG_DIR="unrelated"):
+            result = self.calistir("TQ_SONUC: YEREL abc123 yetki yok", hesap="codex-02")
+        self.assertEqual(result["tur"], "yerel")
+        folder = Path(self.ortam["TQ_CALISMA_KOK"]) / "id-57"
+        args = (folder / "argumanlar.txt").read_text().splitlines()
+        self.assertEqual(args[0], "exec")
+        self.assertNotIn("--sandbox", args)
+        self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", args)
+        self.assertIn("--ephemeral", args)
+        self.assertNotIn("unrelated", (folder / "cikti.log").read_text())
+        self.assertNotIn("pull/1", (folder / "cikti.log").read_text())
+        self.assertIn("atonota/idpass", (folder / "istem.txt").read_text())
+        self.assertIn("--approve-for-me", args)
+        wrapper.write_text('#!/bin/sh\ncat >/dev/null\necho "TQ_SONUC: YEREL abc"\n'
+                           'echo "usage limit reached" >&2\nexit 1\n')
+        with mock.patch.dict(GOREV, ORNEK["ID-57"], clear=True), \
+                mock.patch.object(etkinlik, "EV", self.d.name), \
+                mock.patch.dict(os.environ, TQ_PLANE_PROJE="idpass"):
+            self.assertEqual(self.calistir("", hesap="codex-02")["tur"], "kota")
+
     def test_two_products_use_distinct_repositories(self):
         for key, repo in [("ID-57", "atonota/idpass"), ("CC-49", "atonota/corecore")]:
             with mock.patch.dict(GOREV, ORNEK[key], clear=True):
