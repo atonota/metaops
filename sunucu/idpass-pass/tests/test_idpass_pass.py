@@ -60,6 +60,11 @@ class ComposeTest(unittest.TestCase):
                 if satir.strip().startswith(ad + ":"):
                     self.assertRegex(satir, r":\s*\$\{", satir)
 
+    def test_hatali_giris_bildirimi_gitmez(self):
+        # Hatalı giriş e-postası dışarıdan tetiklenebilir. E-posta kotasını tüketir.
+        self.assertIn("KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS: LOGIN_ERROR\n", COMPOSE)
+        self.assertNotIn("INCLUDE_EVENTS", COMPOSE)
+
 
 class CaddyTest(unittest.TestCase):
     def test_yalniz_genel_adrese_baglanir(self):
@@ -123,6 +128,30 @@ class SmtpBetikTest(unittest.TestCase):
         sil = self.DENE.index('delete "users/$id"')
         self.assertLess(gonder, sil)
         self.assertIn("|| sonuc=$?", self.DENE)
+
+
+class BildirimBetikTest(unittest.TestCase):
+    BETIK = (KOK / "bildirim-ac.sh").read_text(encoding="utf-8")
+
+    def test_once_hatali_giris_ayarini_ve_epostayi_denetler(self):
+        ayar = self.BETIK.index("KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS")
+        smtp = self.BETIK.index("smtpServer(host)")
+        yaz = self.BETIK.index("update realms/platform")
+        self.assertLess(ayar, yaz)
+        self.assertLess(smtp, yaz)
+        self.assertGreaterEqual(self.BETIK[:yaz].count("exit 1"), 2)
+
+    def test_var_olan_dinleyiciler_korunur(self):
+        self.assertIn('--fields eventsListeners', self.BETIK)
+        self.assertIn('(.eventsListeners // []) as $l', self.BETIK)
+        self.assertIn('$l + ["email"]', self.BETIK)
+        self.assertNotIn("eventsListeners=", self.BETIK)
+
+    def test_sunucuyu_yeniden_baslatmaz_ve_parola_yazmaz(self):
+        self.assertIn('KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"', self.BETIK)
+        self.assertNotIn("--password", self.BETIK)
+        for yasak in ("restart", "compose up", "compose down", "docker stop", "docker rm"):
+            self.assertNotIn(yasak, self.BETIK, yasak)
 
 
 if __name__ == "__main__":
