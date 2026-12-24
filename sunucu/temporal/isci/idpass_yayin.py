@@ -112,12 +112,25 @@ def claim(project, rows, port, active, done, receipt, pending=()):
             tmp.replace(reserved)
         if item["state"] == states["Todo"]:
             project.durum_yap(item["id"], "In Progress")
-        return {"plane_id": item["id"], "gorev": task}
+            item = project.istek("GET", project.yol + "/issues/" + row["id"] + "/")
+        if (item.get("id") != row["id"] or item.get("state") != states["In Progress"]
+                or item.get("external_source") != "idpass-release" or digest(item) != row["digest"]
+                or item.get("archived_at") or item.get("deleted_at") or not item.get("updated_at")):
+            return None
+        return {"plane_id": item["id"], "gorev": task, "plane_rev": item["updated_at"]}
     return None
 
 
 def result(project, uid, outcome, account):
     # A PR, a local test or a simulated environment cannot sign off a release gate.
+    # A reviewer may have accepted or reassigned the item while the worker was busy.
+    working = project.durumlar()["In Progress"]
+    item = project.istek("GET", f"{project.yol}/issues/{uid}/")
+    if (item.get("id") != uid or item.get("external_source") != "idpass-release"
+            or item.get("state") != working or item.get("archived_at") or item.get("deleted_at")):
+        return
+    if "plane_rev" in outcome and item.get("updated_at") != outcome["plane_rev"]:
+        return
     kind = outcome["tur"]
     if kind in ("kota", "giris"):
         project.durum_yap(uid, "Todo")

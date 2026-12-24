@@ -141,6 +141,8 @@ class PlaneAkisi:
                 retry_policy=RetryPolicy(maximum_attempts=2))
         except ActivityError as e:
             sonuc = {"tur": "hata", "ayrinti": "etkinlik hatası: %s" % (e.cause or e)}
+        if "plane_rev" in alinan:
+            sonuc = dict(sonuc, plane_rev=alinan["plane_rev"])
         try:
             await workflow.execute_activity(
                 "plane_sonuc_yaz", args=[self.proje, alinan["plane_id"], sonuc, hesap],

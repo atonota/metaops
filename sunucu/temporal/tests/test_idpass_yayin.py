@@ -23,8 +23,10 @@ class YayinTest(unittest.TestCase):
         self.receipt = os.path.join(self.temp.name, "claim")
 
     def test_claim_and_retry(self):
-        self.p.istek.side_effect = [self.item, dict(self.item, state="i")]
+        claimed = dict(self.item, state="i", updated_at="r1")
+        self.p.istek.side_effect = [self.item, claimed, claimed]
         task = y.claim(self.p, [self.row], 7233, [], [], self.receipt)
+        self.assertEqual(task["plane_rev"], "r1")
         self.assertEqual(task["gorev"]["dal"], "task/id-p222")
         self.assertEqual(task, y.claim(self.p, [self.row], 7233, [], [], self.receipt))
         self.p.durum_yap.assert_called_once_with("u", "In Progress")
@@ -52,7 +54,27 @@ class YayinTest(unittest.TestCase):
         self.assertIsNone(y.claim(self.p, [self.row], 7233, [], [], self.receipt, {"a"}))
         self.p.istek.assert_not_called()
 
+    def test_late_result_preserves_external_decision(self):
+        for change in (dict(state="done"), dict(state="t"), dict(external_source="other", state="i"),
+                       dict(id="other", state="i"), dict(archived_at="archived", state="i"),
+                       dict(deleted_at="deleted", state="i")):
+            self.p.istek.return_value = dict(self.item, **change)
+            for kind in ("hata", "kota", "engel", "giris", "pr"):
+                y.result(self.p, "u", {"tur":kind, "ayrinti":"not a url"}, "02")
+        self.p.durum_yap.assert_not_called()
+        self.p.baglanti.assert_not_called()
+        self.p.yorum.assert_not_called()
+
+    def test_older_attempt_cannot_block_reopened_item(self):
+        self.p.istek.return_value = dict(self.item, state="i", updated_at="r2")
+        y.result(self.p, "u", {"tur":"hata", "plane_rev":"r1"}, "02")
+        self.p.durum_yap.assert_not_called()
+        self.p.yorum.assert_not_called()
+        y.result(self.p, "u", {"tur":"hata", "plane_rev":"r2"}, "02")
+        self.p.durum_yap.assert_called_once_with("u", "Engelli")
+
     def test_error_not_left_running(self):
+        self.p.istek.return_value = dict(self.item, state="i")
         y.result(self.p, "u", {"tur":"hata", "ayrinti":"secret"}, "02")
         self.p.durum_yap.assert_called_once_with("u", "Engelli")
         self.assertNotIn("secret", self.p.yorum.call_args.args[1])
@@ -63,6 +85,7 @@ class YayinTest(unittest.TestCase):
             kuyruk.hesaplari_dogrula(["06"],"corecore")
 
     def test_no_automatic_acceptance(self):
+        self.p.istek.return_value = dict(self.item, state="i")
         for kind in ("gereksiz","pr"):
             y.result(self.p,"u",{"tur":kind,"ayrinti":"not a url"},"02")
         self.p.durum_yap.assert_not_called()
