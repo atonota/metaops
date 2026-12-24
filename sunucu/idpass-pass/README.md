@@ -25,6 +25,7 @@ Uygulamalar şu belgeyi okur: `https://pass.idpass.dev/realms/platform/.well-kno
 | `smtp-ayarla.sh` | E-posta ayarını canlı realm'e yazar. | `/opt/idpass-pass/` |
 | `smtp-dene.sh` | Bir deneme e-postası gönderir. | `/opt/idpass-pass/` |
 | `kayit-ac.sh` | Kaydı ve parola sıfırlamayı açar. | `/opt/idpass-pass/` |
+| `bildirim-ac.sh` | Güvenlik bildirimi e-postalarını açar. | `/opt/idpass-pass/` |
 
 Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platform` olur.
 
@@ -38,6 +39,7 @@ Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platfor
 - Realm dosyasında kayıt ve parola sıfırlama kapalı başlar. Yeni kurulum e-postasız açılırsa bu iki özellik çalışmaz.
 - Canlı sunucuda kayıt ve parola sıfırlama açıktır. Bu ayarı `kayit-ac.sh` yaptı.
 - Kayıt formunda parola alanı yoktur. Kullanıcı önce e-postasını doğrular, sonra parolasını belirler.
+- Canlı sunucuda güvenlik bildirimi e-postaları açıktır. Hatalı giriş e-postası kapalıdır.
 - E-posta anahtarı yalnız `idpass.dev` adından gönderim yapabilir. Anahtar başka bir iş yapamaz.
 - Parolalar yalnız sunucudaki `secret.env` dosyasında durur. Bu dosya depoya girmez.
 
@@ -87,6 +89,34 @@ Betikler Keycloak'ı yeniden başlatmaz. Anahtarı değiştirmek için 2. ve 3. 
 E-posta çalışınca kaydı ve parola sıfırlamayı açın: `sudo /opt/idpass-pass/kayit-ac.sh`
 
 Betik önce e-posta ayarını denetler. E-posta ayarı yoksa betik hiçbir şeyi değiştirmez.
+
+### Güvenlik bildirimi e-postaları
+
+Keycloak bazı değişikliklerde kullanıcıya e-posta gönderir. Bu e-postaya güvenlik bildirimi denir. Kullanıcı bu e-postayla tanımadığı bir değişikliği fark eder.
+
+Şu değişiklikler e-posta gönderir:
+
+| Olay | Ne zaman olur? |
+| --- | --- |
+| `UPDATE_PASSWORD` | Kullanıcı parolasını değiştirir. |
+| `UPDATE_TOTP` | Kullanıcı doğrulama uygulaması ekler. |
+| `REMOVE_TOTP` | Kullanıcı doğrulama uygulamasını kaldırır. |
+| `UPDATE_CREDENTIAL` | Kullanıcı bir giriş yöntemini değiştirir. Örneğin geçiş anahtarı ekler. |
+| `REMOVE_CREDENTIAL` | Kullanıcı bir giriş yöntemini kaldırır. |
+
+Doğrulama uygulaması, giriş için tek kullanımlık kod üreten telefon uygulamasıdır.
+
+Hatalı giriş e-postası (`LOGIN_ERROR`) gönderilmez. Bu e-postayı dışarıdan biri tetikleyebilir. Kaba kuvvet koruması art arda girilen yanlış parolayı durdurur. Bu koruma hesabı 5 yanlış parolada 5 ile 15 dakika kilitler. Kilit açılınca deneme yeniden başlar. Böylece bir hesap için günde yaklaşık 1.000 e-posta gidebilir. Resend'in ücretsiz planı günde 100 e-posta gönderir. Kota biterse doğrulama e-postaları da gitmez.
+
+Bu kuralı `compose.yaml` içindeki `KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS` ayarı koyar. Ayar Keycloak açılırken okunur.
+
+Bildirimleri şu adımlarla açın:
+
+1. `compose.yaml` dosyasını sunucuya kopyalayın.
+2. Yalnız Keycloak'ı yeniden açın: `docker compose --project-directory /opt/idpass-pass up -d --no-deps keycloak`
+3. Bildirimleri açın: `sudo /opt/idpass-pass/bildirim-ac.sh`
+
+Betik önce ayarı ve e-posta ayarını denetler. Biri eksikse betik hiçbir şeyi değiştirmez. Betik var olan olay dinleyicilerini korur. Olay dinleyicisi, Keycloak'ın her olayda çalıştırdığı eklentidir.
 
 ## Kurulum
 
@@ -170,5 +200,5 @@ Yeni bir sürüme geçiş bozulursa eski imaja dönün:
 ## Açık işler
 
 - Gerçek bir kullanıcıyla giriş henüz denenmedi. Canlı sayfaya parolayı yalnız kullanıcının kendisi yazar.
-- Keycloak `email` olay dinleyicisi kapalı. Bu yüzden güvenlik bildirimi e-postaları gitmez.
+- Güvenlik bildirimi e-postası gerçek bir değişiklikle henüz denenmedi. Kullanıcı parolasını değiştirince e-posta gelmelidir.
 - Bu klasörün testi metaops CI'ına eklenmedi. CI dosyası SecOps onayı ister.
