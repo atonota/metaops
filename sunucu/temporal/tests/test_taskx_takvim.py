@@ -41,7 +41,7 @@ ARSIV = [{"kimlik": "CC-01", "proje": "corecore", "bitti": "2026-12-21T12:00:00+
 
 
 def olaylar():
-    return taskx.bitis_olaylari(PLANE, ARSIV) + taskx.pr_olaylari(PULLS)
+    return taskx.bitis_olaylari(PLANE, ARSIV)
 
 
 class Ad(unittest.TestCase):
@@ -70,7 +70,7 @@ class Ad(unittest.TestCase):
 
 class Olaylar(unittest.TestCase):
     def test_only_task_branches_count(self):
-        urller = [o.get("url") for o in taskx.pr_olaylari(PULLS)]
+        urller = [o["url"] for o in taskx.pull_haritasi(PULLS).values()]
         self.assertNotIn("https://github.com/atonota/idpass/pull/95", urller)
 
     def test_fix_branch_counts_for_its_task(self):
@@ -78,15 +78,13 @@ class Olaylar(unittest.TestCase):
               "created_at": "2026-12-23T08:00:00Z", "closed_at": "2026-12-23T17:00:00Z",
               "merged_at": "2026-12-23T17:00:00Z", "title": "Ayarları ayır (CC-57)",
               "base": {"ref": "main"}, "head": {"ref": "fix/cc-57-ayarlar"}}
-        self.assertEqual({o["kimlik"] for o in taskx.pr_olaylari([pr])}, {"CC-57"})
+        self.assertEqual(set(taskx.pull_haritasi([pr])), {"CC-57"})
 
-    def test_merged_pr_gives_opened_and_merged(self):
-        turler = sorted(o["tur"] for o in taskx.pr_olaylari(PULLS) if o["kimlik"] == "CC-02")
-        self.assertEqual(turler, ["acildi", "birlesti"])
+    def test_merged_pr_still_updates_product_status(self):
+        self.assertEqual(taskx.pull_haritasi(PULLS)["CC-02"]["kod"], "birlesti")
 
     def test_closed_pr_is_not_merged(self):
-        turler = sorted(o["tur"] for o in taskx.pr_olaylari(PULLS) if o["kimlik"] == "ID-88")
-        self.assertEqual(turler, ["acildi", "kapandi"])
+        self.assertEqual(taskx.pull_haritasi(PULLS)["ID-88"]["kod"], "kapandi")
 
     def test_done_and_archived_tasks_give_finished_events(self):
         bitti = {o["kimlik"]: o["proje"] for o in taskx.bitis_olaylari(PLANE, ARSIV)}
@@ -102,15 +100,13 @@ class Takvim(unittest.TestCase):
 
     def test_days_use_turkish_time(self):
         self.assertIn("2026-12-23", self.t["gunler"])
-        acilan = self.t["gunler"]["2026-12-23"]["corecore"]["acildi"]
-        self.assertIn("CC-10", [k for k, _ in acilan])
+        item = dict(PLANE["idpass"]["ID-88"], bitti="2026-12-22T21:30:00Z")
+        tasks = taskx.bitis_olaylari({"idpass": {"ID-88": item}}, [])
+        self.assertEqual(taskx.takvim_verisi(tasks, SIMDI)["gunler"], {"2026-12-23": {"idpass": {"ID-88"}}})
 
     def test_counts_per_project_and_day(self):
-        g = self.t["gunler"]["2026-12-23"]
-        self.assertEqual([k for k, _ in g["corecore"]["birlesti"]], ["CC-02"])
-        self.assertEqual([k for k, _ in g["corecore"]["bitti"]], ["CC-02"])
-        self.assertEqual([k for k, _ in g["idpass"]["kapandi"]], ["ID-88"])
-        self.assertEqual([k for k, _ in self.t["gunler"]["2026-12-21"]["corecore"]["bitti"]], ["CC-01"])
+        self.assertEqual(self.t["gunler"]["2026-12-23"], {"corecore": {"CC-02"}})
+        self.assertEqual(self.t["gunler"]["2026-12-21"], {"corecore": {"CC-01"}})
 
     def test_months_are_newest_first(self):
         self.assertEqual(self.t["aylar"][0], (2026, 12))
@@ -129,18 +125,54 @@ class TakvimSayfasi(unittest.TestCase):
         self.assertIn('aria-controls="liste-gun-2026-12-23"', self.html)
         self.assertIn('id="liste-gun-2026-12-23"', self.html)
 
-    def test_day_list_tells_how_many_tasks_left_plane(self):
-        gun = re.search(r'<dialog id="liste-gun-2026-12-23".*?</dialog>', self.html, re.S).group(0)
-        self.assertIn("Plane'de açık görev 1 azaldı.", gun)
-        self.assertIn('href="https://github.com/atonota/corecore/pull/20"', gun)
-        self.assertIn("ID-88", gun)
+    def test_day_and_month_show_only_plane_tasks(self):
+        calendar = self.html.split('<section class="takvim"', 1)[1].split('<section class="proje"', 1)[0]
+        day = re.search(r'<dialog id="liste-gun-2026-12-23".*?</dialog>', calendar, re.S).group(0)
+        self.assertIn("CC-02", day)
+        self.assertNotIn("ID-88", day)
+        self.assertNotIn("PR", calendar)
+        self.assertIn("23 Aralık 2026 Çarşamba: 1 görev bitti.", calendar)
+        self.assertIn("<b>corecore:</b> 2 görev bitti.", calendar)
+        self.assertIn("<b>idpass:</b> 1 görev bitti.", calendar)
+        self.assertEqual(re.findall(r'class="gun-sayi">(\d+)<', calendar), ["1", "1", "1"])
 
     def test_day_without_events_is_not_a_button(self):
         self.assertNotIn('aria-controls="liste-gun-2026-12-05"', self.html)
 
-    def test_day_label_keeps_pr_in_capitals(self):
-        self.assertIn("1 PR birleşti", self.html)
-        self.assertNotIn(" pr ", self.html)
+    def test_current_state_overrides_stale_archive_and_reopened_items(self):
+        old = [dict(ARSIV[0], kimlik=k) for k in ("CC-02", "CC-13", "CC-01", "CC-01")]
+        done = taskx.bitis_olaylari(PLANE, old)
+        self.assertEqual(sorted(o["kimlik"] for o in done), ["CC-01", "CC-02", "ID-88"])
+        self.assertEqual(next(o["an"] for o in done if o["kimlik"] == "CC-02"), PLANE["corecore"]["CC-02"]["bitti"])
+
+    def test_release_item_keeps_its_label_and_turkish_completion_day(self):
+        item = dict(PLANE["idpass"]["ID-88"], yayin="IP-B21", bitti="2026-12-22T21:01:00Z")
+        daily = taskx.bitis_olaylari({"idpass": {"ID-P233": item}}, [])
+        calendar = taskx.takvim_html(taskx.takvim_verisi(daily, SIMDI), {"ID-P233": "IP-B21 Giriş kaydı"})
+        self.assertIn("23 Aralık 2026 Çarşamba: 1 görev bitti.", calendar)
+        self.assertIn("IP-B21", calendar)
+        self.assertIn("Giriş kaydı", calendar)
+
+    def test_shared_release_label_does_not_merge_distinct_plane_items(self):
+        done = dict(PLANE["idpass"]["ID-88"], yayin="IP-B21")
+        for a, b in ((done, dict(done, durum="Todo")), (dict(done, durum="Todo"), done)):
+            tasks = {"ID-P233": a, "ID-P234": b}
+            finished = taskx.bitis_olaylari({"idpass": tasks}, [])
+            self.assertEqual([row["kimlik"] for row in finished], [k for k, v in tasks.items() if v == done])
+
+    def test_real_page_does_not_add_pr_only_days(self):
+        from unittest.mock import patch
+        item = dict(PLANE["idpass"]["ID-88"], yayin="IP-B21")
+        with patch.dict(os.environ, TQ_KUYRUKLAR="[]"), patch.object(taskx, "_onayli", return_value=[]), \
+                patch.object(taskx, "_arsiv", return_value=[]), \
+                patch.object(taskx, "_plane_oku", return_value=({"corecore": {}, "idpass": {"ID-P233": item}}, [])), \
+                patch.object(taskx, "_pull_oku", return_value=(taskx.pull_haritasi(PULLS), None)):
+            page = taskx.plane_govdesi(SIMDI)
+        self.assertNotIn('aria-controls="liste-gun-2026-12-23"', page)
+        dialog = re.search(r'<dialog id="liste-gun-2026-12-22".*?</dialog>', page, re.S).group(0)
+        self.assertIn("ID-P233", dialog)
+        self.assertIn("IP-B21", dialog)
+        self.assertIn("Giriş kaydı", dialog)
 
     def test_today_is_marked(self):
         self.assertIn('aria-current="date"', self.html)

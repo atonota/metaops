@@ -1233,7 +1233,7 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
         for kimlik, i in isler.items():
             if ad == "idpass" and i.get("yayin"):
                 pr = prler.get(kimlik) or prler.get(i["yayin"]) or {}
-                yayin.append(_yayin_maddesi(i, calisan.get(kimlik), pr))
+                yayin.append(dict(_yayin_maddesi(i, calisan.get(kimlik), pr), plane_kimlik=kimlik))
                 continue
             if kimlik not in kaynak:
                 kaynak[kimlik] = {"baslik": i.get("baslik") or "", "asama": i.get("asama") or ""}
@@ -1370,15 +1370,6 @@ def _seviye(s, simdi):
 
 GUN_KISA = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 # Key, list title, colour, icon, legend label.
-TAKVIM_TURLERI = (
-    ("bitti", "Biten görevler", "nane", "check-circle", "Görev bitti"),
-    ("birlesti", "Birleşen PR'lar", "gok", "git-merge", "PR birleşti"),
-    ("kapandi", "Birleşmeden kapanan PR'lar", "gul", "x-circle", "PR kapandı"),
-    ("acildi", "Açılan PR'lar", "lavanta", "git-pull-request", "PR açıldı"),
-)
-
-
-TAKVIM_CUMLESI = {"bitti": "görev bitti", "birlesti": "PR birleşti", "kapandi": "PR kapandı", "acildi": "PR açıldı"}
 
 
 def _proje_adi(kimlik):
@@ -1388,55 +1379,29 @@ def _proje_adi(kimlik):
     return None
 
 
-def pr_olaylari(pulls):
-    """Opened, merged and closed events of the task PRs."""
-    olaylar = []
-    for p in pulls or []:
-        url = p.get("html_url") or ""
-        if not GITHUB_RE.fullmatch(url):
-            continue
-        kimlikler = _pr_kimlikleri(p, url)
-        if not kimlikler:
-            continue
-        # One calendar event per PR, even if the change delivers several tasks.
-        ortak = {"kimlik": ", ".join(kimlikler), "proje": _proje_adi(kimlikler[0]), "url": url}
-        if p.get("created_at"):
-            olaylar.append(dict(ortak, tur="acildi", an=p["created_at"]))
-        if p.get("merged_at"):
-            olaylar.append(dict(ortak, tur="birlesti", an=p["merged_at"]))
-        elif p.get("closed_at"):
-            olaylar.append(dict(ortak, tur="kapandi", an=p["closed_at"]))
-    return olaylar
-
-
 def bitis_olaylari(plane, arsiv):
-    """Tasks that reached "Done" in Plane, from the open list and the archive file."""
-    olaylar = []
-    for ad, isler in (plane or {}).items():
-        for kimlik, i in (isler or {}).items():
-            if i.get("durum") == "Done" and i.get("bitti"):
-                olaylar.append({"kimlik": kimlik, "proje": ad, "tur": "bitti", "an": i["bitti"], "url": ""})
+    """Current Plane state takes precedence over an older archive, including after reopening."""
+    bitisler = {}
     for a in arsiv or []:
         kimlik = a.get("kimlik")
         proje = a.get("proje") or _proje_adi(kimlik)
         if kimlik and a.get("bitti") and proje in (p[0] for p in PROJELER):
-            olaylar.append({"kimlik": kimlik, "proje": proje, "tur": "bitti", "an": a["bitti"], "url": ""})
-    return olaylar
+            bitisler[proje, kimlik] = a["bitti"]
+    for ad, isler in (plane or {}).items():
+        for kimlik, i in (isler or {}).items():
+            bitisler[ad, kimlik] = i.get("bitti") if i.get("durum") == "Done" else None
+    return [{"proje": ad, "kimlik": kimlik, "an": an}
+            for (ad, kimlik), an in bitisler.items() if an]
 
 
-def takvim_verisi(olaylar, simdi):
+def takvim_verisi(bitisler, simdi):
     gunler = {}
-    for o in olaylar or []:
-        an = _zaman_oku(o.get("an"))
-        if an is None or not o.get("proje"):
+    for o in bitisler:
+        an = _zaman_oku(o["an"])
+        if an is None:
             continue
         gun = an.astimezone(TR).date().isoformat()
-        proje = gunler.setdefault(gun, {}).setdefault(o["proje"], {t[0]: [] for t in TAKVIM_TURLERI})
-        proje[o["tur"]].append((o["kimlik"], o.get("url") or ""))
-    for proje_gunu in gunler.values():
-        for liste in proje_gunu.values():
-            for tur in liste:
-                liste[tur] = sorted(set(liste[tur]), key=lambda x: _kimlik_sirasi(x[0]))
+        gunler.setdefault(gun, {}).setdefault(o["proje"], set()).add(o["kimlik"])
     bugun = simdi.astimezone(TR).date()
     aylar = {(bugun.year, bugun.month)} | {(int(g[:4]), int(g[5:7])) for g in gunler}
     return {"gunler": gunler, "aylar": sorted(aylar, reverse=True), "bugun": bugun.isoformat()}
@@ -1446,44 +1411,20 @@ def gun_yaz(gun):
     return "%d %s %d %s" % (gun.day, AYLAR[gun.month - 1], gun.year, GUNLER[gun.weekday()])
 
 
-def _gun_sayilari(gun_verisi):
-    sayilar = {t[0]: 0 for t in TAKVIM_TURLERI}
-    for liste in gun_verisi.values():
-        for tur, ogeler in liste.items():
-            sayilar[tur] += len(ogeler)
-    return sayilar
-
-
-def _sayi_cumlesi(sayilar):
-    parcalar = ["%d %s" % (sayilar[t[0]], TAKVIM_CUMLESI[t[0]]) for t in TAKVIM_TURLERI if sayilar.get(t[0])]
-    return ", ".join(parcalar) + "." if parcalar else "Kayıt yok."
-
-
 def _gun_penceresi(gun, gun_verisi, basliklar):
     govde = []
     for ad, _, _ in PROJELER:
         liste = gun_verisi.get(ad)
         if not liste:
             continue
-        azalan = len(liste["bitti"])
         govde.append("<h3>%s%s</h3>" % (ikon("cpu"), _e(ad)))
-        govde.append("<p><b>%s</b></p>" % (
-            "Plane'de açık görev %d azaldı." % azalan if azalan else "Plane'de açık görev azalmadı."))
-        for tur, baslik, renk, ikon_adi, _ in TAKVIM_TURLERI:
-            ogeler = liste[tur]
-            if not ogeler:
-                continue
-            satirlar = []
-            for kimlik, url in ogeler:
-                baglanti = ('<a href="%s">PR\'ı aç%s</a>' % (_e(url), ikon("arrow-square-out"))
-                            if url and GITHUB_RE.fullmatch(url) else "")
-                b = basliklar.get(kimlik)
-                satirlar.append(
-                    '<li>%s<div class="govde"><div><span class="kimlik">%s</span>%s</div>%s</div></li>'
-                    % (ikon(ikon_adi), _e(kimlik), (" " + _e(b)) if b else "",
-                       ('<div class="satir">%s</div>' % baglanti) if baglanti else ""))
-            govde.append('<p class="tur-baslik"><span class="kart-ikon pastel-%s">%s</span>%s: %d</p>'
-                         '<ul class="liste">%s</ul>' % (renk, ikon(ikon_adi), _e(baslik), len(ogeler), "".join(satirlar)))
+        govde.append("<p><b>Plane’de %d görev bitti.</b></p>" % len(liste))
+        govde.append('<ul class="liste">')
+        for kimlik in sorted(liste, key=_kimlik_sirasi):
+            govde.append(
+                '<li>%s<div class="govde"><span class="kimlik">%s</span> %s</div></li>'
+                % (ikon("check-circle"), _e(kimlik), _e(basliklar.get(kimlik) or "")))
+        govde.append("</ul>")
     kimlik = "liste-gun-" + gun.isoformat()
     return (
         '<dialog id="%s" class="pencere" aria-labelledby="%s-baslik">'
@@ -1504,7 +1445,7 @@ def _ay(yil, ay, takvim, basliklar):
     hucreler = ['<li class="gun-adi" aria-hidden="true">%s</li>' % g for g in GUN_KISA]
     hucreler += ['<li class="bos-gun" aria-hidden="true"></li>'] * ilk.weekday()
     pencereler = []
-    ay_toplam = {ad: {t[0]: 0 for t in TAKVIM_TURLERI} for ad, _, _ in PROJELER}
+    ay_toplam = {ad: 0 for ad, _, _ in PROJELER}
     for n in range(1, son + 1):
         gun = date(yil, ay, n)
         veri = takvim["gunler"].get(gun.isoformat())
@@ -1514,19 +1455,16 @@ def _ay(yil, ay, takvim, basliklar):
             hucreler.append('<li><span class="%s"%s><span class="gun-no">%d</span></span></li>' % (sinif, bugun, n))
             continue
         for ad, liste in veri.items():
-            for tur, ogeler in liste.items():
-                ay_toplam[ad][tur] += len(ogeler)
-        sayilar = _gun_sayilari(veri)
-        noktalar = "".join('<span class="nokta serit-%s"></span>' % t[2] for t in TAKVIM_TURLERI if sayilar[t[0]])
+            ay_toplam[ad] += len(liste)
+        toplam = sum(len(liste) for liste in veri.values())
         hucreler.append(
             '<li><button type="button" class="%s" aria-haspopup="dialog" aria-controls="liste-gun-%s"%s '
-            'aria-label="%s: %s"><span class="gun-no">%d</span><span class="noktalar">%s</span>'
+            'aria-label="%s: %d görev bitti."><span class="gun-no">%d</span>'
             '<span class="gun-sayi">%d</span></button></li>'
-            % (sinif, gun.isoformat(), bugun, _e(gun_yaz(gun)), _e(_sayi_cumlesi(sayilar)), n, noktalar,
-               sum(sayilar.values())))
+            % (sinif, gun.isoformat(), bugun, _e(gun_yaz(gun)), toplam, n, toplam))
         pencereler.append(_gun_penceresi(gun, veri, basliklar))
     ozet = "".join(
-        "<li><b>%s:</b> %s</li>" % (_e(ad), _e(_sayi_cumlesi(ay_toplam[ad]))) for ad, _, _ in PROJELER
+        "<li><b>%s:</b> %d görev bitti.</li>" % (_e(ad), toplam) for ad, toplam in ay_toplam.items()
     )
     return (
         '<ol class="gunler">%s</ol><ul class="ay-ozet">%s</ul>' % ("".join(hucreler), ozet),
@@ -1537,12 +1475,8 @@ def _ay(yil, ay, takvim, basliklar):
 def takvim_html(takvim, basliklar):
     p = ['<section class="takvim" aria-labelledby="takvim-baslik">'
          '<h2 id="takvim-baslik">%sTakvim</h2>'
-         "<p>Bir güne dokunun. O gün biten görevler ve PR'lar açılır. "
-         "Gün sayısı o günkü bütün kayıtların toplamıdır.</p>"
-         '<ul class="lejant takvim-lejant">%s</ul>'
-         % (ikon("calendar-dots"), "".join(
-             '<li><span class="renk serit-%s" aria-hidden="true"></span><span class="ad">%s</span></li>' % (t[2], _e(t[4]))
-             for t in TAKVIM_TURLERI))]
+         "<p>Tarihin altındaki sayı, o gün Plane’de biten görevlerin toplamıdır. "
+         "Görevleri her ürün için ayrı görmek isterseniz güne dokunun.</p>" % ikon("calendar-dots")]
     pencereler = []
     for i, (yil, ay) in enumerate(takvim["aylar"]):
         izgara, pen = _ay(yil, ay, takvim, basliklar)
@@ -1630,6 +1564,9 @@ def plane_sayfa(ozet, simdi):
     )
     if ozet.get("takvim"):
         basliklar = {g["kimlik"]: g["baslik"] for pr in ozet["projeler"] for g in pr["gorevler"]}
+        for pr in ozet["projeler"]:
+            for g in pr.get("yayin", []):
+                basliklar[g["plane_kimlik"]] = "%s %s" % (g["kimlik"], g["baslik"])
         p.append(takvim_html(ozet["takvim"], basliklar))
     for pr in ozet["projeler"]:
         p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
@@ -1706,7 +1643,6 @@ CSS += """
 .logo-yazi span { color: var(--koyu-gok); }
 .takvim { margin-top: var(--bosluk-4); }
 .takvim h3 { margin-top: var(--bosluk-3); }
-.takvim-lejant { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
 .gunler { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px; }
 .gun-adi { text-align: center; font-size: var(--boy-kucuk); color: var(--soluk); font-weight: 600; }
@@ -1723,14 +1659,11 @@ button.gun:focus { outline: none; }
 @media (forced-colors: active) { [data-klavye] button.gun:focus-visible { outline: 2px solid CanvasText; } }
 .gun.bugun { background: var(--pastel-limon); font-weight: 700; }
 .gun-no { font-size: var(--boy-govde); line-height: 1.2; }
-.noktalar { display: flex; gap: 2px; min-height: 6px; }
-.nokta { width: 6px; height: 6px; border-radius: var(--yaricap-hap); }
-.gun-sayi { font-size: var(--boy-kucuk); color: var(--soluk); line-height: 1.2; }
+.gun-sayi { margin-top: auto; font-size: var(--boy-kucuk); color: var(--soluk); line-height: 1.2; }
 .ay-ozet { margin: var(--bosluk-2) 0 0; padding-left: var(--bosluk-3); }
 .takvim .gunler { max-width: 36rem; }
 .ay { margin-top: var(--bosluk-2); }
 .ay summary { min-height: var(--boy-dokunma); font-weight: 600; }
-.tur-baslik { display: flex; align-items: center; gap: var(--bosluk-1); font-weight: 600; margin: var(--bosluk-2) 0 var(--bosluk-1); }
 .pencere-govde h3 { display: flex; align-items: center; gap: var(--bosluk-1); margin-top: var(--bosluk-3); }
 .pencere-govde h3:first-child { margin-top: var(--bosluk-1); }
 @media (prefers-reduced-motion: reduce) {
@@ -1874,7 +1807,7 @@ def _pull_oku():
     """Task PRs of both repositories. The first read takes every page; later reads stop at known PRs."""
     with _PULL_KILIT:
         if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
-            return pull_haritasi(_PULL["pulls"].values()), None, list(_PULL["pulls"].values())
+            return pull_haritasi(_PULL["pulls"].values()), None
         hata = None
         for depo in os.environ.get("TQ_DEPOLAR", "atonota/corecore,atonota/idpass").split(","):
             son = _PULL["son"].get(depo)
@@ -1901,7 +1834,7 @@ def _pull_oku():
                 hata = "GitHub okunamadı. PR durumları eksik olabilir. Neden: %s" % hata_metni(e)
                 print(hata, file=sys.stderr, flush=True)
         _PULL["zaman"] = time.time()
-        return pull_haritasi(_PULL["pulls"].values()), hata, list(_PULL["pulls"].values())
+        return pull_haritasi(_PULL["pulls"].values()), hata
 
 
 async def _bir_kuyruk(adres, akis):
@@ -1956,10 +1889,10 @@ def plane_govdesi(simdi):
     ayar = json.loads(os.environ["TQ_KUYRUKLAR"])
     kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
     plane, hatalar = _plane_oku()
-    prler, gh_hata, pulls = _pull_oku()
+    prler, gh_hata = _pull_oku()
     ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler)
     ozet["hatalar"] = list(hatalar) + ([gh_hata] if gh_hata else [])
-    ozet["takvim"] = takvim_verisi(bitis_olaylari(plane, _arsiv()) + pr_olaylari(pulls), simdi)
+    ozet["takvim"] = takvim_verisi(bitis_olaylari(plane, _arsiv()), simdi)
     return plane_sayfa(ozet, simdi)
 
 

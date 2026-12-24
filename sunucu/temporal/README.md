@@ -224,10 +224,10 @@ Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
 TaskX ayın takvimini gösterir. Bir güne dokunulunca o günün listesi açılır.
 
 - Liste her ürün için ayrı bölüm gösterir.
-- Bölümde Plane'de biten görevler vardır. "Plane'de açık görev 5 azaldı" cümlesi bu görevlerin sayısıdır.
-- Bölümde o gün açılan, birleşen ve birleşmeden kapanan PR'lar da vardır.
-- Günler Türkiye saatine göre ayrılır.
-- Takvim yalnız `task/` ile başlayan dallardaki PR'ları sayar.
+- Her günün sayısı, o gün Plane’de biten görevleri gösterir.
+- Takvim her görevi bir kez sayar. PR işlemleri sayıyı değiştirmez.
+- Plane bir görevi yeniden açarsa takvim eski bitiş kaydını saymaz.
+- Takvim günleri Türkiye saatine göre ayırır.
 
 Plane'in açık API'si arşivdeki görevleri vermez. Bu yüzden arşiv ayrı bir dosyadan okunur. Görev arşivledikten sonra `b3d` üzerinde şu komutu çalıştırın:
 

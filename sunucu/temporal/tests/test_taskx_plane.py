@@ -108,7 +108,7 @@ class PullHaritasi(unittest.TestCase):
             self.assertEqual(taskx.pull_haritasi([dict(pr, merged_at=None)]), {})
             self.assertEqual(taskx.pull_haritasi([dict(pr, base={"ref": "release"})]), {})
             self.assertEqual(taskx.pull_haritasi([pr]), {k: {"kod": "birlesti", "url": url} for k in tasks})
-            self.assertEqual([e["kimlik"] for e in taskx.pr_olaylari([pr])], [", ".join(tasks)])
+            self.assertEqual(list(taskx.pull_haritasi([pr])), tasks)
 
     def test_idpass_form_branch_requires_idpass_and_main(self):
         url = "https://github.com/atonota/idpass/pull/162"
