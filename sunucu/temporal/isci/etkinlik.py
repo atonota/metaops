@@ -39,7 +39,55 @@ def _iptal_mi():
         return False
 
 
-def _agy_hazirla(istem, model):
+def _agy_kimlik(agy, ev):
+    try:
+        result = subprocess.run(
+            [agy, "login", "--status"], env=dict(os.environ, HOME=ev),
+            capture_output=True, text=True, check=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"^Signed in as (\S+@\S+) ", result.stdout, re.M)
+    return match[1].casefold() if match else None
+
+
+def _agy_ev(ikinci=False, *, idpass=False):
+    ev = _ayar("TQ_AGY_EV", os.path.join(EV, ".config/claude-denetim/agy-hesaplar/yonetim"))
+    root = os.path.dirname(os.path.normpath(ev))
+    diger = os.path.join(root, "idpass-ikinci")
+    kimlikler = os.path.join(root, "idpass-hesaplar.txt")
+    if not ikinci:
+        if not idpass and os.environ.get("TQ_PLANE_PROJE") != "idpass":
+            return ev
+        if not os.path.lexists(kimlikler) and not os.path.lexists(diger):
+            return ev
+    elif not os.path.isdir(diger) or os.path.realpath(ev) == os.path.realpath(diger):
+        return None
+    try:
+        with open(kimlikler, encoding="utf-8") as dosya:
+            bir, iki = dosya.read().casefold().split()
+    except (OSError, ValueError):
+        return None
+    agy = _ayar("TQ_AGY_BIN", os.path.join(EV, ".gemini/bin/agy"))
+    profil, beklenen = (diger, iki) if ikinci else (ev, bir)
+    return profil if bir != iki and _agy_kimlik(agy, profil) == beklenen else None
+
+
+def plane_secimi(proje, secim):
+    hesaplar = kuyruk.plane_hesaplari(proje, secim)
+    if proje != "idpass":
+        return hesaplar
+    if secim is None:
+        hesaplar.append(kuyruk.IDPASS_AGY)
+    for hesap in ("agy-gemini", kuyruk.IDPASS_AGY):
+        if hesap in hesaplar and not _agy_ev(ikinci=hesap == kuyruk.IDPASS_AGY, idpass=True):
+            if secim is not None:
+                raise ValueError("Antigravity hesabını doğrulayamadım.")
+            hesaplar.remove(hesap)
+    return hesaplar
+
+
+def _agy_hazirla(istem, model, hesap):
     """Environment and arguments for an Antigravity run.
 
     agy keeps its login under HOME, so HOME points to the allowed account's
@@ -48,7 +96,9 @@ def _agy_hazirla(istem, model):
     """
     agy = _ayar("TQ_AGY_BIN", os.path.join(EV, ".gemini/bin/agy"))
     gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
-    agy_ev = _ayar("TQ_AGY_EV", os.path.join(EV, ".config/claude-denetim/agy-hesaplar/yonetim"))
+    agy_ev = _agy_ev(ikinci=hesap == kuyruk.IDPASS_AGY)
+    if not agy_ev:
+        raise ValueError("Antigravity hesabını doğrulayamadım.")
     belirtec = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
     ortam = dict(
         os.environ,
@@ -111,7 +161,7 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
     istem = kuyruk.istem_yaz(gorev)
     model = kuyruk.agy_modeli(hesap)
     if model:
-        ortam, args, girdi = _agy_hazirla(istem, model)
+        ortam, args, girdi = _agy_hazirla(istem, model, hesap)
     elif hesap == kuyruk.IDPASS_CODEX:
         ortam = {k: v for k, v in os.environ.items()
                  if not k.startswith(("CLAUDE_", "ANTHROPIC_", "CODEX_", "TQ_"))}

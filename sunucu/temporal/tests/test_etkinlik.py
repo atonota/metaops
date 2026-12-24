@@ -202,6 +202,58 @@ class EtkinlikTest(unittest.TestCase):
         self.assertIn("-p", args)
         self.assertIn("--strict-mcp-config", args)
 
+    def test_second_account_is_idpass_only(self):
+        import kuyruk
+        for project in (None, "corecore"):
+            with self.assertRaises(ValueError):
+                kuyruk.hesaplari_dogrula(["agy-gemini-2"], project)
+        self.assertEqual(kuyruk.plane_hesaplari("idpass", "agy-gemini-2"), ["agy-gemini-2"])
+        self.assertEqual(kuyruk.agy_modeli("agy-gemini-2"), "gemini-4-carbon-high")
+
+    def test_second_account_requires_an_independent_login(self):
+        import kuyruk
+        default = list(kuyruk.IDPASS_HESAPLARI)
+        second = os.path.join(self.d.name, "idpass-ikinci")
+        os.mkdir(second)
+        with open(os.path.join(self.d.name, "idpass-hesaplar.txt"), "w") as f:
+            f.write("a b")
+        with mock.patch.dict(os.environ, self.ortam):
+            with mock.patch.object(etkinlik, "_agy_kimlik", side_effect=["a", "b"]):
+                self.assertEqual(etkinlik.plane_secimi("idpass", None), default + ["agy-gemini-2"])
+            with mock.patch.object(etkinlik, "_agy_kimlik", return_value="b"):
+                env, args, _ = etkinlik._agy_hazirla("test", "gemini-4-carbon-high", "agy-gemini-2")
+                self.assertEqual(env["HOME"], second)
+            with mock.patch.object(etkinlik, "_agy_kimlik", side_effect=["a", "a"]):
+                self.assertEqual(etkinlik.plane_secimi("idpass", None), default)
+            with mock.patch.object(etkinlik, "_agy_kimlik", side_effect=["other", "b"]):
+                ready = etkinlik.plane_secimi("idpass", None)
+                self.assertNotIn("agy-gemini", ready)
+                self.assertIn("agy-gemini-2", ready)
+            with mock.patch.object(etkinlik, "_agy_kimlik", return_value=None):
+                with self.assertRaises(ValueError):
+                    etkinlik.plane_secimi("idpass", "agy-gemini-2")
+            with mock.patch.object(etkinlik, "_agy_kimlik", return_value="other"):
+                with self.assertRaises(ValueError):
+                    etkinlik._agy_hazirla("test", "gemini-4-carbon-high", "agy-gemini-2")
+            with mock.patch.dict(os.environ, TQ_PLANE_PROJE="idpass"):
+                with mock.patch.object(etkinlik, "_agy_kimlik", return_value="other"):
+                    self.assertIsNone(etkinlik._agy_ev())
+            with mock.patch.object(etkinlik, "_agy_kimlik") as status:
+                self.assertEqual(etkinlik.plane_secimi("idpass", "04"), ["04"])
+                self.assertEqual(etkinlik.plane_secimi("corecore", "02"), ["02"])
+                status.assert_not_called()
+
+    def test_responds_only_to_verified_cli_identity(self):
+        with mock.patch.object(subprocess, "run") as run:
+            run.return_value.stdout = "Signed in as A@example.org (Google OAuth)."
+            self.assertEqual(etkinlik._agy_kimlik("agy", "/second"), "a@example.org")
+            self.assertEqual(run.call_args.kwargs["env"]["HOME"], "/second")
+            run.return_value.stdout = "Login required"
+            self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+            run.side_effect = subprocess.TimeoutExpired("agy", 5)
+            self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+
+
     def test_antigravity_hesabi(self):
         sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/5", hesap="agy-gemini")
         self.assertEqual(sonuc["tur"], "pr")

@@ -17,7 +17,16 @@ Görevleri Mac'teki işçiler alır. Kuyruk çalışırken Mac açık kalmalıd�
 
 ### idpass hesapları
 
-`plane-baslat --proje idpass` komutu beş hesabı seçer.
+`plane-baslat --proje idpass` komutu önce beş hesabı seçer.
+İşçi ikinci Antigravity hesabını doğrularsa `agy-gemini-2` hesabını da kullanır.
+Bu hesap yalnızca idpass görevlerini alır.
+İkinci profil için ilk profilin yanına `idpass-ikinci` klasörünü ekleyin.
+Bu klasör ayrı bir profil klasörüne bağlanabilir.
+Profillerin ortak üst klasöründe `idpass-hesaplar.txt` dosyasını oluşturun.
+İlk satıra ilk hesabın e-posta adresini yazın.
+İkinci satıra diğer hesabın adresini yazın.
+Dosyayı sadece sizin hesabınız okuyabilsin. Dosyayı Git’e eklemeyin.
+İşçi her görevden önce `agy login --status` sonucunu denetler.
 Claude için `02`, `03` ve `04` kullanılır. Gemini için `agy-gemini` kullanılır.
 Yalnızca idpass işçisi `codex-02.sh` ile Codex'i başlatabilir.
 Codex, çalışma klasörünün dışına çıkmak için otomatik onay denetiminden geçer.

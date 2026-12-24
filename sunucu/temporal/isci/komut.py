@@ -62,7 +62,9 @@ async def plane_baslat(a):
     import plane_akis
     from isci_calistir import plane_kuyrugu
 
-    hesaplar = kuyruk.plane_hesaplari(a.proje, a.hesaplar)
+    import etkinlik
+
+    hesaplar = etkinlik.plane_secimi(a.proje, a.hesaplar)
     c = await _istemci()
     ad = plane_kuyrugu(a.proje)
     h = await c.start_workflow(
@@ -89,7 +91,14 @@ async def sinyal(a):
 
 
 async def hesap(a):
-    kuyruk.hesaplari_dogrula([a.hesap])
+    if KUYRUK_KIMLIGI == "agentix-plane-idpass" and a.hesap in ("agy-gemini", kuyruk.IDPASS_AGY):
+        if a.komut == "hesap-ekle":
+            import etkinlik
+            etkinlik.plane_secimi("idpass", a.hesap)
+        else:
+            kuyruk.hesaplari_dogrula([a.hesap], "idpass")
+    else:
+        kuyruk.hesaplari_dogrula([a.hesap])
     c = await _istemci()
     sinyal_adi = "hesap_ekle" if a.komut == "hesap-ekle" else "hesap_cikar"
     await c.get_workflow_handle(KUYRUK_KIMLIGI).signal(sinyal_adi, a.hesap)
@@ -151,7 +160,7 @@ def main(argv=None):
     s.add_argument("--ayrinti", action="store_true")
     s = alt.add_parser("plane-baslat", help="Plane projesinden iş alan kuyruğu başlatır")
     s.add_argument("--proje", required=True, choices=("idpass", "corecore"))
-    s.add_argument("--hesaplar", help="idpass varsayılan olarak beş hesabı kullanır.")
+    s.add_argument("--hesaplar", help="idpass ikinci Antigravity oturumunu doğrularsa altı hesap kullanır.")
     s.add_argument("--sinir", type=int, default=5)
     for ad in ("duraklat", "devam", "durdur", "yenile"):
         alt.add_parser(ad)

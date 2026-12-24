@@ -6,11 +6,11 @@ No Temporal import here, so the workflow sandbox and the tests can load it.
 import urun
 import re
 
-# Antigravity slots use the turksab.yonetim Google account (never the default one).
-# Each slot is one model with its own quota.
+# Only the idpass worker can use the second Antigravity profile.
 AGY_MODELLERI = {"agy-opus": "claude-opus-5-5-high", "agy-gemini": "gemini-4-carbon-high"}
 IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
 IDPASS_CODEX = "codex-02"
+IDPASS_AGY = "agy-gemini-2"
 IDPASS_HESAPLARI = ("02", "03", "04", "agy-gemini", IDPASS_CODEX)
 SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
 SONUC_TURU = {"YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
@@ -44,7 +44,7 @@ def sonuc_oku(cikti):
 
 def agy_modeli(hesap):
     """Model name for an Antigravity slot, None for a Claude account."""
-    return AGY_MODELLERI.get(hesap)
+    return AGY_MODELLERI.get("agy-gemini" if hesap == IDPASS_AGY else hesap)
 
 
 def plane_hesaplari(proje, secim):
@@ -61,7 +61,7 @@ def plane_hesaplari(proje, secim):
 def hesaplari_dogrula(hesaplar, proje=None):
     """Keep the Codex subscription exclusive to the idpass Plane worker."""
     for h in hesaplar:
-        if h == IDPASS_CODEX and proje == "idpass":
+        if h in (IDPASS_CODEX, IDPASS_AGY) and proje == "idpass":
             continue
         if h not in IZINLI_HESAPLAR:
             raise ValueError("izinsiz hesap: %s" % h)
