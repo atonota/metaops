@@ -34,6 +34,8 @@ class YayinTest(unittest.TestCase):
         page = taskx.plane_sayfa(s, datetime.now(timezone.utc))
         for text in ("IP-B01","IP-B02","Temporal 2","Claude 03","Antigravity 2","Kabul bekliyor","5 maddeden 0"):
             self.assertIn(text,page[:page.find('IP-B05')+30] if text!="IP-B05" else page)
+        # Automatically open details would disable the one-minute refresh.
+        self.assertNotRegex(page, r"<details[^>]*\bopen\b")
         self.assertEqual(s["toplam"],0)
         self.assertEqual(len(queues["idpass"]["durum"]["calisan"]),2)
 

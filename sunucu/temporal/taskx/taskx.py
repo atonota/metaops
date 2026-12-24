@@ -1595,14 +1595,17 @@ def _yayin_html(rows, now):
     n = counts.get("kabul", 0)
     html = ["<h3>Yayına hazırlık</h3><p><b>%d maddeden %d tanesi tamamlandı.</b></p>" % (len(rows), n),
             _serit(counts, len(rows), YAYIN_DURUMLARI),
-            '<p class="soluk">Kod ana dala girince kabul testleri ayrıca doğrulanır.</p>']
+            '<p class="soluk">Kod ana dala girince kabul testlerini ayrıca doğrularız. GitHub verileri beş dakikada bir yenilenir.</p>']
     for key, label, color, _, _ in YAYIN_DURUMLARI:
         if counts.get(key):
             tasks = "".join(_gorev_satiri(g, now) for g in rows if g["durum"] == key)
-            html.append('<details class="seviye"%s><summary><span class="kimlik-blok">%s %s</span>'
-                        '<span class="ok">%s</span></summary><div class="icerik"><ul class="liste">%s</ul></div></details>'
-                        % (" open" if key == "calisiyor" else "", label, _hap(str(counts[key]), color),
-                           ikon("caret-down"), tasks))
+            heading = '<span class="kimlik-blok">%s %s</span>' % (label, _hap(str(counts[key]), color))
+            if key == "calisiyor":
+                html.append('<h3>%s</h3><ul class="liste">%s</ul>' % (heading, tasks))
+            else:
+                html.append('<details class="seviye"><summary>%s<span class="ok">%s</span></summary>'
+                            '<div class="icerik"><ul class="liste">%s</ul></div></details>'
+                            % (heading, ikon("caret-down"), tasks))
     return "".join(html)
 
 
