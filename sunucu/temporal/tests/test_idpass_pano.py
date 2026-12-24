@@ -1,0 +1,54 @@
+import asyncio
+import os
+import sys
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "taskx"))
+import taskx
+
+
+class YayinTest(unittest.TestCase):
+    def test_both_queues_and_plane_release_items(self):
+        def get(path):
+            if path.endswith("states/"):
+                return [{"name": "In Progress", "id": "x"}]
+            if path.endswith("labels/"):
+                return []
+            return [dict(external_id=f"IP-B{n:02}", sequence_id=212+n, external_source="idpass-release",
+                         state="x",name=f"Örnek {n}") for n in range(1, 6)]
+        with patch.object(taskx, "_plane_hepsi", get):
+            items = taskx._plane_proje("agentix", "idpass", "ID", "pid")
+        self.assertEqual(len(items), 5)
+        def worker(n, h):
+            return {"durum":{"calisan":[n], "calisan_ayrinti":[{"kimlik":n,"hesap":h}],"hesaplar":[h]}}
+        config = [{"proje":"idpass","adres":n,"akis":"a"} for n in ["one","two"]]
+        with patch.object(taskx, "_bir_kuyruk", new=AsyncMock(side_effect=[
+                worker("ID-P213","03"),worker("ID-P214","agy-gemini-2")])):
+            queues = asyncio.run(taskx._kuyruklari_oku(config))
+        pulls = taskx.pull_haritasi([dict(html_url="https://github.com/atonota/idpass/pull/240",
+              base={"ref":"main"},head={"ref":"task/id-p216"},merged_at="now")])
+        self.assertEqual(pulls["ID-P216"]["kod"],"birlesti")
+        s = taskx.ilerleme_topla([], {"idpass":items}, queues, pulls)
+        page = taskx.plane_sayfa(s, datetime.now(timezone.utc))
+        for text in ("IP-B01","IP-B02","Temporal 2","Claude 03","Antigravity 2","Kabul bekliyor","5 maddeden 0"):
+            self.assertIn(text,page[:page.find('IP-B05')+30] if text!="IP-B05" else page)
+        self.assertEqual(s["toplam"],0)
+        self.assertEqual(len(queues["idpass"]["durum"]["calisan"]),2)
+
+    def test_wrong_repo_is_not_counted(self):
+        self.assertFalse(taskx.pull_haritasi([dict(html_url="https://github.com/other/demo/pull/3",
+              base={"ref":"main"},head={"ref":"task/id-p216"},merged_at="now")]))
+
+    def test_one_queue_error_does_not_hide_other(self):
+        config = [{"proje":"idpass","adres":n,"akis":"a"} for n in ["one","two"]]
+        with patch.object(taskx, "_bir_kuyruk", new=AsyncMock(side_effect=[
+                {"durum":{"calisan":["ID-P213"]}},TimeoutError()])):
+            queues = asyncio.run(taskx._kuyruklari_oku(config))
+        self.assertEqual(queues["idpass"]["durum"]["calisan"],["ID-P213"])
+        self.assertTrue(queues["idpass"]["sunucular"][1]["hata"])
+        item = {"yayin":"IP-B02","baslik":"İkinci iş","durum":"In Progress"}
+        result = taskx.ilerleme_topla([], {"idpass":{"ID-P214":item}}, queues, {})
+        rows = next(p for p in result["projeler"] if p["ad"] == "idpass")["yayin"]
+        self.assertEqual(rows[0]["durum"], "bilinmiyor")

@@ -465,7 +465,7 @@ def hesap_adi(hesap):
     hesap = None if hesap is None else str(hesap)
     if hesap and hesap.isdigit():
         return "Claude %s" % hesap
-    return {"agy-opus": "Antigravity Opus", "agy-gemini": "Antigravity Gemini"}.get(hesap, hesap or "Bilinmiyor")
+    return {"agy-opus": "Antigravity Opus", "agy-gemini": "Antigravity Gemini", "agy-gemini-2": "Antigravity 2", "codex-02": "Codex 02"}.get(hesap, hesap or "Bilinmiyor")
 
 
 def _zaman_oku(metin):
@@ -1090,7 +1090,7 @@ GOREV_DURUMLARI = (
     ("calisiyor", "Çalışıyor", "lavanta", "circle-notch", "Bir ajan şu an bu görevde."),
     ("engelli", "Engelde", "seftali", "warning-circle", "Ajan görevi bitiremedi."),
     ("sirada", "Sırada", "limon", "hourglass-medium", "Bu göreve henüz başlanmadı."),
-    ("bilinmiyor", "Bilinmiyor", "gri", "list-checks", "Plane okunamadı."),
+    ("bilinmiyor", "Durum doğrulanamadı", "gri", "list-checks", "Plane okunamadı."),
 )
 DURUM_BILGISI = {d[0]: d for d in GOREV_DURUMLARI}
 KAPALI_NEDENI = {
@@ -1119,6 +1119,9 @@ def _pr_kimligi(p, url, dal):
         feature = re.fullmatch(r"feat/(id-\d+)", dal)
         if feature:
             return feature.group(1).upper()
+    if (ana_dal and url.startswith("https://github.com/atonota/idpass/pull/")
+            and re.fullmatch(r"task/id-p[1-9]\d*", dal)):
+        return dal[5:].upper()
     m = GOREV_DALI.fullmatch(dal)
     if m:
         return m.group(1).upper()
@@ -1144,6 +1147,11 @@ IDPASS_TESLIMLERI = {
 
 
 def _pr_kimlikleri(p, url):
+    if (p.get("base") or {}).get("ref") == "main":
+        if url == "https://github.com/atonota/idpass/pull/238":
+            return ("IP-B30", "IP-B66")
+        if url == "https://github.com/atonota/idpass/pull/239":
+            return ("IP-B65",)
     if url in IDPASS_TESLIMLERI:
         if (p.get("base") or {}).get("ref") == "main" and p.get("merged_at"):
             return IDPASS_TESLIMLERI[url]
@@ -1221,7 +1229,12 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
         for g in onayli or []:
             if str(g.get("kimlik", "")).startswith(onek + "-"):
                 kaynak[g["kimlik"]] = {"baslik": g.get("baslik") or "", "asama": g.get("asama") or ""}
+        yayin = []
         for kimlik, i in isler.items():
+            if ad == "idpass" and i.get("yayin"):
+                pr = prler.get(kimlik) or prler.get(i["yayin"]) or {}
+                yayin.append(_yayin_maddesi(i, calisan.get(kimlik), pr))
+                continue
             if kimlik not in kaynak:
                 kaynak[kimlik] = {"baslik": i.get("baslik") or "", "asama": i.get("asama") or ""}
         gorevler = []
@@ -1251,6 +1264,7 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
         projeler.append({
             "ad": ad, "aciklama": aciklama, "toplam": len(gorevler), "sayilar": sayilar,
             "yuzde": yuzde_hesapla(sayilar.get("ana_dal", 0), len(gorevler)), "seviyeler": seviyeler,
+            "yayin": sorted(yayin, key=lambda g: _kimlik_sirasi(g["kimlik"])),
             "gorevler": gorevler, "kuyruk": k or None, "plane_okundu": okundu,
             "calisan": [g for g in gorevler if g["durum"] == "calisiyor"],
         })
@@ -1263,8 +1277,8 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
             "yuzde": yuzde_hesapla(sayilar.get("ana_dal", 0), toplam), "hatalar": []}
 
 
-def _serit(sayilar, toplam):
-    parcalar = [(d[1], d[2], sayilar.get(d[0], 0)) for d in GOREV_DURUMLARI if sayilar.get(d[0])]
+def _serit(sayilar, toplam, durumlar=GOREV_DURUMLARI):
+    parcalar = [(d[1], d[2], sayilar.get(d[0], 0)) for d in durumlar if sayilar.get(d[0])]
     if not parcalar and toplam:
         parcalar = [("Bilinmiyor", "bos", toplam)]
     return '<div class="serit" aria-hidden="true">%s</div>' % "".join(
@@ -1543,6 +1557,55 @@ def takvim_html(takvim, basliklar):
     return "".join(p) + "".join(pencereler)
 
 
+YAYIN_DURUMLARI = (
+    ("kabul", "Tamamlandı", "nane", "check-circle", ""),
+    ("calisiyor", "Çalışıyor", "lavanta", "circle-notch", ""),
+    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", ""),
+    ("inceleme", "Kabul bekliyor", "gri", "list-checks", ""),
+    ("engelli", "Engelde", "seftali", "warning-circle", ""),
+    ("sirada", "Sırada", "limon", "hourglass-medium", ""),
+    ("bilinmiyor", "Durum doğrulanamadı", "gri", "list-checks", ""),
+)
+DURUM_BILGISI.update({d[0]: d for d in YAYIN_DURUMLARI if d[0] not in DURUM_BILGISI})
+
+
+def _yayin_maddesi(item, active, pull):
+    state = item.get("durum")
+    if active:
+        status = "calisiyor"
+    elif state == "Done":
+        status = "kabul"
+    elif state == "Engelli":
+        status = "engelli"
+    elif pull.get("kod") == "acik":
+        status = "bekliyor"
+    elif pull.get("kod") == "birlesti":
+        status = "inceleme"
+    elif state in ("Todo", "Backlog"):
+        status = "sirada"
+    else:
+        status = "bilinmiyor"
+    return {"kimlik": item["yayin"], "baslik": item["baslik"], "durum": status,
+            "pr_url": pull.get("url", ""), "pr_kod": pull.get("kod", ""),
+            "hesap": (active or {}).get("hesap"), "basladi": (active or {}).get("basladi")}
+
+
+def _yayin_html(rows, now):
+    counts = _sayilar(rows)
+    n = counts.get("kabul", 0)
+    html = ["<h3>Yayına hazırlık</h3><p><b>%d maddeden %d tanesi tamamlandı.</b></p>" % (len(rows), n),
+            _serit(counts, len(rows), YAYIN_DURUMLARI),
+            '<p class="soluk">Kod ana dala girince kabul testleri ayrıca doğrulanır.</p>']
+    for key, label, color, _, _ in YAYIN_DURUMLARI:
+        if counts.get(key):
+            tasks = "".join(_gorev_satiri(g, now) for g in rows if g["durum"] == key)
+            html.append('<details class="seviye"%s><summary><span class="kimlik-blok">%s %s</span>'
+                        '<span class="ok">%s</span></summary><div class="icerik"><ul class="liste">%s</ul></div></details>'
+                        % (" open" if key == "calisiyor" else "", label, _hap(str(counts[key]), color),
+                           ikon("caret-down"), tasks))
+    return "".join(html)
+
+
 def plane_sayfa(ozet, simdi):
     p = [
         '<header class="ust"><div><h1 class="marka">' + LOGO + '</h1>'
@@ -1557,7 +1620,7 @@ def plane_sayfa(ozet, simdi):
     p.append(
         '<section class="ilerleme" aria-label="İki ürünün toplam ilerlemesi"><div>'
         "<h2>%sİki ürün birlikte</h2><p><b>%s</b></p>%s"
-        '<p class="soluk">Kod yalnız PR birleşince ana dala girer. Ajanın bitirdiği iş PR birleşene kadar bekler.</p>'
+        '<p class="soluk">Kod yalnız PR birleşince ana dala girer. idpass için yayına hazırlık maddelerini ayrıca gösteriyoruz.</p>'
         "</div>%s</section>"
         % (ikon("chart-donut"), _e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"])),
            _serit(ozet["sayilar"], ozet["toplam"]), _durum_listesi(ozet["sayilar"], notlu=True))
@@ -1566,25 +1629,36 @@ def plane_sayfa(ozet, simdi):
         basliklar = {g["kimlik"]: g["baslik"] for pr in ozet["projeler"] for g in pr["gorevler"]}
         p.append(takvim_html(ozet["takvim"], basliklar))
     for pr in ozet["projeler"]:
-        renk, ikon_adi, metin, ayrinti = kuyruk_bandi(pr["kuyruk"])
         p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
         p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (pr["ad"], ikon("cpu"), _e(pr["ad"]), _e(pr["aciklama"])))
-        p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
-                 % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
-        p.append(_hesap_satiri(pr["kuyruk"]))
+        servers = (pr["kuyruk"] or {}).get("sunucular")
+        for index, queue in enumerate(servers or [pr["kuyruk"]], 1):
+            renk, ikon_adi, metin, ayrinti = kuyruk_bandi(queue)
+            if servers:
+                p.append("<h3>Temporal %d</h3>" % index)
+            p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
+                     % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
+            p.append(_hesap_satiri(queue))
+        if pr.get("yayin"):
+            p.append(_yayin_html(pr["yayin"], simdi))
+            p.append('<details class="seviye"><summary><b>Önceki geliştirme görevleri</b>'
+                     '<span class="ok">%s</span></summary><div class="icerik">' % ikon("caret-down"))
         if not pr["plane_okundu"]:
             p.append('<p class="soluk">Plane okunamadı. Yalnız GitHub\'da birleşen PR\'lar bilinir.</p>')
         p.append("<p><b>%s</b></p>" % _e(_ana_dal_cumlesi(pr["sayilar"], pr["toplam"], pr["yuzde"])))
         p.append(_serit(pr["sayilar"], pr["toplam"]))
         p.append(_durum_listesi(pr["sayilar"]))
-        p.append("<h3>Şu an çalışan görevler</h3>")
+        if not pr.get("yayin") or pr["calisan"]:
+            p.append("<h3>Şu an çalışan görevler</h3>")
         if pr["calisan"]:
             p.append('<ul class="liste">%s</ul>' % "".join(_gorev_satiri(g, simdi) for g in pr["calisan"]))
-        else:
+        elif not pr.get("yayin"):
             p.append('<p class="bos">Şu an çalışan görev yok.</p>')
         p.append("<h3>Seviyelere göre görevler</h3>")
         p.append('<p class="soluk">Görevleri görmek için bir seviyeye dokunun.</p>')
         p.extend(_seviye(s, simdi) for s in pr["seviyeler"])
+        if pr.get("yayin"):
+            p.append("</div></details>")
         p.append("</section>")
     p.append(
         '<p class="soluk" style="margin-top: var(--bosluk-4)">Arşivdeki görevlerin kodu ana daldadır. '
@@ -1742,6 +1816,12 @@ def _plane_proje(alan, ad, onek, proje_id):
     isler = {}
     for i in _plane_hepsi(yol + "/issues/"):
         kimlik = i.get("external_id") or "%s-P%s" % (onek, i.get("sequence_id"))
+        if (ad == "idpass" and i.get("external_source") == "idpass-release"
+                and re.fullmatch(r"IP-[BUPSEF]\d+", kimlik) and i.get("sequence_id")):
+            isler["ID-P%s" % i["sequence_id"]] = {
+                "yayin": kimlik, "baslik": i.get("name") or "",
+                "durum": durumlar.get(i.get("state")), "bitti": i.get("completed_at")}
+            continue
         if not str(kimlik).startswith(onek + "-"):
             continue
         asama = ""
@@ -1831,7 +1911,16 @@ async def _kuyruklari_oku(ayar):
         except Exception as e:
             return ad, {"durum": None, "hata": hata_metni(e), "kapali": None}
 
-    return dict(await asyncio.gather(*(biri(k["proje"], k["adres"], k["akis"]) for k in ayar)))
+    results = await asyncio.gather(*(biri(k["proje"], k["adres"], k["akis"]) for k in ayar))
+    queues = dict(results)
+    servers = [q for project, q in results if project == "idpass"]
+    if len(servers) > 1:
+        states = [q.get("durum") or {} for q in servers]
+        combined = {key: list(dict.fromkeys(x for state in states for x in state.get(key, [])))
+                    for key in ("hesaplar", "dolu_hesaplar", "calisan")}
+        combined["calisan_ayrinti"] = [job for state in states for job in state.get("calisan_ayrinti", [])]
+        queues["idpass"] = {"sunucular": servers, "durum": combined}
+    return queues
 
 
 def _onayli():
