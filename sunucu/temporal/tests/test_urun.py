@@ -75,6 +75,20 @@ class Products(unittest.TestCase):
         pr["isCrossRepository"] = True
         self.assertFalse(urun.urun_degisikligi("CC-01",pr))
 
+    def test_idpass_mobile_product_and_external_test(self):
+        pr = dict(baseRefName="main", headRefName="task/id-p314", isCrossRepository=False, state="OPEN")
+        test = dict(path="tests/id-p314.test.mjs", additions=2)
+        for path in ("sdk/swift/login.swift", "sdk/kotlin/login.kt", "sdk/flutter/lib/login.dart"):
+            pr["files"] = [dict(path=path, additions=3)]
+            self.assertFalse(urun.urun_degisikligi("ID-P314", pr))
+            pr["files"].append(test)
+            self.assertTrue(urun.urun_degisikligi("ID-P314", pr))
+            self.assertFalse(urun.urun_degisikligi("ID-P315", pr))
+        for path in ("sdk/swift/Package.swift", "sdk/swift/example/Tests/LoginTests.swift",
+                     "sdk/flutter/test/demo_test.dart", "docs/login.swift", "sdk/swift/login.kt"):
+            pr["files"] = [dict(path=path, additions=4), test]
+            self.assertFalse(urun.urun_degisikligi("ID-P314", pr))
+
     def test_local_result_pauses_distribution(self):
         from unittest.mock import Mock, patch
         import akis

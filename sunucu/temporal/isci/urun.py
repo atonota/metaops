@@ -205,6 +205,11 @@ def urun_degisikligi(kimlik, pr):
         if ("tests" in yol.parts or yol.name.startswith("test_") or ".test." in yol.name):
             test |= yol.suffix in (".py", ".mjs", ".js", ".ts", ".java") and item.get("additions", 0) > 0
         elif yol.parts[0] not in ("plans", "tasks") and yol.name != "products.json":
+            if kimlik.startswith("ID-") and len(yol.parts) >= 3 and yol.parts[0] == "sdk":
+                native = {"swift": ".swift", "kotlin": ".kt", "flutter": ".dart"}
+                kod |= (native.get(yol.parts[1]) == yol.suffix and yol.name != "Package.swift"
+                        and not any(part.lower() in ("test", "tests", "androidtest") for part in yol.parts)
+                        and not yol.stem.lower().endswith(("test", "tests")))
             kod |= yol.suffix in (".py", ".mjs", ".js", ".java", ".ts", ".json", ".ftl", ".properties",
                                   ".toml", ".yaml", ".yml", ".css", ".csv", ".sh") or yol.name in ("Dockerfile", "stack", "start")
     return kod and test
