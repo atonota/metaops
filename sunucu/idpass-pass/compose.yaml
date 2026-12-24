@@ -1,0 +1,46 @@
+# pass.idpass.dev: idpass giriş sunucusu (Keycloak). Kaynak: github.com/atonota/idpass
+# Herkese açık giriş yolları b3d'deki Caddy üzerinden gelir: /etc/caddy/sites/pass.idpass.dev.caddy
+# Yönetim ekranı yalnız Tailscale ağındadır: https://b3d.tail943ef4.ts.net:8446
+# Sırlar secret.env dosyasındadır. Dosya Git'e girmez ve yalnız root okur.
+name: idpass-pass
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?secret.env eksik}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      retries: 10
+  keycloak:
+    image: idpass-pass:${IDPASS_REV:?IDPASS_REV eksik}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["start", "--import-realm", "--features=update-email,recovery-codes"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_HOSTNAME: https://pass.idpass.dev
+      KC_HOSTNAME_ADMIN: https://b3d.tail943ef4.ts.net:8446
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+    volumes:
+      # Görüntüdeki deneme realm'ı yerine yalnız canlı realm içeri alınır.
+      - ./realm:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:18180:8080"
+volumes:
+  db:
