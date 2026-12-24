@@ -45,7 +45,28 @@ def _sureli_istek():
         # unclaimed tasks after its idle wait, including after a 429 response.
         call = plane.http_istek(os.environ["TQ_PLANE_URL"], key,
                                 zaman_asimi=min(30, left), deneme=1)
-        result = call(method, path, body)
+        try:
+            result = call(method, path, body)
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            # Only repeat an unreserved read. Do not restart the whole list
+            # or retry a possibly successful write after a lost response.
+            if method != "GET" or reserved or not _gecici(exc):
+                raise
+            delay = 2
+            if isinstance(exc, HTTPError):
+                raw = (exc.headers or {}).get("Retry-After")
+                if raw is not None and (not raw.isdecimal() or len(raw) > 3):
+                    raise
+                delay = max(1, int(raw)) if raw else (10 if exc.code == 429 else 2)
+            if delay + 1 >= deadline - time.monotonic():
+                raise
+            time.sleep(delay)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("Plane okuma süresi doldu.") from exc
+            retry = plane.http_istek(os.environ["TQ_PLANE_URL"], key,
+                                     zaman_asimi=min(30, left), deneme=1)
+            result = retry(method, path, body)
         if not reserved and time.monotonic() >= deadline:
             raise TimeoutError("Plane okuma süresi doldu.")
         return result

@@ -57,6 +57,34 @@ class RecoveryTests(unittest.TestCase):
             with self.assertRaises(type(error)):
                 self.claim()
 
+
+    def test_limited_read_retries_same_page_without_losing_its_cursor(self):
+        with patch.object(worker.time, "sleep") as wait, patch.object(worker.plane, "http_istek") as http:
+            call = http.return_value
+            call.side_effect = [HTTPError("plane", 429, "slow", {"Retry-After": "12"}, None), {"results": [1]}]
+            request = worker._sureli_istek()
+            self.assertEqual(request("GET", "/issues?cursor=2"), {"results": [1]})
+            wait.assert_called_once_with(12)
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(call.call_args_list[0], call.call_args_list[1])
+
+    def test_no_retry_on_write_denial_or_excessive_delay(self):
+        with patch.object(worker.time, "sleep") as wait, patch.object(worker.plane, "http_istek") as http:
+            for verb, code, delay in [("PATCH", 429, "2"), ("GET", 403, "3"), ("GET", 429, "300")]:
+                http.return_value.side_effect = HTTPError("plane", code, "error", {"Retry-After": delay}, None)
+                with self.assertRaises(HTTPError):
+                    worker._sureli_istek()(verb, "/issues/u")
+            wait.assert_not_called()
+
+    def test_transient_read_retry_is_bounded(self):
+        with patch.object(worker.time, "sleep") as wait, patch.object(worker.plane, "http_istek") as http:
+            http.return_value.side_effect = TimeoutError()
+            with self.assertRaises(TimeoutError):
+                worker._sureli_istek()("GET", "/issues")
+            self.assertEqual(http.return_value.call_count, 2)
+            wait.assert_called_once()
+
+
     def test_budget_is_shared_by_all_pages(self):
         with patch.object(worker.time, "monotonic", side_effect=[0, 0, 2, 142, 149, 151]), \
                 patch.object(worker.plane, "http_istek") as http:
