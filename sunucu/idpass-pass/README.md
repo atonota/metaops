@@ -100,15 +100,16 @@ Bu adımları b3d'de root kullanıcısı yapar. Kurulum bir kez yapılır.
 6. Sır dosyasını kilitleyin: `chmod 600 /opt/idpass-pass/secret.env`
 7. Compose'un sır dosyasını okuması için bağlantı açın: `ln -s secret.env /opt/idpass-pass/.env`
 8. idpass kaynağını alın: `git clone https://github.com/atonota/idpass.git /opt/idpass-pass/src`
-9. Kaynağı `secret.env` içindeki sürüme getirin: `git -C /opt/idpass-pass/src checkout 10eef6d`
-10. İmajı derleyin: `docker build -t idpass-pass:10eef6d /opt/idpass-pass/src`
-11. Sunucuyu başlatın: `docker compose --project-directory /opt/idpass-pass up -d`
-12. Caddy dosyasını `/etc/caddy/sites/` klasörüne kopyalayın.
-13. Caddy'nin günlük dosyasını açın: `install -o caddy -g caddy -m 640 /dev/null /var/log/caddy/pass.idpass.dev.log`
-14. Caddy'yi yeniden yükleyin: `systemctl reload caddy`
-15. Yönetim ekranını Tailscale'e açın: `tailscale serve --bg --https=8446 http://127.0.0.1:18180`
+9. Kaynağı canlı sürüme getirin: `git -C /opt/idpass-pass/src checkout 10eef6d`
+10. E-posta temasını #312 birleşmesinden alın: `git -C /opt/idpass-pass/src checkout 1deb362f -- theme/email`
+11. İmajı derleyin: `docker build -t idpass-pass:10eef6d-eposta /opt/idpass-pass/src`
+12. Sunucuyu başlatın: `docker compose --project-directory /opt/idpass-pass up -d`
+13. Caddy dosyasını `/etc/caddy/sites/` klasörüne kopyalayın.
+14. Caddy'nin günlük dosyasını açın: `install -o caddy -g caddy -m 640 /dev/null /var/log/caddy/pass.idpass.dev.log`
+15. Caddy'yi yeniden yükleyin: `systemctl reload caddy`
+16. Yönetim ekranını Tailscale'e açın: `tailscale serve --bg --https=8446 http://127.0.0.1:18180`
 
-13. adım atlanırsa Caddy yeni ayarı reddeder. O zaman eski ayarla çalışmayı sürdürür.
+14. adım atlanırsa Caddy yeni ayarı reddeder. O zaman eski ayarla çalışmayı sürdürür.
 
 ## Doğrulama
 
@@ -150,12 +151,24 @@ Giriş sunucusunu kapatmak gerekirse bu adımları sırayla uygulayın.
 
 5. adım veritabanını silmez. Veriler `idpass-pass_db` biriminde kalır. Birimi yalnız proje sahibinin açık kararıyla silin.
 
+## Sürüm kaydı
+
+| Tarih | İmaj | İçerik |
+| --- | --- | --- |
+| 24 Aralık 2026 Perşembe | `idpass-pass:10eef6d` | İlk canlı sürüm. |
+| 24 Aralık 2026 Perşembe | `idpass-pass:10eef6d-eposta` | Aynı sürüm ve idpass #312'nin e-posta teması. |
+
+`10eef6d-eposta` imajı idpass ana dalının tamamını almaz. Ana dalda yönetim ekranı için yeni bir ağ süzgeci var. Süzgeç `IDPASS_ADMIN_NETWORKS` ayarını ister. Ayar yoksa yönetim ekranı yalnız sunucunun kendi adresine açılır. Bu yüzden Tailscale yönetim yolu kapanabilir. Ana dala geçmeden önce bu ayarı Tailscale ağına göre yazın.
+
 Yeni bir sürüme geçiş bozulursa eski imaja dönün:
 
 1. `secret.env` içindeki `IDPASS_REV` değerini eski sürüme çevirin.
-2. Sunucuyu yeniden başlatın: `docker compose --project-directory /opt/idpass-pass up -d`
+2. Yalnız Keycloak'ı yeniden açın: `docker compose --project-directory /opt/idpass-pass up -d --no-deps keycloak`
+
+Örneğin e-posta temasından dönmek için `IDPASS_REV` değerini `10eef6d` yapın.
 
 ## Açık işler
 
-- Gerçek bir kullanıcıyla giriş henüz denenmedi.
+- Gerçek bir kullanıcıyla giriş henüz denenmedi. Canlı sayfaya parolayı yalnız kullanıcının kendisi yazar.
+- Keycloak `email` olay dinleyicisi kapalı. Bu yüzden güvenlik bildirimi e-postaları gitmez.
 - Bu klasörün testi metaops CI'ına eklenmedi. CI dosyası SecOps onayı ister.
