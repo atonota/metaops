@@ -83,6 +83,36 @@ class OrnekTest(unittest.TestCase):
             if satir.startswith("KC_") and "PASSWORD" in satir:
                 self.assertTrue(satir.endswith("=degistirin"), satir)
 
+    def test_ornek_dosyada_gercek_eposta_siri_yok(self):
+        satirlar = dict(s.split("=", 1) for s in ORNEK.splitlines() if s.startswith("SMTP_"))
+        self.assertEqual(satirlar["SMTP_USER"], "degistirin")
+        self.assertEqual(satirlar["SMTP_PASSWORD"], "degistirin")
+        self.assertTrue(satirlar["SMTP_HOST"].endswith(".test"), satirlar["SMTP_HOST"])
+
+
+class SmtpBetikTest(unittest.TestCase):
+    AYARLA = (KOK / "smtp-ayarla.sh").read_text(encoding="utf-8")
+    DENE = (KOK / "smtp-dene.sh").read_text(encoding="utf-8")
+
+    def test_parola_komut_satirina_yazilmaz(self):
+        self.assertIn("password: env.SMTP_PASSWORD", self.AYARLA)
+        self.assertIn("update realms/platform --config \"$cfg\" -f -", self.AYARLA)
+        for betik in (self.AYARLA, self.DENE):
+            self.assertNotIn("--password", betik)
+            self.assertNotIn("smtpServer.password", betik)
+            self.assertIn('KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"', betik)
+
+    def test_betikler_sunucuyu_yeniden_baslatmaz(self):
+        for betik in (self.AYARLA, self.DENE):
+            for yasak in ("restart", "compose up", "compose down", "docker stop", "docker rm"):
+                self.assertNotIn(yasak, betik, yasak)
+
+    def test_deneme_kullanicisi_silinir(self):
+        gonder = self.DENE.index("execute-actions-email")
+        sil = self.DENE.index('delete "users/$id"')
+        self.assertLess(gonder, sil)
+        self.assertIn("|| sonuc=$?", self.DENE)
+
 
 if __name__ == "__main__":
     unittest.main()

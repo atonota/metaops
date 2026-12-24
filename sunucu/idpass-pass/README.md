@@ -22,6 +22,8 @@ Uygulamalar şu belgeyi okur: `https://pass.idpass.dev/realms/platform/.well-kno
 | `realm-uret.sh` | Realm dosyasını idpass deposundan üretir. | Yalnız depoda |
 | `caddy/pass.idpass.dev.caddy` | Herkese açık adresi Keycloak'a bağlar. | `/etc/caddy/sites/` |
 | `secret.env.example` | Sır dosyasının örneğidir. | `/opt/idpass-pass/secret.env` |
+| `smtp-ayarla.sh` | E-posta ayarını canlı realm'e yazar. | `/opt/idpass-pass/` |
+| `smtp-dene.sh` | Bir deneme e-postası gönderir. | `/opt/idpass-pass/` |
 
 Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platform` olur.
 
@@ -32,7 +34,8 @@ Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platfor
 - Caddy şu yolları dışarıya 404 ile kapatır: `/admin`, `/realms/master`, `/metrics` ve `/health`.
 - Yönetim ekranı Tailscale üzerinden açılır. Bu ayarı `tailscale serve` komutu yapar.
 - Realm dosyasında deneme kullanıcısı, deneme istemcisi ve dış sağlayıcı yoktur.
-- Kayıt ve parola sıfırlama kapalıdır. Canlı e-posta ayarı gelince bu iki özellik açılır.
+- Kayıt ve parola sıfırlama kapalıdır. E-posta artık çalışıyor. İki özelliği açma kararı ayrı verilecek.
+- E-posta anahtarı yalnız `idpass.dev` adından gönderim yapabilir. Anahtar başka bir iş yapamaz.
 - Parolalar yalnız sunucudaki `secret.env` dosyasında durur. Bu dosya depoya girmez.
 
 ## Cloudflare kaydı
@@ -48,6 +51,35 @@ Realm, giriş ayarlarının durduğu bölümdür. Canlı realm'ın adı `platfor
 | TTL | `Auto` |
 
 Proxy kapalı kalmalıdır. Caddy sertifikayı 443 portundan kendisi alır. Proxy açılırsa sertifika yenilenemez.
+
+## E-posta
+
+Giriş sunucusu e-postayı Resend servisiyle gönderir. Resend'in Avrupa bölgesi (`eu-west-1`) seçildi. Gönderen adres `no-reply@idpass.dev` olur.
+
+b3d e-postayı doğrudan gönderemez. Hetzner 25 portunu kapalı tutar. Keycloak bu yüzden Resend'e 587 portundan bağlanır.
+
+Resend alan adını şu Cloudflare kayıtlarıyla doğrular:
+
+| Type | Name | Değer | Proxy |
+| --- | --- | --- | --- |
+| `TXT` | `resend._domainkey` | Resend panelindeki DKIM anahtarı | Yok |
+| `CNAME` | `rsend` | `rsend-euw1.forge.rmta.net` | `DNS only` |
+| `CNAME` | `send` | `send.forge.rmta.net` | `DNS only` |
+| `TXT` | `_dmarc` | `v=DMARC1; p=none;` | Yok |
+
+DKIM, e-postanın gerçekten bu alandan geldiğini kanıtlayan imzadır. DMARC, alıcıya sahte e-postayla ne yapacağını söyler.
+
+E-posta ayarını şu adımlarla kurun:
+
+1. Resend'de yalnız gönderim yetkisi olan bir anahtar açın. Anahtarı yalnız `idpass.dev` alanıyla sınırlayın.
+2. Anahtarı `secret.env` içindeki `SMTP_PASSWORD` satırına yazın. `SMTP_USER` değeri `resend` olur.
+3. Ayarı realm'e yazın: `sudo /opt/idpass-pass/smtp-ayarla.sh`
+4. Deneme e-postası gönderin: `sudo /opt/idpass-pass/smtp-dene.sh delivered@resend.dev`
+5. Resend panelinin "Emails" sayfasında iletinin "Delivered" olduğunu görün.
+
+`delivered@resend.dev` Resend'in deneme adresidir. Bu adrese giden ileti gerçek bir kişiye ulaşmaz.
+
+Betikler Keycloak'ı yeniden başlatmaz. Anahtarı değiştirmek için 2. ve 3. adımı yeniden uygulayın.
 
 ## Kurulum
 
@@ -118,6 +150,6 @@ Yeni bir sürüme geçiş bozulursa eski imaja dönün:
 
 ## Açık işler
 
-- Canlı e-posta ayarı yapılmadı. Bu yüzden kayıt ve parola sıfırlama kapalıdır.
+- Kayıt ve parola sıfırlama hâlâ kapalıdır. E-posta çalışıyor ve bu iki özellik açılabilir.
 - Gerçek bir kullanıcıyla giriş henüz denenmedi.
 - Bu klasörün testi metaops CI'ına eklenmedi. CI dosyası SecOps onayı ister.
