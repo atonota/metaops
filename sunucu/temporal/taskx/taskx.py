@@ -1140,12 +1140,14 @@ def _pr_kimligi(p, url, dal):
 
 
 # These merged idpass integrations carry the original task tests.
-IDPASS_TESLIMLERI = {
+TESLIMLER = {
     "https://github.com/atonota/idpass/pull/2": ("ID-134", "ID-137"),
     "https://github.com/atonota/idpass/pull/101": ("ID-44", "ID-68", "ID-69", "ID-94", "ID-104", "ID-105", "ID-107"),
     "https://github.com/atonota/idpass/pull/112": ("ID-109",),
     "https://github.com/atonota/idpass/pull/114": ("ID-124",),
     "https://github.com/atonota/idpass/pull/141": ("ID-111", "ID-21"),
+    # CC-08's commits reached main inside the batch PR 718 (25 December 2026).
+    "https://github.com/atonota/corecore/pull/718": ("CC-08",),
 }
 
 
@@ -1155,9 +1157,9 @@ def _pr_kimlikleri(p, url):
             return ("IP-B30", "IP-B66")
         if url == "https://github.com/atonota/idpass/pull/239":
             return ("IP-B65",)
-    if url in IDPASS_TESLIMLERI:
+    if url in TESLIMLER:
         if (p.get("base") or {}).get("ref") == "main" and p.get("merged_at"):
-            return IDPASS_TESLIMLERI[url]
+            return TESLIMLER[url]
     kimlik = _pr_kimligi(p, url, (p.get("head") or {}).get("ref") or "")
     return (kimlik,) if kimlik else ()
 

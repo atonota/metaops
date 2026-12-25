@@ -65,6 +65,16 @@ class YayinTest(unittest.TestCase):
         self.assertEqual(row["durum"], "kabul")
         self.assertIsNone(row["hesap"])
 
+    def test_toplu_pr_baska_gorevin_kodunu_teslim_eder(self):
+        # CC-08's commits reached main through the batch PR 718. Its own PR stayed open and was closed.
+        pulls = taskx.pull_haritasi([
+            dict(html_url="https://github.com/atonota/corecore/pull/717", number=717, state="closed",
+                 base={"ref": "main"}, head={"ref": "task/cc-08"}, title="Takım daveti (CC-08)"),
+            dict(html_url="https://github.com/atonota/corecore/pull/718", number=718, state="closed",
+                 base={"ref": "main"}, head={"ref": "toplu/cc-korunan"}, merged_at="now"),
+        ])
+        self.assertEqual(pulls["CC-08"], {"kod": "birlesti", "url": "https://github.com/atonota/corecore/pull/718"})
+
     def test_wrong_repo_is_not_counted(self):
         self.assertFalse(taskx.pull_haritasi([dict(html_url="https://github.com/other/demo/pull/3",
               base={"ref":"main"},head={"ref":"task/id-p216"},merged_at="now")]))
