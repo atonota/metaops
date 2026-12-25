@@ -24,6 +24,8 @@ import plane_etkinlik
 
 NAMESPACE = os.environ.get("TQ_NAMESPACE", "agentix")
 GOREV_KUYRUGU = "agentix-urun-isleri-v2"
+# Nine accounts run at once, plus short Plane calls. Eight slots were too few.
+ESZAMANLI = int(os.environ.get("TQ_ESZAMANLI", "16"))
 
 
 def plane_kuyrugu(proje):
@@ -44,7 +46,7 @@ async def main():
         etkinlikler = [etkinlik.ajan_calistir, plane_etkinlik.plane_gorev_al, plane_etkinlik.plane_sonuc_yaz]
     else:
         kuyruk, akislar, etkinlikler = GOREV_KUYRUGU, [akis.KuyrukAkisi], [etkinlik.ajan_calistir]
-    size = 8
+    size = ESZAMANLI
     if proje == "idpass" and os.environ.get("TQ_IDPASS_LISTE") and "TQ_IDPASS_KAPASITE" in os.environ:
         if not os.path.isfile(os.environ["TQ_PLANE_ANAHTAR"]):
             sys.exit("Plane anahtar dosyası bulunamadı.")

@@ -237,6 +237,8 @@ sh /opt/mo-temporal/taskx/arsiv_disa.sh
 
 Betik zamanlanmaz. Betiği çalıştırmazsanız yeni arşivlenen görevler takvimde görünmez.
 
+Proje sahibi 25 Aralık 2026 Cuma günü bir karar verdi. Plane'de görev arşivleyen ajan betiği aynı işte çalıştırır. Örneğin ajan 10 görevi arşivler. Ajan sonra betiği çalıştırır ve kayıt sayısını raporuna yazar.
+
 Sayfayı kurmak için `b3d` üzerinde şu komutu çalıştırın:
 
 ```bash

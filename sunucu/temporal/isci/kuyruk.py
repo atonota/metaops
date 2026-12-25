@@ -6,11 +6,12 @@ No Temporal import here, so the workflow sandbox and the tests can load it.
 import urun
 import re
 
-# Only the idpass worker can use the second Antigravity profile.
+# The project owner decided on 25 December 2026: every allowed account works
+# in every project on both Temporal servers. 01 and codex-01 stay banned.
 AGY_MODELLERI = {"agy-opus": "claude-opus-5-5-high", "agy-gemini": "gemini-4-carbon-high"}
-IZINLI_HESAPLAR = ("02", "03", "04", "05") + tuple(AGY_MODELLERI)
 IDPASS_CODEX = "codex-02"
 IDPASS_AGY = "agy-gemini-2"
+IZINLI_HESAPLAR = ("02", "03", "04", "05", "06") + tuple(AGY_MODELLERI) + (IDPASS_AGY, IDPASS_CODEX)
 IDPASS_HESAPLARI = ("02", "03", "04", "agy-gemini", IDPASS_CODEX)
 SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
 SONUC_TURU = {"YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
@@ -59,10 +60,8 @@ def plane_hesaplari(proje, secim):
 
 
 def hesaplari_dogrula(hesaplar, proje=None):
-    """Keep the Codex subscription exclusive to the idpass Plane worker."""
+    """Reject accounts outside the allowed list. The list is the same for every project."""
     for h in hesaplar:
-        if h in (IDPASS_CODEX, IDPASS_AGY, "06") and proje == "idpass":
-            continue
         if h not in IZINLI_HESAPLAR:
             raise ValueError("izinsiz hesap: %s" % h)
     return list(hesaplar)

@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
@@ -135,6 +136,23 @@ class GorevAlTest(unittest.TestCase):
         acil = dict(ice_aktarilmis(b, "i2", sira=9), priority="urgent")
         sahte = SahtePlane([ice_aktarilmis(a, "i1", sira=1), acil])
         self.assertEqual(proje(sahte).gorev_al("03")["plane_id"], "i2")
+
+    def test_iki_sunucu_gorevleri_payla_bolusur(self):
+        # Two Temporal servers serve one project. Each takes only its share, so no task runs twice.
+        a, b = ORNEK["ID-57"], ORNEK["ID-52"]
+        isler = [ice_aktarilmis(a, "i1", sira=4), ice_aktarilmis(b, "i2", sira=7)]
+        with mock.patch.dict(os.environ, {"TQ_PLANE_PAY": "1/2"}):
+            self.assertEqual(proje(SahtePlane([dict(i) for i in isler])).gorev_al("03")["plane_id"], "i2")
+        with mock.patch.dict(os.environ, {"TQ_PLANE_PAY": "0/2"}):
+            self.assertEqual(proje(SahtePlane([dict(i) for i in isler])).gorev_al("03")["plane_id"], "i1")
+        with mock.patch.dict(os.environ, {"TQ_PLANE_PAY": "1/2"}):
+            self.assertIsNone(proje(SahtePlane([dict(isler[0])])).gorev_al("03"))
+
+    def test_gecersiz_pay_reddedilir(self):
+        for deger in ("2/2", "x", "1/0", "-1/2"):
+            with mock.patch.dict(os.environ, {"TQ_PLANE_PAY": deger}):
+                with self.assertRaises(ValueError):
+                    proje(SahtePlane([])).gorev_al("03")
 
     def test_is_yoksa_bos_doner(self):
         sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-bitti")])
