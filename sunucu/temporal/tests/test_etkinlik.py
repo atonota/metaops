@@ -80,16 +80,17 @@ class EtkinlikTest(unittest.TestCase):
         self.assertEqual(kuyruk.plane_hesaplari("idpass", None),
                          ["02", "03", "04", "agy-gemini", "codex-02"])
         self.assertEqual(kuyruk.plane_hesaplari("idpass", "04"), ["04"])
-        for project, selected in (("corecore", None), ("corecore", "codex-02"),
+        self.assertEqual(kuyruk.plane_hesaplari("corecore", "codex-02,06"), ["codex-02", "06"])
+        for project, selected in (("corecore", None), ("corecore", "codex-01"),
                                   ("idpass", "codex-01"), ("idpass", "02,02")):
             with self.assertRaises(ValueError):
                 kuyruk.plane_hesaplari(project, selected)
         with mock.patch.object(plane_etkinlik, "_proje") as project:
             with self.assertRaises(ValueError):
-                plane_etkinlik.plane_gorev_al("corecore", "codex-02")
+                plane_etkinlik.plane_gorev_al("corecore", "codex-01")
             project.assert_not_called()
         with self.assertRaises(ValueError):
-            self.calistir("unused", hesap="codex-02")
+            self.calistir("unused", hesap="codex-01")
 
     def test_idpass_codex_uses_only_management_wrapper(self):
         wrapper = Path(self.d.name) / ".config/claude-denetim/codex-02.sh"
@@ -202,11 +203,10 @@ class EtkinlikTest(unittest.TestCase):
         self.assertIn("-p", args)
         self.assertIn("--strict-mcp-config", args)
 
-    def test_second_account_is_idpass_only(self):
+    def test_second_account_works_in_every_project(self):
         import kuyruk
         for project in (None, "corecore"):
-            with self.assertRaises(ValueError):
-                kuyruk.hesaplari_dogrula(["agy-gemini-2"], project)
+            self.assertEqual(kuyruk.hesaplari_dogrula(["agy-gemini-2"], project), ["agy-gemini-2"])
         self.assertEqual(kuyruk.plane_hesaplari("idpass", "agy-gemini-2"), ["agy-gemini-2"])
         self.assertEqual(kuyruk.agy_modeli("agy-gemini-2"), "gemini-4-carbon-high")
 

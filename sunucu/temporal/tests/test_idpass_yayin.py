@@ -59,8 +59,7 @@ class YayinTest(unittest.TestCase):
 
     def test_restricted_account(self):
         self.assertEqual(kuyruk.hesaplari_dogrula(["06"],"idpass"),["06"])
-        with self.assertRaises(ValueError):
-            kuyruk.hesaplari_dogrula(["06"],"corecore")
+        self.assertEqual(kuyruk.hesaplari_dogrula(["06"],"corecore"),["06"])
 
     def test_no_automatic_acceptance(self):
         for kind in ("gereksiz","pr"):

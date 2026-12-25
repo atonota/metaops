@@ -24,6 +24,8 @@ import plane_etkinlik
 
 NAMESPACE = os.environ.get("TQ_NAMESPACE", "agentix")
 GOREV_KUYRUGU = "agentix-urun-isleri-v2"
+# Nine accounts run at once, plus short Plane calls. Eight slots were too few.
+ESZAMANLI = int(os.environ.get("TQ_ESZAMANLI", "16"))
 
 
 def plane_kuyrugu(proje):
@@ -44,14 +46,14 @@ async def main():
         etkinlikler = [etkinlik.ajan_calistir, plane_etkinlik.plane_gorev_al, plane_etkinlik.plane_sonuc_yaz]
     else:
         kuyruk, akislar, etkinlikler = GOREV_KUYRUGU, [akis.KuyrukAkisi], [etkinlik.ajan_calistir]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as havuz:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=ESZAMANLI) as havuz:
         worker = Worker(
             client,
             task_queue=kuyruk,
             workflows=akislar,
             activities=etkinlikler,
             activity_executor=havuz,
-            max_concurrent_activities=8,
+            max_concurrent_activities=ESZAMANLI,
         )
         print("İşçi çalışıyor: %s %s %s" % (adres, NAMESPACE, kuyruk), flush=True)
         await worker.run()

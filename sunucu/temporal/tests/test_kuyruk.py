@@ -55,7 +55,15 @@ class HesapTest(unittest.TestCase):
 
     def test_bilinmeyen_hesap_reddedilir(self):
         with self.assertRaises(ValueError):
-            kuyruk.hesaplari_dogrula(["06"])
+            kuyruk.hesaplari_dogrula(["07"])
+
+    def test_butun_hesaplar_her_projede_calisir(self):
+        hepsi = ["02", "03", "04", "05", "06", "agy-opus", "agy-gemini", "agy-gemini-2", "codex-02"]
+        for proje in (None, "corecore", "idpass"):
+            self.assertEqual(kuyruk.hesaplari_dogrula(hepsi, proje), hepsi)
+        for yasak in ("01", "codex-01"):
+            with self.assertRaises(ValueError):
+                kuyruk.hesaplari_dogrula([yasak], "corecore")
 
     def test_antigravity_hesaplari(self):
         self.assertEqual(kuyruk.hesaplari_dogrula(["agy-opus", "agy-gemini"]), ["agy-opus", "agy-gemini"])
