@@ -1,0 +1,105 @@
+# idpass deneme ortamı
+
+Bu klasör idpass giriş sunucusunun deneme ortamını kurar. Ortam canlıdan ayrıdır. Ortam b3d sunucusunda `/opt/idpass-deneme` klasöründe çalışır.
+
+Bu ortam iki görevin işidir:
+
+- IP-B58: Canlıyla aynı sürümü kullanan yalıtılmış deneme ortamı.
+- IP-B37: Giriş arızası uyarısının nöbetçiye ulaşması.
+
+## Ortamda neler var?
+
+| Parça | Görevi | Adres |
+| --- | --- | --- |
+| Keycloak | Giriş sunucusu. Canlıyla aynı imajı kullanır. | https://b3d.tail943ef4.ts.net:8447 |
+| PostgreSQL | Deneme veritabanı. Birimin adı `idpass-deneme_db`. | yalnız iç ağ |
+| Mailpit | Deneme posta kutusu. Bütün e-postalar buraya düşer. | https://b3d.tail943ef4.ts.net:8448 |
+| Prometheus | Giriş ölçümlerini okur ve uyarı kurallarını işler. | `127.0.0.1:19090` |
+| Alertmanager | Uyarıyı nöbetçi adresine gönderir. | `127.0.0.1:19093` |
+
+İki adres yalnız Tailscale ağında açılır. Herkese açık DNS kaydı yoktur.
+
+## Yalıtım
+
+- Ortam canlı veritabanını kullanmaz. Kendi birimi ve kendi ağı vardır.
+- Ortam canlı sır dosyasını okumaz. `kur.sh` yeni değerler üretir.
+- Ortama gerçek kişi verisi girmez. Tek hesap uydurma bir deneme hesabıdır.
+- E-postalar gerçek kişilere gitmez. Hepsi Mailpit'e düşer.
+
+## Kurulum
+
+Bu adımları b3d'de root kullanıcısı yapar.
+
+1. Klasörü açın: `mkdir -p /opt/idpass-deneme/realm /opt/idpass-deneme/izleme && chmod 700 /opt/idpass-deneme`
+2. Bu klasördeki `compose.yaml`, `kur.sh` ve `secret.env.example` dosyalarını `/opt/idpass-deneme/` klasörüne kopyalayın.
+3. `izleme/` klasöründeki üç dosyayı `/opt/idpass-deneme/izleme/` klasörüne kopyalayın.
+4. Canlı realm dosyasını kopyalayın: `sunucu/idpass-pass/realm/platform-realm.json`
+5. Kurulumu başlatın: `/opt/idpass-deneme/kur.sh`
+
+Betik sır dosyası yoksa yeni değerlerle bir sır dosyası üretir. Sonra servisleri açar. Ardından realm'e Mailpit ayarını ve deneme hesabını yazar. En son Tailscale adreslerini açar ve sürüm kaydını yazar.
+
+Betiği yeniden çalıştırmak güvenlidir. Var olan sır dosyası ve veritabanı korunur.
+
+## Sürüm
+
+Deneme ortamı canlıyla aynı imajı kullanır. Sürüm `secret.env` içindeki `IDPASS_REV` değeridir. Canlı sürüm değişince bu değeri de değiştirin. Sonra `kur.sh` betiğini yeniden çalıştırın. Sürüm kaydı `/opt/idpass-deneme/surum-kaydi.txt` dosyasındadır. Kayıtta sır yoktur.
+
+## Giriş arızası uyarısı
+
+Keycloak giriş olaylarından ölçüm üretir. Ölçümde kullanıcı adı, e-posta ve IP adresi yoktur.
+
+Uyarı kuralları `izleme/kurallar.yml` dosyasındadır:
+
+1. **Hata oranı:** Son 10 dakikada en az 20 giriş denemesi vardır. Bunların yarısından çoğu hatalıdır.
+2. **Erişim:** Giriş sunucusu 2 dakika yanıt vermez.
+
+Eşikler öneridir. Kesin değeri ürün sahibi IP-S01 kararında onaylar.
+
+Uyarı deneme ortamında `nobetci@deneme.test` adresine gider. Adres Mailpit'tedir. Gerçek nöbetçi kanalını DevOps sorumlusu seçer. Kanal `izleme/alertmanager.yml` dosyasında değişir.
+
+Bilinen sınır şudur: Bir hata türü ilk kez görülünce Prometheus o sayacı sıfırdan başlatır. Bu yüzden o ilk hata dalgası uyarı eşiğine sayılmaz. Sonraki dalgalar sayılır.
+
+## Doğrulama
+
+25 Aralık 2026 Cuma günü yapılan denemenin sonuçları şunlardır. Saatler UTC'dir.
+
+| Deneme | Sonuç |
+| --- | --- |
+| Keşif belgesindeki yayıncı adresi | `https://b3d.tail943ef4.ts.net:8447/realms/platform` |
+| Deneme hesabıyla giriş | Belirteç alındı. |
+| Canlı ve deneme sır dosyaları | Özetler farklı. |
+| Deneme veritabanı ve ağı | `idpass-deneme_db` birimi ve `idpass-deneme_default` ağı. Canlı birim bağlı değil. |
+| Canlı servis | Deneme boyunca keşif belgesi 200 yanıtı verdi. |
+| 25 yanlış parola | Hata oranı uyarısı 10:20:59'da başladı. E-posta 10:21:09'da nöbetçi adresine ulaştı. |
+| Uyarı metni | Servis, sürüm ve realm var. Kullanıcı adı, e-posta, parola ve IP adresi yok. |
+| Giriş sunucusu durduruldu | Erişim uyarısı 10:25:21'de başladı. E-posta 10:25:24'te ulaştı. |
+| Giriş sunucusu açıldı | Kapanış e-postası 10:26:24'te ulaştı. |
+| Hata dalgası bitti | 10 dakikalık pencere doldu. Kapanış e-postası 10:31:09'da ulaştı. |
+
+## Kaldırma
+
+Deneme ortamını kaldırmak için şu komutu kullanın:
+
+```bash
+docker compose --project-directory /opt/idpass-deneme down -v
+```
+
+Bu komut yalnız deneme ortamını ve onun birimlerini siler. Canlı ortam etkilenmez. `-v` seçeneğini canlı klasörde asla kullanmayın.
+
+Tailscale adreslerini de kapatın:
+
+```bash
+tailscale serve --https=8447 off
+tailscale serve --https=8448 off
+```
+
+## Açık işler
+
+- Frappe deneme sitesi ve müşteri örneği henüz bu ortamda yok. IP-B58 görevi bu iki parçayı da ister.
+- Gerçek nöbetçi kanalı seçilmedi.
+
+Testleri şu komut çalıştırır:
+
+```bash
+python3 -I -B -m unittest discover -s sunucu/idpass-deneme/tests
+```

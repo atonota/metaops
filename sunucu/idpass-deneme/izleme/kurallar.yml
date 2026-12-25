@@ -1,0 +1,22 @@
+# IP-B37 giriş arızası uyarıları. Eşikler öneridir. Kesin değeri ürün sahibi IP-S01 kararında onaylar.
+# Ölçümde kullanıcı adı, e-posta ve IP adresi yoktur. Uyarı yalnız servis, sürüm ve realm taşır.
+groups:
+  - name: idpass-giris
+    rules:
+      - alert: GirisHataOraniYuksek
+        expr: |
+          (sum by (service, version, realm) (increase(keycloak_user_events_total{event="login",error!=""}[10m]))
+            / sum by (service, version, realm) (increase(keycloak_user_events_total{event="login"}[10m])) > 0.5)
+          and sum by (service, version, realm) (increase(keycloak_user_events_total{event="login"}[10m])) >= 20
+        labels:
+          severity: kritik
+        annotations:
+          ozet: "{{ $labels.service }} {{ $labels.version }}: {{ $labels.realm }} realm'inde girişlerin yarısından çoğu hatalı"
+          oran: "{{ $value | humanizePercentage }}"
+      - alert: GirisSunucusuYanitVermiyor
+        expr: up{job="keycloak"} == 0
+        for: 2m
+        labels:
+          severity: kritik
+        annotations:
+          ozet: "{{ $labels.service }} {{ $labels.version }}: giriş sunucusu 2 dakikadır yanıt vermiyor"
