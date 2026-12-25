@@ -63,6 +63,8 @@ class EtkinlikTest(unittest.TestCase):
             "TQ_CLAUDE_BIN": self.bin,
             "TQ_HESAP_KOK": os.path.join(kok, "hesaplar"),
             "TQ_CALISMA_KOK": os.path.join(kok, "is"),
+            # Points nowhere, so no test can touch a real macOS keychain.
+            "TQ_SECURITY_BIN": os.path.join(kok, "security"),
         }
 
     def tearDown(self):
@@ -253,6 +255,60 @@ class EtkinlikTest(unittest.TestCase):
             run.side_effect = subprocess.TimeoutExpired("agy", 5)
             self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
 
+
+    def _keychain_calls(self, home):
+        """Run the helper against a fake security tool and return its calls."""
+        log = os.path.join(self.d.name, "security.log")
+        tool = self.ortam["TQ_SECURITY_BIN"]
+        with open(tool, "w") as f:
+            f.write('#!/bin/sh\necho "$HOME|$*" >> "%s"\n[ "$1" = create-keychain ] && : > "$4"\nexit 0\n' % log)
+        os.chmod(tool, 0o700)
+        with mock.patch.dict(os.environ, self.ortam):
+            etkinlik._ensure_agy_keychain(home)
+        if not os.path.exists(log):
+            return []
+        with open(log) as f:
+            return [line.rstrip("\n").split("|", 1) for line in f]
+
+    def test_new_agy_account_gets_its_own_keychain(self):
+        home = os.path.join(self.d.name, "new-account")
+        os.mkdir(home)
+        keychain = os.path.join(home, "Library", "Keychains", "login.keychain-db")
+        calls = self._keychain_calls(home)
+        self.assertEqual([c[1] for c in calls], [
+            "create-keychain -p  " + keychain,
+            "set-keychain-settings " + keychain,
+            "default-keychain -d user -s " + keychain,
+            "list-keychains -d user -s " + keychain,
+            "unlock-keychain -p  " + keychain,
+        ])
+        # HOME must be the account folder, or the user's own keychain settings change.
+        self.assertEqual({c[0] for c in calls}, {home})
+
+    def test_existing_agy_keychain_is_only_unlocked(self):
+        home = os.path.join(self.d.name, "old-account")
+        keychain = os.path.join(home, "Library", "Keychains", "login.keychain-db")
+        os.makedirs(os.path.dirname(keychain))
+        with open(keychain, "w"):
+            pass
+        self.assertEqual([c[1] for c in self._keychain_calls(home)], ["unlock-keychain -p  " + keychain])
+
+    def test_keychain_helper_skips_real_and_missing_home(self):
+        with mock.patch.object(etkinlik, "EV", self.d.name):
+            self.assertEqual(self._keychain_calls(self.d.name), [])
+        self.assertEqual(self._keychain_calls(os.path.join(self.d.name, "missing")), [])
+
+    def test_keychain_is_ready_before_agy_starts(self):
+        order = []
+        with mock.patch.object(etkinlik, "_ensure_agy_keychain", side_effect=lambda home: order.append(home)):
+            with mock.patch.object(subprocess, "run") as run:
+                run.side_effect = lambda *a, **k: order.append("agy") or mock.Mock(stdout="")
+                etkinlik._agy_kimlik("agy", "/second")
+                self.assertEqual(order, ["/second", "agy"])
+        with mock.patch.dict(os.environ, self.ortam):
+            with mock.patch.object(etkinlik, "_ensure_agy_keychain") as ensure:
+                env, _, _ = etkinlik._agy_hazirla("test", "gemini-4-carbon-high", "agy-gemini")
+                ensure.assert_called_once_with(env["HOME"])
 
     def test_antigravity_hesabi(self):
         sonuc = self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/5", hesap="agy-gemini")
