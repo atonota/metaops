@@ -98,10 +98,10 @@ Plane'de iki proje vardır: `idpass` ve `corecore`. Her proje kendi Temporal sun
 
 | Proje | Temporal | İş akışı ve kuyruk | Depo |
 | --- | --- | --- | --- |
-| `corecore` | `mo-temporal`, port 7233 | `agentix-plane-corecore` | `atonota/corecore` |
-| `idpass` | `mo-temporal2`, port 7234 | `agentix-plane-idpass` | `atonota/idpass` |
+| `idpass` | `mo-temporal`, port 7233 | `agentix-plane-idpass` | `atonota/idpass` |
+| `corecore` | `mo-temporal2`, port 7234 | `agentix-plane-corecore` | `atonota/corecore` |
 
-Proje sahibi bu eşlemeyi 23 Aralık 2026 Çarşamba günü değiştirdi. İlk kurulumda idpass birinci Temporal'daydı.
+Proje sahibi bu eşlemeyi 26 Aralık 2026 Cumartesi günü yeniden değiştirdi. Temporal 1 idpass'i, Temporal 2 corecore'u geliştirir. Her işçi kendi projesinin bütün görevlerini alır. Bu yüzden `TQ_PLANE_PAY` ayarı verilmez.
 
 ### İşçi bir görevi nasıl alır
 
