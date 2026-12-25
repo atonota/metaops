@@ -22,7 +22,9 @@ LOGGER = logging.getLogger("sinyal")
 # Plane's issue payload is a few kilobytes. A larger body is not a Plane event.
 EN_BUYUK_GOVDE = 1024 * 1024
 OLAYLAR = {"issue"}
-EYLEMLER = {"create", "update"}
+# Plane v1.5.2 sends the activity verb ("created", "updated", "deleted").
+# The short forms are kept for other Plane versions. A deletion never wakes a queue.
+EYLEMLER = {"created", "updated", "create", "update"}
 SINYAL = "yenile"
 BEKLEME_SN = 10
 

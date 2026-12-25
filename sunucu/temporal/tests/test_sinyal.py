@@ -25,7 +25,8 @@ HEDEFLER = [
 ]
 
 
-def govde(event="issue", action="create", proje=PROJE):
+def govde(event="issue", action="updated", proje=PROJE):
+    # Plane v1.5.2 sends the verb of the issue activity: "created", "updated" or "deleted".
     return json.dumps({"event": event, "action": action, "data": {"id": "x", "project": proje}}).encode()
 
 
@@ -46,11 +47,11 @@ class KararTest(unittest.TestCase):
 
     def test_gorev_olayi_iki_kuyrugu_secer(self):
         self.assertEqual(sinyal.hedefleri_sec(json.loads(govde()), HEDEFLER), HEDEFLER)
-        self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(action="update")), HEDEFLER), HEDEFLER)
+        self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(action="created")), HEDEFLER), HEDEFLER)
 
     def test_baska_olay_ve_proje_kuyrugu_uyandirmaz(self):
         self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(event="cycle")), HEDEFLER), [])
-        self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(action="delete")), HEDEFLER), [])
+        self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(action="deleted")), HEDEFLER), [])
         self.assertEqual(sinyal.hedefleri_sec(json.loads(govde(proje="22222222-2222-2222-2222-222222222222")), HEDEFLER), [])
 
     def test_hedef_listesi_bozuksa_baslamaz(self):
