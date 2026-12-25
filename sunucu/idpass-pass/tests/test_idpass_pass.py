@@ -60,9 +60,14 @@ class ComposeTest(unittest.TestCase):
                 if satir.strip().startswith(ad + ":"):
                     self.assertRegex(satir, r":\s*\$\{", satir)
 
-    def test_hatali_giris_bildirimi_gitmez(self):
+    def test_hatali_giris_ve_eski_olay_bildirimi_gitmez(self):
         # Hatalı giriş e-postası dışarıdan tetiklenebilir. E-posta kotasını tüketir.
-        self.assertIn("KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS: LOGIN_ERROR\n", COMPOSE)
+        # Eski olay adları yeni adlarla birlikte gelir. Kalırsa her değişiklik iki e-posta gönderir.
+        satir = next(s for s in COMPOSE.splitlines() if "KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS:" in s)
+        degerler = satir.split(":", 1)[1].strip().split(",")
+        self.assertEqual(sorted(degerler), ["LOGIN_ERROR", "REMOVE_TOTP", "UPDATE_PASSWORD", "UPDATE_TOTP"])
+        self.assertNotIn("UPDATE_CREDENTIAL", satir)
+        self.assertNotIn("REMOVE_CREDENTIAL", satir)
         self.assertNotIn("INCLUDE_EVENTS", COMPOSE)
 
 
@@ -140,6 +145,9 @@ class BildirimBetikTest(unittest.TestCase):
         self.assertLess(ayar, yaz)
         self.assertLess(smtp, yaz)
         self.assertGreaterEqual(self.BETIK[:yaz].count("exit 1"), 2)
+
+    def test_hatali_giris_ayari_listede_aranir(self):
+        self.assertIn('tr "," "\\n" | grep -qx LOGIN_ERROR', self.BETIK)
 
     def test_var_olan_dinleyiciler_korunur(self):
         self.assertIn('--fields eventsListeners', self.BETIK)
