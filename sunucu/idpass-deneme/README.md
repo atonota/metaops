@@ -76,6 +76,28 @@ Bilinen sınır şudur: Bir hata türü ilk kez görülünce Prometheus o sayac�
 | Giriş sunucusu açıldı | Kapanış e-postası 10:26:24'te ulaştı. |
 | Hata dalgası bitti | 10 dakikalık pencere doldu. Kapanış e-postası 10:31:09'da ulaştı. |
 
+## Yük ölçümü (IP-S01)
+
+`yuk-olcumu.mjs` betiği deneme ortamında giriş yükü üretir. Her işçi önce giriş sayfasını açar, sonra parolayla belirteç alır. Betik yanıt sürelerini ve hata oranını yazar.
+
+Betiği b3d'de şöyle çalıştırın:
+
+```bash
+cd /opt/idpass-deneme && set -a && . ./secret.env && set +a
+HESAP_SAYISI=50 SURE_SN=600 ISCI=50 HEDEF_HIZ=10 node yuk-olcumu.mjs
+```
+
+Ölçümü 50 ayrı deneme hesabıyla yapın. Tek hesabın girişleri sıraya girer ve ölçüm yanlış çıkar. Hesapları açma adımı IP-S01 karar belgesindedir. Sonuçlar da o belgededir.
+
+## Olay müdahalesi provası (IP-B63)
+
+`olay-provasi.sh` betiği iki senaryoyu canlandırır:
+
+- `A`: Doğrulama e-postaları gitmiyor.
+- `B`: Şüpheli bir yönetici hesabı kullanıcı listesini okuyor.
+
+Betiği b3d'de şöyle çalıştırın: `/opt/idpass-deneme/olay-provasi.sh A`. Betik her adımı saatiyle `olay-kaydi-A.txt` dosyasına yazar. Roller arasındaki iletiler Mailpit'e gider. Sonuçlar IP-B63 karar belgesindedir.
+
 ## Kaldırma
 
 Deneme ortamını kaldırmak için şu komutu kullanın:
