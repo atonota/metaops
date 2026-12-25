@@ -48,6 +48,10 @@ class PlaneAkisi:
     async def run(self, girdi):
         self.proje = girdi["proje"]
         self.yayin = self.proje == "idpass" and girdi.get("yayin", False)
+        # A product queue stays open when Plane is empty. It looks at Plane
+        # again only on an event: a finished agent or the "yenile" signal.
+        # There is no timer, so this is not a polling loop.
+        self.kalici = girdi.get("kalici", self.proje != "idpass")
         self.hesaplar = list(girdi["hesaplar"])
         if self.yayin and "kapasite" in girdi:
             self.kapasite = release_capacity(girdi["kapasite"])
@@ -74,6 +78,9 @@ class PlaneAkisi:
                 except asyncio.TimeoutError:
                     self.kaynak_bos = False
             else:
+                if (self.kalici and self.kaynak_bos and not self.calisan
+                        and workflow.info().is_continue_as_new_suggested()):
+                    workflow.continue_as_new(dict(girdi, hesaplar=self.hesaplar))
                 await workflow.wait_condition(self._uyanmali)
         return self.durum()
 
@@ -86,7 +93,8 @@ class PlaneAkisi:
         return free[:max(0, self.kapasite - len(self.calisan))] if self.kapasite else free
 
     def _bitmeli(self):
-        return not self.calisan and (self.durdur_istendi or (self.kaynak_bos and not self.kapasite))
+        return not self.calisan and (self.durdur_istendi
+                                     or (self.kaynak_bos and not self.kapasite and not self.kalici))
 
     def _uyanmali(self):
         if any(t.done() for _, t in self.calisan.values()):
@@ -157,8 +165,9 @@ class PlaneAkisi:
                 continue
             hesap = slot[0]
             del self.calisan[slot]
-            if self.yayin:
+            if self.yayin or self.kalici:
                 # A completed job can free a file needed by the remaining jobs.
+                # In a persistent queue it is also the event to look at Plane again.
                 self.kaynak_bos = False
             sonuc = t.result()
             if sonuc["tur"] in HESAP_SORUNU:

@@ -37,10 +37,11 @@ class SahteDunya:
         self.en_cok = 0
         self.bekle = bekle
         self.shared_file = True
+        self.proje = "idpass"
 
     @activity.defn(name="plane_gorev_al")
     async def gorev_al(self, proje, hesap, yayin=None):
-        assert proje == "idpass"
+        assert proje == self.proje
         if yayin is not None:
             if set(yayin["active"]) & set(yayin["done"]):
                 raise ValueError("Görev iki kez sayıldı.")
@@ -85,7 +86,7 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
         async with Worker(self.env.client, task_queue=KUYRUK, workflows=[plane_akis.PlaneAkisi],
                           activities=[dunya.gorev_al, dunya.ajan_calistir, dunya.sonuc_yaz]):
             h = await self.env.client.start_workflow(
-                plane_akis.PlaneAkisi.run, {"proje": "idpass", "hesaplar": list(hesaplar), "ardisik_hata_siniri": sinir, "yayin": yayin, **options},
+                plane_akis.PlaneAkisi.run, {"proje": dunya.proje, "hesaplar": list(hesaplar), "ardisik_hata_siniri": sinir, "yayin": yayin, **options},
                 id="t-" + uuid.uuid4().hex, task_queue=KUYRUK)
             if islem:
                 await islem(h)
@@ -232,6 +233,53 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
 
         son = await self.calistir(d, hesaplar=("02", "03", "04"), islem=islem)
         self.assertEqual(son["sayilar"], {"pr": 3})
+
+
+    async def test_corecore_kuyrugu_bosalinca_kapanmaz(self):
+        # The queue must not stop: a task added later is still claimed.
+        d = SahteDunya(2)
+        d.proje = "corecore"
+
+        async def islem(h):
+            for _ in range(100):
+                s = await h.query("durum")
+                if s["kaynak_bos"] and not s["calisan"] and s["sayilar"].get("pr") == 2:
+                    break
+                await asyncio.sleep(0.05)
+            desc = await h.describe()
+            self.assertEqual(desc.status.name, "RUNNING")
+            d.todo.append("ID-03")
+            await h.signal("yenile")
+            for _ in range(100):
+                if (await h.query("durum"))["sayilar"].get("pr") == 3:
+                    break
+                await asyncio.sleep(0.05)
+            await h.signal("durdur")
+
+        son = await self.calistir(d, islem=islem)
+        self.assertEqual(son["sayilar"], {"pr": 3})
+
+    async def test_corecore_biten_is_plane_i_yeniden_sorar(self):
+        # No timer: a finished agent is the event that looks at Plane again.
+        bekle = asyncio.Event()
+        d = SahteDunya(1, bekle=bekle)
+        d.proje = "corecore"
+
+        async def islem(h):
+            for _ in range(100):
+                if (await h.query("durum"))["kaynak_bos"]:
+                    break
+                await asyncio.sleep(0.05)
+            d.todo.append("ID-02")
+            bekle.set()
+            for _ in range(100):
+                if (await h.query("durum"))["sayilar"].get("pr") == 2:
+                    break
+                await asyncio.sleep(0.05)
+            await h.signal("durdur")
+
+        son = await self.calistir(d, islem=islem)
+        self.assertEqual(son["sayilar"], {"pr": 2})
 
 
 if __name__ == "__main__":

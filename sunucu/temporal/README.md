@@ -52,7 +52,7 @@ Claude ürün işçisi `--dangerously-skip-permissions` ile komut onayı bekleme
 - Üst üste 5 görev "hata" ile biterse kuyruk durur.
 - Kuyruk kendiliğinden yeniden başlamaz. Kuyruğu `devam` komutu sürdürür.
 
-Kuyrukta cron yoktur. İleri tarihli zamanlayıcı ve periyodik akış da yoktur. Kuyruk başlatılınca çalışır. Liste bitince kuyruk kapanır.
+Kuyrukta cron yoktur. İleri tarihli zamanlayıcı ve periyodik akış da yoktur. Kuyruk başlatılınca çalışır. corecore kuyruğu liste bitince kapanmaz. Yeni görevi bekler.
 
 ## Kurulum
 
@@ -120,7 +120,12 @@ Sonuca göre iş şu duruma geçer:
 | Engel, hata ya da yerel kayıt | "Engelli" |
 | Kota ya da giriş sorunu | "Todo", başka hesap alır |
 
-Kuyruk Plane'i belli aralıkla yoklamaz. Plane'de iş kalmazsa kuyruk çalışan işler bitince kapanır. Yeni iş eklediyseniz `yenile` komutu Plane'e bir kez daha sorar.
+Kuyruk Plane'i belli aralıkla yoklamaz. Kuyruk Plane'e iki olayda yeniden bakar:
+
+1. Bir ajan işini bitirir.
+2. Biri `yenile` komutunu çalıştırır.
+
+Plane'de iş kalmazsa corecore kuyruğu açık kalır ve bekler. Bu olaylardan biri olunca yeni görevi alır. Kuyruğu `durdur` komutu kapatır. idpass kuyruğu liste bitince kapanır.
 
 Corecore PR'larına işçi `propr` etiketi koyar. ProPR yalnız bu etiketi taşıyan PR'ı birleştirir. idpass'te CI ve ProPR yoktur. Bu yüzden idpass PR'ına etiket konmaz.
 
