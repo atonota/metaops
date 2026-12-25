@@ -188,6 +188,32 @@ idpass için aynı komutları `7234` portu, `idpass` adı ve `04,agy-gemini` hes
 - `bitir` kuyruğu hemen sonlandırır. Çalışan ajan durmaz, onu ayrıca kapatın.
 - İşçiyi `kill -9 <pid>` ile kapatın. Ctrl+C çalışan ajanı da öldürür.
 
+### Plane webhook alıcısı
+
+Plane'de bir görev açılınca ya da değişince Plane bir haber gönderir. Bu habere webhook denir. `sinyal` servisi bu haberi alır. Servis iki corecore kuyruğuna `yenile` sinyali gönderir. Kuyruk boştaysa yeni görevi böyle görür.
+
+Servisin kuralları şunlardır:
+
+- Servis Plane'in imzasını denetler. İmza `X-Plane-Signature` başlığındadır. İmzası tutmayan istek 401 alır ve sinyal gitmez.
+- Yalnız corecore projesindeki görev olayı sinyal gönderir. Silme olayı sinyal göndermez.
+- Temporal'a ulaşılamazsa servis yine 204 döndürür. Plane üst üste hata alan webhook'u kapatır.
+- Zamanlayıcı ve yoklama yoktur.
+
+Kurulum için şu adımları izleyin:
+
+1. `/opt/mo-temporal/.env` dosyasına `CORECORE_PROJE_KIMLIGI` değerini yazın. Değer Plane'deki corecore projesinin kimliğidir.
+2. `gizli/plane-webhook.sir` dosyasına rastgele bir sır yazın. Dosyanın sahibi 65534, izni 400 olur.
+3. Plane'in ayar dosyasına `WEBHOOK_ALLOWED_IPS=<sunucunun Tailscale adresi>/32` satırını ekleyin. Plane özel ağ adresine başka türlü haber göndermez.
+4. Plane'in `api` ve `worker` kapsayıcılarını yeni ayarla yeniden açın.
+5. Plane'de çalışma alanına bir webhook ekleyin. Adres `http://<Tailscale adresi>:8236/plane` olur. Yalnız görev olayını seçin. Sır olarak 2. adımdaki sırrı kullanın.
+6. Servisi açın:
+
+   ```bash
+   cd /opt/mo-temporal && docker compose up -d --build sinyal
+   ```
+
+7. Plane'de bir görevi değiştirin. Sonra `docker compose logs sinyal` çıktısında "yenile sinyali gitti" satırını arayın.
+
 ## TaskX
 
 TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klasöründedir. TaskX telefonda okunacak biçimde yapıldı.

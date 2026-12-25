@@ -45,6 +45,7 @@ services:
       TQ_KUYRUK: ${TQ_KUYRUK:-agentix-urun-v1}
       TQ_KUYRUKLAR: >-
         [{"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"},
         {"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
         {"proje": "idpass", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-idpass"}]
       TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
@@ -60,6 +61,29 @@ services:
       - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TASKX_PORT:-8234}:8080"
     read_only: true
     mem_limit: 128m
+    depends_on:
+      - temporal
+    restart: unless-stopped
+
+  # Plane webhook alıcısı. Plane'de bir görev açılınca ya da değişince Plane bu servise haber verir.
+  # Servis Plane'in imzasını denetler ve iki corecore kuyruğuna "yenile" sinyali gönderir.
+  # Zamanlayıcı ve yoklama yoktur. Servis yalnız Plane'in isteğine yanıt verir.
+  # gizli/plane-webhook.sir Plane'in webhook sırrıdır. Dosya depoya girmez.
+  # Plane özel ağ adresine yalnız WEBHOOK_ALLOWED_IPS izin verirse gönderir. Ayrıntı README.md dosyasındadır.
+  sinyal:
+    build: ./sinyal
+    image: plane-sinyal:1
+    environment:
+      TQ_SINYAL_SIR: /veri/plane-webhook.sir
+      TQ_SINYAL_HEDEFLER: >-
+        [{"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI}", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"}]
+    volumes:
+      - ./gizli/plane-webhook.sir:/veri/plane-webhook.sir:ro
+    ports:
+      - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${SINYAL_PORT:-8236}:8080"
+    read_only: true
+    mem_limit: 96m
     depends_on:
       - temporal
     restart: unless-stopped
