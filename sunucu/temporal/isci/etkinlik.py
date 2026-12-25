@@ -143,7 +143,10 @@ def _agy_hazirla(istem, model, hesap):
         GH_TOKEN=belirtec,
         DOCKER_CONFIG=os.path.join(EV, ".docker"),
     )
-    args = [agy, "-p", istem, "--model", model, "--mode", "auto", "--output-format", "text"]
+    # Headless agy cannot ask for a tool permission and denies it. The Claude
+    # path skips permission prompts the same way.
+    args = [agy, "-p", istem, "--model", model, "--mode", "auto", "--output-format", "text",
+            "--dangerously-skip-permissions"]
     return ortam, args, None
 
 

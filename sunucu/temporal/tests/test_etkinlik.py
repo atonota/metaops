@@ -323,6 +323,9 @@ class EtkinlikTest(unittest.TestCase):
             args = f.read().split("\0")
         self.assertEqual(args[args.index("--model") + 1], "gemini-4-carbon-high")
         self.assertEqual(args[args.index("--mode") + 1], "auto")
+        # Headless agy denies shell commands it cannot ask about. The agent
+        # then stops before the PR, like the Claude path without this flag.
+        self.assertIn("--dangerously-skip-permissions", args)
         self.assertIn("CC-07", args[args.index("-p") + 1])
 
     def test_calisan_ajani_devralir(self):
