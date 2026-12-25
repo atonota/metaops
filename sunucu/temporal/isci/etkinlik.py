@@ -39,7 +39,41 @@ def _iptal_mi():
         return False
 
 
+def _ensure_agy_keychain(home):
+    """Give an agy account folder its own unlocked keychain.
+
+    macOS looks for the keychain under HOME. In an account folder there is none,
+    so every token save opens a "Keychain Not Found" dialog on the user's screen.
+    A keychain is also locked again after a restart. The password is empty: agy
+    already keeps the same token in a file readable only by the user. The user's
+    own login keychain is never touched. Best effort: agy still works without it.
+    """
+    if not os.path.isdir(home) or os.path.realpath(home) == os.path.realpath(EV):
+        return
+    security = _ayar("TQ_SECURITY_BIN", "/usr/bin/security")
+    keychain = os.path.join(home, "Library", "Keychains", "login.keychain-db")
+
+    def run(*args):
+        return subprocess.run(
+            [security, *args], env=dict(os.environ, HOME=home), stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+        ).returncode
+
+    try:
+        if not os.path.exists(keychain):
+            os.makedirs(os.path.dirname(keychain), mode=0o700, exist_ok=True)
+            if run("create-keychain", "-p", "", keychain) != 0:
+                return
+            run("set-keychain-settings", keychain)
+            run("default-keychain", "-d", "user", "-s", keychain)
+            run("list-keychains", "-d", "user", "-s", keychain)
+        run("unlock-keychain", "-p", "", keychain)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _agy_kimlik(agy, ev):
+    _ensure_agy_keychain(ev)
     try:
         result = subprocess.run(
             [agy, "login", "--status"], env=dict(os.environ, HOME=ev),
@@ -99,6 +133,7 @@ def _agy_hazirla(istem, model, hesap):
     agy_ev = _agy_ev(ikinci=hesap == kuyruk.IDPASS_AGY)
     if not agy_ev:
         raise ValueError("Antigravity hesabını doğrulayamadım.")
+    _ensure_agy_keychain(agy_ev)
     belirtec = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
     ortam = dict(
         os.environ,
