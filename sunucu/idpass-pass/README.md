@@ -96,19 +96,26 @@ Keycloak bazı değişikliklerde kullanıcıya e-posta gönderir. Bu e-postaya g
 
 Şu değişiklikler e-posta gönderir:
 
-| Olay | Ne zaman olur? |
-| --- | --- |
-| `UPDATE_PASSWORD` | Kullanıcı parolasını değiştirir. |
-| `UPDATE_TOTP` | Kullanıcı doğrulama uygulaması ekler. |
-| `REMOVE_TOTP` | Kullanıcı doğrulama uygulamasını kaldırır. |
-| `UPDATE_CREDENTIAL` | Kullanıcı bir giriş yöntemini değiştirir. Örneğin geçiş anahtarı ekler. |
-| `REMOVE_CREDENTIAL` | Kullanıcı bir giriş yöntemini kaldırır. |
+| Olay | Ne zaman olur? | E-postanın konusu |
+| --- | --- | --- |
+| `UPDATE_CREDENTIAL` | Kullanıcı bir giriş yöntemi ekler ya da değiştirir. Örneğin parolasını değiştirir. | "Bir giriş yönteminiz değişti" |
+| `REMOVE_CREDENTIAL` | Kullanıcı bir giriş yöntemini kaldırır. | "Bir giriş yönteminiz kaldırıldı" |
+
+E-posta değişen yöntemin adını da yazar. Örneğin "Değişen yöntem: Parola" yazar. Parola, doğrulama uygulaması ve geçiş anahtarı birer giriş yöntemidir.
 
 Doğrulama uygulaması, giriş için tek kullanımlık kod üreten telefon uygulamasıdır.
 
 Hatalı giriş e-postası (`LOGIN_ERROR`) gönderilmez. Bu e-postayı dışarıdan biri tetikleyebilir. Kaba kuvvet koruması art arda girilen yanlış parolayı durdurur. Bu koruma hesabı 5 yanlış parolada 5 ile 15 dakika kilitler. Kilit açılınca deneme yeniden başlar. Böylece bir hesap için günde yaklaşık 1.000 e-posta gidebilir. Resend'in ücretsiz planı günde 100 e-posta gönderir. Kota biterse doğrulama e-postaları da gitmez.
 
+Eski olay adları da gönderilmez. Bunlar `UPDATE_PASSWORD`, `UPDATE_TOTP` ve `REMOVE_TOTP` olaylarıdır. Keycloak bu olayları yeni adlarla birlikte üretir. Örneğin parola değişince hem `UPDATE_PASSWORD` hem `UPDATE_CREDENTIAL` olur. Eski adlar kalırsa kullanıcı aynı değişiklik için iki e-posta alır.
+
 Bu kuralı `compose.yaml` içindeki `KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS` ayarı koyar. Ayar Keycloak açılırken okunur.
+
+Bu ayar 25 Aralık 2026 Cuma günü yerel bir kopyada denendi. Kopya canlı realm dosyasını ve canlı temayı kullandı. Üç değişikliğin her biri tek e-posta gönderdi:
+
+1. Parola değişikliği
+2. Doğrulama uygulaması ekleme
+3. Doğrulama uygulamasını kaldırma
 
 Bildirimleri şu adımlarla açın:
 
@@ -202,5 +209,6 @@ Yeni bir sürüme geçiş bozulursa eski imaja dönün:
 ## Açık işler
 
 - Gerçek bir kullanıcıyla giriş henüz denenmedi. Canlı sayfaya parolayı yalnız kullanıcının kendisi yazar.
-- Güvenlik bildirimi e-postası gerçek bir değişiklikle henüz denenmedi. Kullanıcı parolasını değiştirince e-posta gelmelidir.
+- Güvenlik bildirimi canlı sunucuda gerçek bir hesapla denenmedi. Yerel kopyada denendi.
+- Geçiş anahtarı ekleme yerel kopyada denenmedi. Bu deneme gerçek bir cihaz ister.
 - Bu klasörün testi metaops CI'ına eklenmedi. CI dosyası SecOps onayı ister.

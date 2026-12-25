@@ -21,7 +21,7 @@ kc() {
   ' sh "$@"
 }
 
-if ! docker exec "$KC_CONTAINER" printenv KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS | grep -qx LOGIN_ERROR; then
+if ! docker exec "$KC_CONTAINER" printenv KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS | tr "," "\n" | grep -qx LOGIN_ERROR; then
   echo "Hatalı giriş e-postası kapalı değil. Önce compose.yaml dosyasını güncelleyin ve Keycloak'ı yeniden açın." >&2
   exit 1
 fi
