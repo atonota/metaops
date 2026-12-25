@@ -1,0 +1,17 @@
+# Deneme ortamında uyarı Mailpit deneme posta kutusuna gider. Gerçek nöbetçi kanalını DevOps sorumlusu seçer.
+route:
+  receiver: nobetci
+  group_by: ["alertname", "service", "version"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+receivers:
+  - name: nobetci
+    email_configs:
+      - to: nobetci@deneme.test
+        from: uyari@deneme.test
+        smarthost: mailpit:1025
+        require_tls: false
+        send_resolved: true
+        headers:
+          Subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} {{ .CommonLabels.service }} {{ .CommonLabels.version }}'

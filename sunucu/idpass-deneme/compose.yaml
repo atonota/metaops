@@ -1,0 +1,74 @@
+# idpass deneme ortamı (IP-B58). Canlıdan ayrıdır: ayrı proje, ayrı veritabanı, ayrı sır dosyası.
+# Canlıyla aynı Keycloak imajını kullanır. Sürüm secret.env içindeki IDPASS_REV değeridir.
+# Adres yalnız Tailscale ağındadır: https://b3d.tail943ef4.ts.net:8447
+# E-postalar gerçek kişiye gitmez. Hepsi Mailpit deneme posta kutusuna düşer.
+# Giriş arızası uyarısı (IP-B37): Prometheus ölçümü okur, Alertmanager uyarıyı nöbetçi adresine yollar.
+name: idpass-deneme
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?secret.env eksik}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      retries: 10
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18025:8025"
+  keycloak:
+    image: idpass-pass:${IDPASS_REV:?IDPASS_REV eksik}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["start", "--import-realm", "--features=update-email,recovery-codes,user-event-metrics",
+              "--metrics-enabled=true", "--event-metrics-user-enabled=true",
+              "--event-metrics-user-tags=realm,clientId",
+              "--event-metrics-user-events=login,code_to_token,refresh_token"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_HOSTNAME: https://b3d.tail943ef4.ts.net:8447
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      KC_SPI_EVENTS_LISTENER__EMAIL__EXCLUDE_EVENTS: LOGIN_ERROR,UPDATE_PASSWORD,UPDATE_TOTP,REMOVE_TOTP
+    volumes:
+      - ./realm:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:18190:8080"
+      - "127.0.0.1:19000:9000"
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./izleme/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./izleme/kurallar.yml:/etc/prometheus/kurallar.yml:ro
+      - prometheus:/prometheus
+    ports:
+      - "127.0.0.1:19090:9090"
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./izleme/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:19093:9093"
+volumes:
+  db:
+  prometheus:
