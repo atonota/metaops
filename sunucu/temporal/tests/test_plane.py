@@ -99,12 +99,23 @@ class EslemeTest(unittest.TestCase):
         self.assertEqual(gorev["dal"], "task/id-p140")
         urun.gorev_dogrula(gorev)
 
-    def test_botun_actigi_yeni_is_alinmaz(self):
-        # Agents hold the bot key. A new item that the bot wrote is not a task.
+    def test_botun_actigi_yeni_is_de_alinir(self):
+        # Owner decision, 26 December 2026: agents may open tasks with the bot key.
         is_ = {"id": "i9", "name": "Ajanın işi", "description_html": "<p>x</p>", "priority": "high",
                "state": "s-todo", "sequence_id": 141, "labels": [], "external_source": None,
                "external_id": None, "created_by": BOT}
-        self.assertIsNone(plane.gorev_yap(is_, "idpass", {}, BOT))
+        gorev = plane.gorev_yap(is_, "idpass", {}, BOT)
+        self.assertEqual(gorev["kimlik"], "ID-P141")
+        self.assertEqual(gorev["dal"], "task/id-p141")
+        urun.gorev_dogrula(gorev)
+
+    def test_botun_actigi_corecore_isi_alinir(self):
+        is_ = {"id": "c9", "name": "Ajanın işi", "description_html": "<p>x</p>", "priority": "urgent",
+               "state": "s-todo", "sequence_id": 140, "labels": [], "external_source": None,
+               "external_id": None, "created_by": BOT}
+        gorev = plane.gorev_yap(is_, "corecore", {}, BOT)
+        self.assertEqual(gorev["kimlik"], "CC-P140")
+        self.assertEqual(gorev["depo"], "atonota/corecore")
 
     def test_baska_urunun_kimligi_alinmaz(self):
         is_ = ice_aktarilmis(ORNEK["CC-49"], "i2")
@@ -159,10 +170,8 @@ class GorevAlTest(unittest.TestCase):
         self.assertIsNone(proje(sahte).gorev_al("03"))
 
     def test_gecersiz_is_engellenir_ve_siradaki_alinir(self):
-        bot_isi = {"id": "i0", "name": "Ajanın işi", "description_html": "<p>x</p>", "priority": "high",
-                   "state": "s-todo", "sequence_id": 1, "labels": [], "external_source": None,
-                   "external_id": None, "created_by": BOT}
-        sahte = SahtePlane([bot_isi, ice_aktarilmis(ORNEK["ID-57"], "i1", sira=2)])
+        baska_urun = ice_aktarilmis(ORNEK["CC-49"], "i0", sira=1)
+        sahte = SahtePlane([baska_urun, ice_aktarilmis(ORNEK["ID-57"], "i1", sira=2)])
         self.assertEqual(proje(sahte).gorev_al("03")["plane_id"], "i1")
         self.assertEqual(sahte.isler["i0"]["state"], "s-engel")
 

@@ -55,14 +55,14 @@ def sonuc_durumu(tur):
 def gorev_yap(is_, proje_adi, etiketler, bot):
     """Worker task from a Plane item, or None when the item is not a task of this product.
 
-    An imported item keeps its approved id. A new item gets "<prefix>-P<number>"
-    and counts only when a person wrote it: agents hold the bot key and must not
-    add work.
+    An imported item keeps its approved id. A new item gets "<prefix>-P<number>".
+    Owner decision, 26 December 2026: a new item counts whether a person or an
+    agent with the bot key wrote it. The bot argument stays for callers.
     """
     onek, depo = URUNLER[proje_adi]
     if is_.get("external_source") == KAYNAK and is_.get("external_id"):
         kimlik = is_["external_id"]
-    elif is_.get("created_by") and is_["created_by"] != bot:
+    elif not is_.get("external_source") and not is_.get("external_id"):
         kimlik = "%s-P%d" % (onek, int(is_["sequence_id"]))
     else:
         return None
@@ -220,8 +220,8 @@ class Proje:
             if gorev is None:
                 self.durum_yap(is_["id"], ENGELLI)
                 self.yorum(is_["id"], aciklama_html(
-                    "Ajan bu işi almadı. İş bu ürünün görevi değil ya da bir ajan tarafından açılmış.\n"
-                    "Yeni görevi Plane'de kendi hesabınızla açın."))
+                    "Ajan bu işi almadı. İş bu ürünün görevi değil.\n"
+                    "Görevi doğru Plane projesinde açın."))
                 continue
             self.durum_yap(is_["id"], CALISIYOR)
             not_ = "Ajan işe başladı. Hesap: %s" % hesap

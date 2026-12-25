@@ -133,7 +133,7 @@ Corecore PR'larına işçi `propr` etiketi koyar. ProPR yalnız bu etiketi taş�
 
 - İçe aktarılan 305 görev kendi kimliğini taşır. Örneğin `ID-01` ya da `CC-49`.
 - Proje sahibi Plane'de yeni iş açabilir. Bu iş `ID-P140` gibi bir kimlik alır.
-- Ajanlar Plane'e işçinin anahtarıyla erişir. Bu yüzden işçinin anahtarıyla açılan yeni iş alınmaz. Bu iş "Engelli" durumuna geçer ve bir yorum alır.
+- Ajan da işçinin anahtarıyla yeni iş açabilir. İşçi bu işi de alır. Bu, proje sahibinin 26 Aralık 2026 Cumartesi günkü kararıdır.
 - Başka ürünün kimliğini taşıyan iş de alınmaz.
 
 ### Kurulum
