@@ -68,6 +68,9 @@ async def plane_baslat(a):
     options = {}
     if yayin and "TQ_IDPASS_KAPASITE" in os.environ:
         options["kapasite"] = plane_akis.release_capacity(os.environ["TQ_IDPASS_KAPASITE"])
+    if getattr(a, "kalici", False):
+        # The queue stays open when Plane is empty and looks again on "yenile".
+        options["kalici"] = True
     if yayin and not a.hesaplar:
         raise ValueError("Bu sunucu için ayrılan hesapları belirtin.")
     hesaplar = etkinlik.plane_secimi(a.proje, a.hesaplar)
@@ -173,6 +176,7 @@ def main(argv=None):
     s = alt.add_parser("plane-baslat", help="Plane projesinden iş alan kuyruğu başlatır")
     s.add_argument("--proje", required=True, choices=("idpass", "corecore"))
     s.add_argument("--hesaplar", help="idpass ikinci Antigravity oturumunu doğrularsa altı hesap kullanır.")
+    s.add_argument("--kalici", action="store_true", help="Plane boşalınca kuyruk kapanmaz. Yeni iş için yenile sinyali gönderin.")
     s.add_argument("--sinir", type=int, default=5)
     for ad in ("duraklat", "devam", "durdur", "yenile"):
         alt.add_parser(ad)

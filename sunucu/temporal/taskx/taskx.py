@@ -1125,6 +1125,10 @@ def _pr_kimligi(p, url, dal):
     if (ana_dal and url.startswith("https://github.com/atonota/idpass/pull/")
             and re.fullmatch(r"task/id-p[1-9]\d*", dal)):
         return dal[5:].upper()
+    # A task opened in Plane, such as CC-P173, works on task/cc-p173 in corecore.
+    if (ana_dal and url.startswith("https://github.com/atonota/corecore/pull/")
+            and re.fullmatch(r"task/cc-p[1-9]\d*", dal)):
+        return dal[5:].upper()
     m = GOREV_DALI.fullmatch(dal)
     if m:
         return m.group(1).upper()

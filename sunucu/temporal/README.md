@@ -15,6 +15,13 @@ b3d'de iki ayrı Temporal sunucusu çalışır. Temporal 7233, Temporal 2 ise 72
 Görevleri Mac'teki işçiler alır. Kuyruk çalışırken Mac açık kalmalıdır.
 İki sunucu aynı Plane listesini okur. Aynı listeyi iki sunucuda birden başlatmayın.
 
+### Kuyruğu açık tutma
+
+`plane-baslat --kalici` seçeneği kuyruğu açık tutar. Plane boşalınca kuyruk kapanmaz.
+Yeni görev gelince Plane sinyal servisi "yenile" sinyali gönderir.
+corecore kuyruğu bu seçenek olmadan da açık kalır.
+Proje sahibi 26 Aralık 2026 Cumartesi günü idpass kuyruğunun da açık kalmasını istedi.
+
 ### idpass hesapları
 
 `plane-baslat --proje idpass` komutu önce beş hesabı seçer.
@@ -195,13 +202,13 @@ Plane'de bir görev açılınca ya da değişince Plane bir haber gönderir. Bu 
 Servisin kuralları şunlardır:
 
 - Servis Plane'in imzasını denetler. İmza `X-Plane-Signature` başlığındadır. İmzası tutmayan istek 401 alır ve sinyal gitmez.
-- Yalnız corecore projesindeki görev olayı sinyal gönderir. Silme olayı sinyal göndermez.
+- idpass görevinin olayı Temporal 1'deki idpass kuyruğuna sinyal gönderir. corecore görevinin olayı Temporal 2'deki corecore kuyruğuna gönderir. Silme olayı sinyal göndermez.
 - Temporal'a ulaşılamazsa servis yine 204 döndürür. Plane üst üste hata alan webhook'u kapatır.
 - Zamanlayıcı ve yoklama yoktur.
 
 Kurulum için şu adımları izleyin:
 
-1. `/opt/mo-temporal/.env` dosyasına `CORECORE_PROJE_KIMLIGI` değerini yazın. Değer Plane'deki corecore projesinin kimliğidir.
+1. `/opt/mo-temporal/.env` dosyasına `CORECORE_PROJE_KIMLIGI` ve `IDPASS_PROJE_KIMLIGI` değerlerini yazın. Değerler Plane'deki iki projenin kimliğidir.
 2. `gizli/plane-webhook.sir` dosyasına rastgele bir sır yazın. Dosyanın sahibi 65534, izni 400 olur.
 3. Plane'in ayar dosyasına `WEBHOOK_ALLOWED_IPS=<sunucunun Tailscale adresi>/32` satırını ekleyin. Plane özel ağ adresine başka türlü haber göndermez.
 4. Plane'in `api` ve `worker` kapsayıcılarını yeni ayarla yeniden açın.

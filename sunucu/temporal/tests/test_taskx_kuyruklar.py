@@ -8,12 +8,16 @@ from pathlib import Path
 COMPOSE = Path(__file__).resolve().parents[1] / "compose.yaml"
 
 
-def taskx_kuyruklari():
+def ayar(ad):
     metin = COMPOSE.read_text(encoding="utf-8")
-    blok = re.search(r"TQ_KUYRUKLAR: >-\n((?:        .*\n)+)", metin).group(1)
+    blok = re.search(ad + r": >-\n((?:        .*\n)+)", metin).group(1)
     deger = " ".join(satir.strip() for satir in blok.splitlines())
     deger = deger.replace("${TEMPORAL_IP}", "100.64.0.1").replace("${TEMPORAL2_PORT:-7234}", "7234")
     return json.loads(deger)
+
+
+def taskx_kuyruklari():
+    return ayar("TQ_KUYRUKLAR")
 
 
 class TaskxKuyrukTest(unittest.TestCase):
@@ -21,6 +25,15 @@ class TaskxKuyrukTest(unittest.TestCase):
         self.assertEqual(taskx_kuyruklari(), [
             {"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
             {"proje": "corecore", "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
+        ])
+
+    def test_plane_sinyali_iki_kuyruga_gider(self):
+        # A Plane change sends "yenile" to the queue of its own project.
+        self.assertEqual(ayar("TQ_SINYAL_HEDEFLER"), [
+            {"proje_kimligi": "${IDPASS_PROJE_KIMLIGI:?IDPASS_PROJE_KIMLIGI gerekli}",
+             "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
+            {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}",
+             "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
         ])
 
 

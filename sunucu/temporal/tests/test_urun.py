@@ -129,6 +129,20 @@ class RetryCommands(unittest.IsolatedAsyncioTestCase):
             await komut.engel_kaldir(Mock(kimlikler=[]))
             handle.signal.assert_awaited_once_with("yeniden_dene",["CC-02"])
 
+    async def test_plane_baslat_kalici_secenegi_akisa_gecer(self):
+        # Owner decision, 26 December 2026: the idpass queue stays open like corecore.
+        import komut
+        from unittest.mock import AsyncMock, Mock, patch
+        client = Mock()
+        client.start_workflow = AsyncMock()
+        args = komut.argparse.Namespace(proje="idpass", hesaplar="02", sinir=5, kalici=True)
+        with patch.object(komut, "_istemci", AsyncMock(return_value=client)), \
+                patch.dict(komut.os.environ, {}, clear=False) as ortam:
+            ortam.pop("TQ_IDPASS_LISTE", None)
+            await komut.plane_baslat(args)
+        girdi = client.start_workflow.await_args.args[1]
+        self.assertIs(girdi["kalici"], True)
+
     async def test_direct_workflow_injection(self):
         import akis
         from temporalio.exceptions import ApplicationError
