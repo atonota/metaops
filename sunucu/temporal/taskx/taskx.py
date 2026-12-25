@@ -1861,13 +1861,16 @@ async def _kuyruklari_oku(ayar):
 
     results = await asyncio.gather(*(biri(k["proje"], k["adres"], k["akis"]) for k in ayar))
     queues = dict(results)
-    servers = [q for project, q in results if project == "idpass"]
-    if len(servers) > 1:
+    # A project can run on both Temporal servers. Each server keeps its own band.
+    for project in dict.fromkeys(p for p, _ in results):
+        servers = [q for p, q in results if p == project]
+        if len(servers) < 2:
+            continue
         states = [q.get("durum") or {} for q in servers]
         combined = {key: list(dict.fromkeys(x for state in states for x in state.get(key, [])))
                     for key in ("hesaplar", "dolu_hesaplar", "calisan")}
         combined["calisan_ayrinti"] = [job for state in states for job in state.get("calisan_ayrinti", [])]
-        queues["idpass"] = {"sunucular": servers, "durum": combined}
+        queues[project] = {"sunucular": servers, "durum": combined}
     return queues
 
 

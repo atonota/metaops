@@ -39,6 +39,16 @@ class YayinTest(unittest.TestCase):
         self.assertEqual(s["toplam"],0)
         self.assertEqual(len(queues["idpass"]["durum"]["calisan"]),2)
 
+    def test_corecore_iki_sunucusu_birlikte_sayilir(self):
+        # Both Temporal servers run corecore. The page must not hide one of them.
+        config = [{"proje": "corecore", "adres": n, "akis": "a"} for n in ["one", "two"]]
+        with patch.object(taskx, "_bir_kuyruk", new=AsyncMock(side_effect=[
+                {"durum": {"calisan": ["CC-48"], "calisan_ayrinti": [{"kimlik": "CC-48", "hesap": "02"}], "hesaplar": ["02"]}},
+                {"durum": {"calisan": [], "calisan_ayrinti": [], "hesaplar": ["02"], "kaynak_bos": True}}])):
+            queues = asyncio.run(taskx._kuyruklari_oku(config))
+        self.assertEqual(queues["corecore"]["durum"]["calisan"], ["CC-48"])
+        self.assertEqual(len(queues["corecore"]["sunucular"]), 2)
+
     def test_release_fix_and_trial_need_matching_project_and_title(self):
         url = "https://github.com/atonota/idpass/pull/330"
         for prefix in ("fix", "test"):
