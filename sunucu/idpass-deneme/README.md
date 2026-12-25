@@ -76,6 +76,22 @@ Bilinen sınır şudur: Bir hata türü ilk kez görülünce Prometheus o sayac�
 | Giriş sunucusu açıldı | Kapanış e-postası 10:26:24'te ulaştı. |
 | Hata dalgası bitti | 10 dakikalık pencere doldu. Kapanış e-postası 10:31:09'da ulaştı. |
 
+## Sürüm adayı denemesi (IP-B58)
+
+`aday.mjs` betiği bir sürüm adayını yalıtılmış bir Docker ağına kurar. Frappe 16, idpass_cloud ve Keycloak imajı aynı commit'ten gelir. Deneme müşterisi kayıt olur, e-postasını onaylar ve Frappe paneline oturumla döner. Deneme bitince kapsayıcılar silinir.
+
+Adımlar şunlardır:
+
+1. Sürüm kaynağını alın: `git clone --branch v0.1.0 --depth 1 https://github.com/atonota/idpass.git /opt/idpass-deneme/aday/idpass`
+2. Keycloak imajını derleyin: `docker build -t idpass-aday:v0.1.0 /opt/idpass-deneme/aday/idpass`
+3. Gereken imajları indirin: `frappe/erpnext:v16.55.0`, `mariadb:11.8`, `redis:7.4-alpine`, `axllent/mailpit:v1.34.0`.
+4. Python paketlerini `install-trial.mjs` içindeki `downloadWheels` ile indirin. b3d'de pip yoktur. Paketleri başka makinede indirip `/opt/idpass-deneme/aday/wheels/` klasörüne kopyalayın.
+5. Denemeyi başlatın: `cd /opt/idpass-deneme/aday && node aday.mjs`
+
+25 Aralık 2026 Cuma günü v0.1.0 denendi. Yedi adımın yedisi geçti. Keycloak 26.8.2, Frappe 16.56.0 ve idpass_cloud 0.1.0 birlikte çalıştı. Keycloak imajının kimliği `sha256:62d3c7be407fe994eb46aca3a5e7d7173977440c4b4d2dcc9c21b30bd8a1811f` oldu.
+
+Müşteri örneği de aynı gün b3d'de denendi. Paket sürüm sayfasından indirildi. `sha256sum -c SHA256SUMS` sonucu "OK" oldu. Paket boş bir klasöre kuruldu ve yüklendi.
+
 ## Yük ölçümü (IP-S01)
 
 `yuk-olcumu.mjs` betiği deneme ortamında giriş yükü üretir. Her işçi önce giriş sayfasını açar, sonra parolayla belirteç alır. Betik yanıt sürelerini ve hata oranını yazar.
@@ -117,7 +133,6 @@ tailscale serve --https=8448 off
 
 ## Açık işler
 
-- Frappe deneme sitesi ve müşteri örneği henüz bu ortamda yok. IP-B58 görevi bu iki parçayı da ister.
 - Gerçek nöbetçi kanalı seçilmedi.
 
 Testleri şu komut çalıştırır:
