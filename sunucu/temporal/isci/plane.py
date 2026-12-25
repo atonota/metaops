@@ -155,6 +155,20 @@ def _hepsi(istek, yol):
         imlec = cevap["next_cursor"]
 
 
+
+def plane_payi():
+    """This worker's share of one project, from TQ_PLANE_PAY such as "1/2".
+
+    Two Temporal servers can serve the same project. Each server takes only the
+    items whose number leaves its remainder, so no item is claimed twice.
+    Without the setting the worker takes every item.
+    """
+    deger = os.environ.get("TQ_PLANE_PAY", "0/1")
+    eslesme = re.fullmatch(r"(\d+)/(\d+)", deger)
+    if not eslesme or int(eslesme[2]) < 1 or int(eslesme[1]) >= int(eslesme[2]):
+        raise ValueError("TQ_PLANE_PAY geçersiz: %s. Örnek: 0/2" % deger)
+    return int(eslesme[1]), int(eslesme[2])
+
 class Proje:
     def __init__(self, istek, alan, proje_id, proje_adi):
         self.istek = istek
@@ -194,8 +208,10 @@ class Proje:
         An item that is not a valid task goes to "Engelli" with a comment, so a
         person sees why it was skipped.
         """
+        pay, bolen = plane_payi()
         todo = self.durumlar()[ALINACAK]
         adaylar = [i for i in self.isler() if i.get("state") == todo
+                   and int(i["sequence_id"]) % bolen == pay
                    and not (self.ad == "idpass" and i.get("external_source") == "idpass-release")]
         adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
         etiketler = self.etiketler() if adaylar else {}
