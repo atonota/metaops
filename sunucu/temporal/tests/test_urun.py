@@ -168,3 +168,13 @@ class HazirCalismaTest(unittest.TestCase):
         self.assertIn("gh pr checks", metin)
         self.assertIn("GHSA-5fhc-4v76-7q52", metin)
         self.assertIn("istisna yazma", metin)
+
+
+class OnYuzIstemTest(unittest.TestCase):
+    def test_corecore_web_gorevi_hazir_calisma_olmadan_istem_alir(self):
+        # corecore-web has no prepared Codex work. The prompt must not name one.
+        g = {"kimlik": "CW-P1", "baslik": "Ön yüz işi", "aciklama": "x", "oncelik": "high",
+             "depo": "atonota/corecore-web", "dal": "task/cw-p1", "asama": "mvp"}
+        metin = urun.istem(g)
+        self.assertIn("Yalnız atonota/corecore-web deposunda", metin)
+        self.assertNotIn("Hazır çalışma:", metin)
