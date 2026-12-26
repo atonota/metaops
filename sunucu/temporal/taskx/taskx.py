@@ -1071,6 +1071,7 @@ def hata_metni(e):
 PROJELER = (
     ("corecore", "CC", "Frappe tabanlı SaaS çekirdeği."),
     ("idpass", "ID", "Keycloak tabanlı giriş hizmeti."),
+    ("corecore-web", "CW", "corecore'un ön yüzü."),
 )
 SEVIYELER = ("poc", "mvp", "post-mvp", "scale", "enterprise", "")
 SEVIYE_ADI = {
@@ -1128,6 +1129,10 @@ def _pr_kimligi(p, url, dal):
     # A task opened in Plane, such as CC-P173, works on task/cc-p173 in corecore.
     if (ana_dal and url.startswith("https://github.com/atonota/corecore/pull/")
             and re.fullmatch(r"task/cc-p[1-9]\d*", dal)):
+        return dal[5:].upper()
+    # The front end has its own Plane project (26 December 2026): CW-P7 works on task/cw-p7.
+    if (ana_dal and url.startswith("https://github.com/atonota/corecore-web/pull/")
+            and re.fullmatch(r"task/cw-p[1-9]\d*", dal)):
         return dal[5:].upper()
     m = GOREV_DALI.fullmatch(dal)
     if m:
@@ -1822,7 +1827,7 @@ def _pull_oku():
         if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
             return pull_haritasi(_PULL["pulls"].values()), None
         hata = None
-        for depo in os.environ.get("TQ_DEPOLAR", "atonota/corecore,atonota/idpass").split(","):
+        for depo in os.environ.get("TQ_DEPOLAR", "atonota/corecore,atonota/idpass,atonota/corecore-web").split(","):
             son = _PULL["son"].get(depo)
             yeni_son = son
             try:

@@ -40,8 +40,8 @@ async def main():
     client = await Client.connect(adres, namespace=NAMESPACE)
     proje = os.environ.get("TQ_PLANE_PROJE")
     if proje:
-        if proje not in ("idpass", "corecore") or not os.environ.get("TQ_PLANE_URL") or not os.environ.get("TQ_PLANE_ANAHTAR"):
-            sys.exit("TQ_PLANE_PROJE idpass ya da corecore olur. TQ_PLANE_URL ve TQ_PLANE_ANAHTAR gerekli.")
+        if proje not in ("idpass", "corecore", "corecore-web") or not os.environ.get("TQ_PLANE_URL") or not os.environ.get("TQ_PLANE_ANAHTAR"):
+            sys.exit("TQ_PLANE_PROJE idpass, corecore ya da corecore-web olur. TQ_PLANE_URL ve TQ_PLANE_ANAHTAR gerekli.")
         kuyruk, akislar = plane_kuyrugu(proje), [plane_akis.PlaneAkisi]
         etkinlikler = [etkinlik.ajan_calistir, plane_etkinlik.plane_gorev_al, plane_etkinlik.plane_sonuc_yaz]
     else:

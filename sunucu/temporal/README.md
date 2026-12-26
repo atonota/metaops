@@ -101,13 +101,14 @@ venv/bin/python -I sunucu/temporal/isci/komut.py durum --ayrinti
 
 Proje sahibi 23 Aralık 2026 Çarşamba günü görev kaynağını değiştirdi. Görevler artık Plane'den gelir. Plane, görev takip uygulamasıdır.
 
-Plane'de iki proje vardır: `idpass` ve `corecore`. Her proje kendi Temporal sunucusunda kendi kuyruğuyla çalışır.
+Plane'de üç proje vardır: `idpass`, `corecore` ve `corecore-web`. Her proje kendi kuyruğuyla çalışır.
 
 | Proje | Temporal | İş akışı ve kuyruk | Depo |
 | --- | --- | --- | --- |
 | `idpass` | `mo-temporal`, port 7233 | `agentix-plane-idpass` | `atonota/idpass` |
 | `corecore` | `mo-temporal`, port 7233, tek sayılı görevler | `agentix-plane-corecore` | `atonota/corecore` |
 | `corecore` | `mo-temporal2`, port 7234, çift sayılı görevler | `agentix-plane-corecore` | `atonota/corecore` |
+| `corecore-web` | `mo-temporal`, port 7233 | `agentix-plane-corecore-web` | `atonota/corecore-web` |
 
 Proje sahibi bu eşlemeyi 26 Aralık 2026 Cumartesi günü yeniden değiştirdi. Temporal 1 idpass'i geliştirir. corecore'u iki sunucu birlikte geliştirir.
 
@@ -208,7 +209,7 @@ Plane'de bir görev açılınca ya da değişince Plane bir haber gönderir. Bu 
 Servisin kuralları şunlardır:
 
 - Servis Plane'in imzasını denetler. İmza `X-Plane-Signature` başlığındadır. İmzası tutmayan istek 401 alır ve sinyal gitmez.
-- idpass görevinin olayı Temporal 1'deki idpass kuyruğuna sinyal gönderir. corecore görevinin olayı iki sunucudaki corecore kuyruğuna gönderir. Silme olayı sinyal göndermez.
+- idpass görevinin olayı Temporal 1'deki idpass kuyruğuna sinyal gönderir. corecore görevinin olayı iki sunucudaki corecore kuyruğuna gönderir. corecore-web görevinin olayı Temporal 1'deki corecore-web kuyruğuna gider. Silme olayı sinyal göndermez.
 - Temporal'a ulaşılamazsa servis yine 204 döndürür. Plane üst üste hata alan webhook'u kapatır.
 - Zamanlayıcı ve yoklama yoktur.
 

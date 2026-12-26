@@ -117,6 +117,17 @@ class EslemeTest(unittest.TestCase):
         self.assertEqual(gorev["kimlik"], "CC-P140")
         self.assertEqual(gorev["depo"], "atonota/corecore")
 
+    def test_corecore_web_isi_kendi_deposuna_gider(self):
+        # Owner decision, 26 December 2026: the front end gets its own Plane project and queue.
+        is_ = {"id": "w1", "name": "Ön yüz işi", "description_html": "<p>x</p>", "priority": "high",
+               "state": "s-todo", "sequence_id": 7, "labels": [], "external_source": None,
+               "external_id": None, "created_by": BOT}
+        gorev = plane.gorev_yap(is_, "corecore-web", {}, BOT)
+        self.assertEqual(gorev["kimlik"], "CW-P7")
+        self.assertEqual(gorev["depo"], "atonota/corecore-web")
+        self.assertEqual(gorev["dal"], "task/cw-p7")
+        urun.gorev_dogrula(gorev)
+
     def test_baska_urunun_kimligi_alinmaz(self):
         is_ = ice_aktarilmis(ORNEK["CC-49"], "i2")
         self.assertIsNone(plane.gorev_yap(is_, "idpass", {}, BOT))

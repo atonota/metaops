@@ -21,7 +21,8 @@ import urun
 
 KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
 # Plane project name -> (task id prefix, repository)
-URUNLER = {"idpass": ("ID", "atonota/idpass"), "corecore": ("CC", "atonota/corecore")}
+URUNLER = {"idpass": ("ID", "atonota/idpass"), "corecore": ("CC", "atonota/corecore"),
+           "corecore-web": ("CW", "atonota/corecore-web")}
 ONCELIK_SIRASI = ("urgent", "high", "medium", "low", "none")
 ALINACAK = "Todo"
 CALISIYOR = "In Progress"

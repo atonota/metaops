@@ -27,6 +27,7 @@ class TaskxKuyrukTest(unittest.TestCase):
             {"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
             {"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
             {"proje": "corecore", "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
+            {"proje": "corecore-web", "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"},
         ])
 
     def test_plane_sinyali_iki_kuyruga_gider(self):
@@ -38,6 +39,8 @@ class TaskxKuyrukTest(unittest.TestCase):
              "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
             {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}",
              "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
+            {"proje_kimligi": "${CORECORE_WEB_PROJE_KIMLIGI:?CORECORE_WEB_PROJE_KIMLIGI gerekli}",
+             "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"},
         ])
 
 

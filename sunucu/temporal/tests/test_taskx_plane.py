@@ -135,6 +135,17 @@ class PullHaritasi(unittest.TestCase):
         ])
         self.assertEqual(h, {"CC-P173": {"kod": "acik", "url": url}})
 
+    def test_corecore_web_task_branch_gives_the_task_id(self):
+        url = "https://github.com/atonota/corecore-web/pull/40"
+        h = taskx.pull_haritasi([
+            {"html_url": url, "number": 40, "state": "open", "merged_at": None,
+             "head": {"ref": "task/cw-p7"}, "base": {"ref": "main"}},
+        ])
+        self.assertEqual(h, {"CW-P7": {"kod": "acik", "url": url}})
+
+    def test_corecore_web_is_a_taskx_project(self):
+        self.assertIn(("corecore-web", "CW"), [(p[0], p[1]) for p in taskx.PROJELER])
+
     def test_replacement_needs_same_project_task_title_and_main(self):
         old = {"html_url": "https://github.com/atonota/corecore/pull/576", "number": 576,
                "state": "closed", "head": {"ref": "task/cc-57"}}

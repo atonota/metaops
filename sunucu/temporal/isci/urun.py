@@ -3,13 +3,13 @@
 import re
 from pathlib import PurePosixPath
 
-DEPOLAR = {"CC": "atonota/corecore", "ID": "atonota/idpass"}
+DEPOLAR = {"CC": "atonota/corecore", "ID": "atonota/idpass", "CW": "atonota/corecore-web"}
 ASAMALAR = ("poc", "mvp", "post-mvp", "scale", "enterprise")
 
 
 def depo(kimlik):
     # "P" ids belong to tasks that a person opened in Plane after the import.
-    m = re.fullmatch(r"(CC|ID)-(?:[0-9]{2,3}|P[1-9][0-9]{0,5})", kimlik)
+    m = re.fullmatch(r"(CC|ID|CW)-(?:[0-9]{2,3}|P[1-9][0-9]{0,5})", kimlik)
     if not m:
         raise ValueError("Ürün görev kimliği geçersiz.")
     return DEPOLAR[m.group(1)]
@@ -30,7 +30,7 @@ def gorev_dogrula(g):
         raise ValueError("Görev alanları eksik ya da fazla.")
     k = g["kimlik"]
     hedef = depo(k)
-    if k not in onayli.PLAN and not re.fullmatch(r"(CC|ID)-P[0-9]+", k):
+    if k not in onayli.PLAN and not re.fullmatch(r"(CC|ID|CW)-P[0-9]+", k):
         raise ValueError("Onaylı ya da Plane kimliği gerekli: " + k)
     if g["depo"] != hedef or g["dal"] != "task/" + k.lower():
         raise ValueError("Depo ya da dal uyuşmuyor: " + k)

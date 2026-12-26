@@ -46,7 +46,8 @@ services:
       TQ_KUYRUKLAR: >-
         [{"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
         {"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
-        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"}]
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore-web", "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"}]
       TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
       TQ_PLANE_ANAHTAR: /veri/plane.anahtar
       TQ_GOREVLER: /veri/gorevler.json
@@ -77,7 +78,8 @@ services:
       TQ_SINYAL_HEDEFLER: >-
         [{"proje_kimligi": "${IDPASS_PROJE_KIMLIGI:?IDPASS_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
         {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
-        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"}]
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_WEB_PROJE_KIMLIGI:?CORECORE_WEB_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"}]
     volumes:
       - ./gizli/plane-webhook.sir:/veri/plane-webhook.sir:ro
     ports:
