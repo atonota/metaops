@@ -22,7 +22,7 @@
   "bruteForceProtected": true,
   "webAuthnPolicyPasswordlessRpEntityName": "idpass",
   "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
-  "webAuthnPolicyPasswordlessResidentKey": "Yes",
+  "webAuthnPolicyPasswordlessResidentKey": "required",
   "webAuthnPolicyPasswordlessPasskeysEnabled": true,
   "eventsEnabled": true,
   "eventsExpiration": 604800,

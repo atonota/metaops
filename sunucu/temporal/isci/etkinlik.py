@@ -72,17 +72,27 @@ def _ensure_agy_keychain(home):
         pass
 
 
+# Under heavy load the status check can take far longer than usual. A slow or
+# failed check is retried, so a busy machine does not count as a missing login.
+AGY_DURUM_SURESI = 30
+AGY_DURUM_DENEME = 3
+
+
 def _agy_kimlik(agy, ev):
     _ensure_agy_keychain(ev)
-    try:
-        result = subprocess.run(
-            [agy, "login", "--status"], env=dict(os.environ, HOME=ev),
-            capture_output=True, text=True, check=True, timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    match = re.search(r"^Signed in as (\S+@\S+) ", result.stdout, re.M)
-    return match[1].casefold() if match else None
+    for deneme in range(AGY_DURUM_DENEME):
+        if deneme:
+            time.sleep(2 * deneme)
+        try:
+            result = subprocess.run(
+                [agy, "login", "--status"], env=dict(os.environ, HOME=ev),
+                capture_output=True, text=True, check=True, timeout=AGY_DURUM_SURESI,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        match = re.search(r"^Signed in as (\S+@\S+) ", result.stdout, re.M)
+        return match[1].casefold() if match else None
+    return None
 
 
 def _agy_ev(ikinci=False, *, idpass=False):

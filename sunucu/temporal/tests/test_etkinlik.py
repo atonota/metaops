@@ -253,7 +253,28 @@ class EtkinlikTest(unittest.TestCase):
             run.return_value.stdout = "Login required"
             self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
             run.side_effect = subprocess.TimeoutExpired("agy", 5)
-            self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+            with mock.patch.object(etkinlik.time, "sleep"):
+                self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+
+    def test_slow_status_under_load_is_retried_not_failed(self):
+        # 26 Dec 2026: with load average near 240 the 5 s status check timed out,
+        # five tasks failed in a row and the queue paused although the login was fine.
+        ok = mock.Mock(stdout="Signed in as A@example.org (Google OAuth).")
+        with mock.patch.object(etkinlik.time, "sleep") as sleep:
+            with mock.patch.object(subprocess, "run") as run:
+                run.side_effect = [subprocess.TimeoutExpired("agy", 30), ok]
+                self.assertEqual(etkinlik._agy_kimlik("agy", "/second"), "a@example.org")
+                self.assertEqual(run.call_count, 2)
+                self.assertGreaterEqual(run.call_args.kwargs["timeout"], 30)
+                sleep.assert_called_once()
+            with mock.patch.object(subprocess, "run") as run:
+                run.side_effect = subprocess.TimeoutExpired("agy", 30)
+                self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+                self.assertEqual(run.call_count, 3)
+            with mock.patch.object(subprocess, "run") as run:
+                run.return_value.stdout = "Login required"
+                self.assertIsNone(etkinlik._agy_kimlik("agy", "/second"))
+                self.assertEqual(run.call_count, 1)
 
 
     def _keychain_calls(self, home):
