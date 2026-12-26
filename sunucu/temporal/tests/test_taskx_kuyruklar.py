@@ -21,17 +21,21 @@ def taskx_kuyruklari():
 
 
 class TaskxKuyrukTest(unittest.TestCase):
-    def test_temporal_1_idpass_temporal_2_corecore(self):
+    def test_temporal_1_idpass_and_both_servers_corecore(self):
+        # Owner decision, 26 December 2026: both servers develop corecore, each takes half of the items.
         self.assertEqual(taskx_kuyruklari(), [
             {"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
+            {"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
             {"proje": "corecore", "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
         ])
 
     def test_plane_sinyali_iki_kuyruga_gider(self):
-        # A Plane change sends "yenile" to the queue of its own project.
+        # A Plane change sends "yenile" to every queue of its own project.
         self.assertEqual(ayar("TQ_SINYAL_HEDEFLER"), [
             {"proje_kimligi": "${IDPASS_PROJE_KIMLIGI:?IDPASS_PROJE_KIMLIGI gerekli}",
              "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
+            {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}",
+             "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
             {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}",
              "adres": "100.64.0.1:7234", "akis": "agentix-plane-corecore"},
         ])

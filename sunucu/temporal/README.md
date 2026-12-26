@@ -106,9 +106,15 @@ Plane'de iki proje vardır: `idpass` ve `corecore`. Her proje kendi Temporal sun
 | Proje | Temporal | İş akışı ve kuyruk | Depo |
 | --- | --- | --- | --- |
 | `idpass` | `mo-temporal`, port 7233 | `agentix-plane-idpass` | `atonota/idpass` |
-| `corecore` | `mo-temporal2`, port 7234 | `agentix-plane-corecore` | `atonota/corecore` |
+| `corecore` | `mo-temporal`, port 7233, tek sayılı görevler | `agentix-plane-corecore` | `atonota/corecore` |
+| `corecore` | `mo-temporal2`, port 7234, çift sayılı görevler | `agentix-plane-corecore` | `atonota/corecore` |
 
-Proje sahibi bu eşlemeyi 26 Aralık 2026 Cumartesi günü yeniden değiştirdi. Temporal 1 idpass'i, Temporal 2 corecore'u geliştirir. Her işçi kendi projesinin bütün görevlerini alır. Bu yüzden `TQ_PLANE_PAY` ayarı verilmez.
+Proje sahibi bu eşlemeyi 26 Aralık 2026 Cumartesi günü yeniden değiştirdi. Temporal 1 idpass'i geliştirir. corecore'u iki sunucu birlikte geliştirir.
+
+- Temporal 1'in corecore işçisi tek sayılı görevleri alır. Bu işçide `TQ_PLANE_PAY=1/2` ayarı vardır.
+- Temporal 2'nin corecore işçisi çift sayılı görevleri alır. Bu işçide `TQ_PLANE_PAY=0/2` ayarı vardır.
+- Böylece iki sunucu aynı görevi almaz.
+- Bir işçinin payını değiştirmeden önce o kuyruğu `duraklat` komutuyla duraklatın. Çalışan görevler bitince işçiyi yeniden başlatın. Sonra `devam` komutunu gönderin.
 
 ### İşçi bir görevi nasıl alır
 
@@ -202,7 +208,7 @@ Plane'de bir görev açılınca ya da değişince Plane bir haber gönderir. Bu 
 Servisin kuralları şunlardır:
 
 - Servis Plane'in imzasını denetler. İmza `X-Plane-Signature` başlığındadır. İmzası tutmayan istek 401 alır ve sinyal gitmez.
-- idpass görevinin olayı Temporal 1'deki idpass kuyruğuna sinyal gönderir. corecore görevinin olayı Temporal 2'deki corecore kuyruğuna gönderir. Silme olayı sinyal göndermez.
+- idpass görevinin olayı Temporal 1'deki idpass kuyruğuna sinyal gönderir. corecore görevinin olayı iki sunucudaki corecore kuyruğuna gönderir. Silme olayı sinyal göndermez.
 - Temporal'a ulaşılamazsa servis yine 204 döndürür. Plane üst üste hata alan webhook'u kapatır.
 - Zamanlayıcı ve yoklama yoktur.
 
