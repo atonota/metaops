@@ -22,6 +22,8 @@ import onayli
 EV = os.path.expanduser("~")
 AZAMI_SURE = 4 * 3600
 KONTROL_SN = 30
+# codex-02.sh writes this before Codex starts when its account check does not pass.
+CODEX_HAZIR_DEGIL_RE = re.compile("Codex abonelik kotası yeni görev için uygun değil")
 
 
 def _ayar(ad, varsayilan):
@@ -167,13 +169,7 @@ def _canli_pid(pid_yolu):
             pid = int(f.read().strip())
     except (OSError, ValueError):
         return None
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        return pid
-    return pid
+    return pid if _canli_pid_mi(pid) else None
 
 
 def _bitmis_sonuc(log_yolu):
@@ -196,6 +192,11 @@ def _devral(pid, baslangic):
 
 
 def _canli_pid_mi(pid):
+    # A finished child keeps its pid until its parent waits for it. An earlier attempt of
+    # this worker may have left such a child, and it must not count as a running agent.
+    with contextlib.suppress(ChildProcessError):
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -284,7 +285,7 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
             tail = err.read().decode("utf-8", "replace")
             if kuyruk.AUTH_RE.search(tail):
                 log.write("\nnot logged in\n")
-            elif kuyruk.LIMIT_RE.search(tail):
+            elif kuyruk.LIMIT_RE.search(tail) or CODEX_HAZIR_DEGIL_RE.search(tail):
                 log.write("\nusage limit reached\n")
     return proc.returncode
 

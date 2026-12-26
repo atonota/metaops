@@ -75,6 +75,15 @@ class Products(unittest.TestCase):
         pr["isCrossRepository"] = True
         self.assertFalse(urun.urun_degisikligi("CC-01",pr))
 
+    def test_react_component_and_its_test_qualify(self):
+        # corecore-web components and their tests are .tsx files.
+        pr = {"headRefName": "task/cw-p1", "baseRefName": "main", "isCrossRepository": False, "state": "OPEN",
+              "files": [{"path": "src/shell/table.tsx", "additions": 9}, {"path": "src/shell/table.test.tsx", "additions": 9}]}
+        self.assertTrue(urun.urun_degisikligi("CW-P1", pr))
+        pr["files"] = pr["files"][1:]
+        self.assertFalse(urun.urun_degisikligi("CW-P1", pr))
+        self.assertTrue(urun.yalniz_test("CW-P1", pr))
+
     def test_idpass_mobile_product_and_external_test(self):
         pr = dict(baseRefName="main", headRefName="task/id-p314", isCrossRepository=False, state="OPEN")
         test = dict(path="tests/id-p314.test.mjs", additions=2)

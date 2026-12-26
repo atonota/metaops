@@ -4,6 +4,8 @@ import re
 from pathlib import PurePosixPath
 
 DEPOLAR = {"CC": "atonota/corecore", "ID": "atonota/idpass", "CW": "atonota/corecore-web"}
+# corecore-web writes components and their tests in .tsx files.
+TEST_UZANTILARI = (".py", ".mjs", ".js", ".jsx", ".ts", ".tsx", ".java")
 ASAMALAR = ("poc", "mvp", "post-mvp", "scale", "enterprise")
 
 
@@ -188,7 +190,7 @@ def yalniz_test(kimlik, pr):
         return False
     yollar = [PurePosixPath(_yol(i["path"])) for i in pr["files"] if i.get("additions", 0) or i.get("deletions", 0)]
     testler = [i for i in pr["files"] if _test_mi(i["path"]) and i.get("additions", 0) > 0
-               and PurePosixPath(i["path"]).suffix in (".py", ".mjs", ".js", ".ts", ".java")]
+               and PurePosixPath(i["path"]).suffix in TEST_UZANTILARI]
     digerleri = [y for y in yollar if not _test_mi(str(y)) and y.suffix not in (".md", ".txt")]
     return bool(testler) and not digerleri
 
@@ -206,13 +208,13 @@ def urun_degisikligi(kimlik, pr):
         if yol.parts[0] in (".github", "docs", ".propr") or yol.suffix in (".md", ".txt"):
             continue
         if ("tests" in yol.parts or yol.name.startswith("test_") or ".test." in yol.name):
-            test |= yol.suffix in (".py", ".mjs", ".js", ".ts", ".java") and item.get("additions", 0) > 0
+            test |= yol.suffix in TEST_UZANTILARI and item.get("additions", 0) > 0
         elif yol.parts[0] not in ("plans", "tasks") and yol.name != "products.json":
             if kimlik.startswith("ID-") and len(yol.parts) >= 3 and yol.parts[0] == "sdk":
                 native = {"swift": ".swift", "kotlin": ".kt", "flutter": ".dart"}
                 kod |= (native.get(yol.parts[1]) == yol.suffix and yol.name != "Package.swift"
                         and not any(part.lower() in ("test", "tests", "androidtest") for part in yol.parts)
                         and not yol.stem.lower().endswith(("test", "tests")))
-            kod |= yol.suffix in (".py", ".mjs", ".js", ".java", ".ts", ".json", ".ftl", ".properties",
+            kod |= yol.suffix in (".py", ".mjs", ".js", ".jsx", ".java", ".ts", ".tsx", ".json", ".ftl", ".properties",
                                   ".toml", ".yaml", ".yml", ".css", ".csv", ".sh") or yol.name in ("Dockerfile", "stack", "start")
     return kod and test

@@ -35,6 +35,10 @@ class SonucOkuTest(unittest.TestCase):
 
     def test_antigravity_kota_mesaji(self):
         self.assertEqual(kuyruk.sonuc_oku("Error: RESOURCE_EXHAUSTED: quota exceeded")["tur"], "kota")
+        # 27 Dec 2026: this text was read as "hata". One full account failed four tasks in a
+        # row and paused the corecore-web queue.
+        s = kuyruk.sonuc_oku("You've hit your monthly spend limit · your weekly limit resets Dec 30 at 10am")
+        self.assertEqual(s["tur"], "kota")
 
     def test_giris_suresi_dolmus(self):
         s = kuyruk.sonuc_oku("Failed to authenticate: this login reached its time limit and cannot be renewed.")

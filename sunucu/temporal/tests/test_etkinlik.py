@@ -120,6 +120,13 @@ class EtkinlikTest(unittest.TestCase):
                 mock.patch.object(etkinlik, "EV", self.d.name), \
                 mock.patch.dict(os.environ, TQ_PLANE_PROJE="idpass"):
             self.assertEqual(self.calistir("", hesap="codex-02")["tur"], "kota")
+        # The account check refused before Codex started. The task must go back to "Todo".
+        wrapper.write_text('#!/bin/sh\ncat >/dev/null\n'
+                           'echo "Codex abonelik kotası yeni görev için uygun değil: unknown" >&2\nexit 3\n')
+        with mock.patch.dict(GOREV, ORNEK["ID-57"], clear=True), \
+                mock.patch.object(etkinlik, "EV", self.d.name), \
+                mock.patch.dict(os.environ, TQ_PLANE_PROJE="idpass"):
+            self.assertEqual(self.calistir("", hesap="codex-02")["tur"], "kota")
 
     def test_two_products_use_distinct_repositories(self):
         for key, repo in [("ID-57", "atonota/idpass"), ("CC-49", "atonota/corecore")]:
@@ -348,6 +355,14 @@ class EtkinlikTest(unittest.TestCase):
         # then stops before the PR, like the Claude path without this flag.
         self.assertIn("--dangerously-skip-permissions", args)
         self.assertIn("CC-07", args[args.index("-p") + 1])
+
+    def test_finished_child_is_not_a_running_agent(self):
+        # A retried activity waits for the agent's pid. A finished child that nobody waited
+        # for keeps its pid, so the account stayed busy until the four-hour limit.
+        child = subprocess.Popen(["true"])
+        os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+        self.assertFalse(etkinlik._canli_pid_mi(child.pid))
+        child.wait()
 
     def test_calisan_ajani_devralir(self):
         klasor = os.path.join(self.ortam["TQ_CALISMA_KOK"], "cc-07")
