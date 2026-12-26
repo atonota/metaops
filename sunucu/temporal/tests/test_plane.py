@@ -117,6 +117,15 @@ class EslemeTest(unittest.TestCase):
         self.assertEqual(gorev["kimlik"], "CC-P140")
         self.assertEqual(gorev["depo"], "atonota/corecore")
 
+    def test_proje_plane_kisa_adiyla_da_bulunur(self):
+        # Plane allows no "-" in a project name. The corecore-web project is found by its id CW.
+        projeler = [{"id": "p1", "name": "corecore", "identifier": "CC"},
+                    {"id": "p2", "name": "corecore web", "identifier": "CW"}]
+        istek = mock.Mock(return_value=projeler)
+        proje = plane.ortamdan("corecore-web", istek)
+        self.assertEqual(proje.yol, "/api/v1/workspaces/agentix/projects/p2")
+        self.assertEqual(proje.ad, "corecore-web")
+
     def test_corecore_web_isi_kendi_deposuna_gider(self):
         # Owner decision, 26 December 2026: the front end gets its own Plane project and queue.
         is_ = {"id": "w1", "name": "Ön yüz işi", "description_html": "<p>x</p>", "priority": "high",

@@ -143,6 +143,10 @@ class PullHaritasi(unittest.TestCase):
         ])
         self.assertEqual(h, {"CW-P7": {"kod": "acik", "url": url}})
 
+    def test_project_ids_are_found_by_plane_identifier(self):
+        projects = [{"id": "p2", "name": "corecore web", "identifier": "CW"}]
+        self.assertEqual(taskx.plane_kimlikleri(projects)["corecore-web"], "p2")
+
     def test_corecore_web_is_a_taskx_project(self):
         self.assertIn(("corecore-web", "CW"), [(p[0], p[1]) for p in taskx.PROJELER])
 

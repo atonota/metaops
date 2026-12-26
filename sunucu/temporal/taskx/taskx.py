@@ -1787,6 +1787,16 @@ def _plane_proje(alan, ad, onek, proje_id):
     return isler
 
 
+def plane_kimlikleri(projects):
+    """Project name -> Plane id. Plane allows no "-" in a name, so the identifier (CW) also counts."""
+    ids = {p["name"]: p["id"] for p in projects}
+    for ad, onek, _ in PROJELER:
+        for p in projects:
+            if p.get("identifier") == onek:
+                ids.setdefault(ad, p["id"])
+    return ids
+
+
 def _plane_oku():
     """Plane items of both products. A minute-old answer is reused."""
     with _PLANE_KILIT:
@@ -1796,7 +1806,7 @@ def _plane_oku():
         veri, hatalar = {}, []
         try:
             if not _PLANE["kimlikler"]:
-                _PLANE["kimlikler"] = {p["name"]: p["id"] for p in _plane_hepsi("/api/v1/workspaces/%s/projects/" % alan)}
+                _PLANE["kimlikler"] = plane_kimlikleri(_plane_hepsi("/api/v1/workspaces/%s/projects/" % alan))
         except Exception as e:
             hatalar.append("Plane okunamadı. Neden: %s" % hata_metni(e))
         for ad, onek, _ in PROJELER:

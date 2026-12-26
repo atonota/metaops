@@ -137,8 +137,10 @@ def ortamdan(proje_adi, istek=None):
     if istek is None:
         istek = http_istek(os.environ["TQ_PLANE_URL"], anahtar_oku(os.environ["TQ_PLANE_ANAHTAR"]))
     projeler = _hepsi(istek, "/api/v1/workspaces/%s/projects/" % alan)
+    # Plane allows no "-" in a project name, so a project is also found by its identifier (CW).
+    onek = URUNLER.get(proje_adi, ("",))[0]
     for p in projeler:
-        if p["name"] == proje_adi:
+        if p["name"] == proje_adi or (onek and p.get("identifier") == onek):
             return Proje(istek, alan, p["id"], proje_adi)
     raise ValueError("Plane'de proje yok: " + proje_adi)
 
