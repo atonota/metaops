@@ -1792,17 +1792,20 @@ def _plane_oku():
             if ad not in _PLANE["kimlikler"]:
                 veri[ad] = None
                 continue
+            son_iyi = _PLANE.setdefault("son_iyi", {})
             try:
                 veri[ad] = _plane_proje(alan, ad, onek, _PLANE["kimlikler"][ad])
+                son_iyi[ad] = (veri[ad], datetime.now(TR))
             except Exception as e:
-                veri[ad] = None
-                hatalar.append("Plane okunamadı: %s. Neden: %s" % (ad, hata_metni(e)))
-        if veri.get("idpass") is not None:
-            _PLANE["idpass_okuma"] = datetime.now(TR)
-        elif _PLANE.get("idpass_okuma") and (_PLANE.get("veri") or {}).get("idpass"):
-            veri["idpass"] = _PLANE["veri"]["idpass"]
-            hatalar.append("idpass için eski Plane verileri gösteriliyor. Son başarılı okuma %s."
-                           % tarih_yaz(_PLANE["idpass_okuma"]))
+                # Plane limits each key per minute. A bulk change can use up the limit.
+                # The last good read stays on the page until Plane answers again.
+                if ad in son_iyi:
+                    veri[ad] = son_iyi[ad][0]
+                    hatalar.append("%s için eski Plane verileri gösteriliyor. Son başarılı okuma %s. Neden: %s"
+                                   % (ad, tarih_yaz(son_iyi[ad][1]), hata_metni(e)))
+                else:
+                    veri[ad] = None
+                    hatalar.append("Plane okunamadı: %s. Neden: %s" % (ad, hata_metni(e)))
         _PLANE.update(zaman=time.time(), veri=veri, hatalar=hatalar)
         return veri, hatalar
 

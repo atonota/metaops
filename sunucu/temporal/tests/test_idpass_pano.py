@@ -81,6 +81,21 @@ class YayinTest(unittest.TestCase):
         rows = next(p for p in result["projeler"] if p["ad"] == "idpass")["yayin"]
         self.assertEqual(rows[0]["durum"], "bilinmiyor")
 
+    def test_corecore_keeps_last_good_plane_read_when_plane_limits_requests(self):
+        import urllib.error
+        rows = {"CC-P180": {"durum": "Todo", "asama": "mvp", "baslik": "Görev", "bitti": None}}
+        cache = {"zaman": 0, "veri": None, "hatalar": [], "kimlikler": {ad: ad for ad, _, _ in taskx.PROJELER}}
+        limit = urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+        with patch.object(taskx, "_PLANE", cache), patch.object(taskx, "_plane_proje", return_value=rows):
+            self.assertEqual(taskx._plane_oku()[0]["corecore"], rows)
+            cache["zaman"] = 0
+            with patch.object(taskx, "_plane_proje", side_effect=limit):
+                data, warnings = taskx._plane_oku()
+            self.assertEqual(data["corecore"], rows)
+            self.assertEqual(data["idpass"], rows)
+            self.assertIn("corecore için eski Plane verileri gösteriliyor", " ".join(warnings))
+            self.assertNotIn("Plane okunamadı: corecore", " ".join(warnings))
+
     def test_release_list_survives_other_project_error_and_plane_outage(self):
         rows = {"ID-P213": {"yayin": "IP-B01", "baslik": "Giriş", "durum": "Done"}}
         cache = {"zaman": 0, "veri": None, "kimlikler": {ad: ad for ad, _, _ in taskx.PROJELER}}
