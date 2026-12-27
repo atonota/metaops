@@ -8,6 +8,8 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime, timezone
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
 
@@ -73,6 +75,56 @@ class SahteDunya:
         self.yazilan.append((plane_id, sonuc["tur"], hesap))
         if sonuc["tur"] in ("kota", "giris"):
             self.todo.insert(0, plane_id[2:])
+
+
+class BakimTest(unittest.TestCase):
+    def test_yeni_hesap_kotayi_ve_hata_sayisini_silmez(self):
+        akis = plane_akis.PlaneAkisi()
+        akis.hesaplar = ["02"]
+        akis.dolu.add("02")
+        akis.ardisik_hata = 1
+        akis.duraklat()
+        akis.hesap_ekle("07")
+        akis.bakim_sonrasi_devam()
+        self.assertIsNone(akis.duraklatma_nedeni)
+        self.assertEqual(akis.dolu, {"02"})
+        self.assertEqual(akis.ardisik_hata, 1)
+        self.assertEqual(akis._bos_hesaplar(), [("07", 0)])
+
+    def test_bakim_baska_duraklamayi_veya_calisan_isi_gecmez(self):
+        for neden in ("kota", "plane", "teslim", "ardisik_hata", "elle"):
+            akis = plane_akis.PlaneAkisi()
+            akis.duraklatma_nedeni = neden
+            if neden == "elle":
+                akis.calisan[("02", 0)] = ("CC-1", None)
+            akis.bakim_sonrasi_devam()
+            self.assertEqual(akis.duraklatma_nedeni, neden)
+
+
+class BakimSonucTest(unittest.IsolatedAsyncioTestCase):
+    async def test_bakim_sirasinda_cikan_ilk_engel_kalir(self):
+        for tur, engel in (("yerel", "teslim"), ("hata", "ardisik_hata")):
+            akis = plane_akis.PlaneAkisi()
+            akis.kalici, akis.yayin, akis.sinir = True, False, 1
+            akis.duraklat()
+            for hesap, sonuc in (("02", tur), ("03", "pr")):
+                done = asyncio.get_running_loop().create_future()
+                done.set_result({"tur": sonuc})
+                akis.calisan[(hesap, 0)] = (hesap, done)
+            with patch.object(plane_akis.workflow, "now", return_value=datetime.now(timezone.utc)):
+                akis._bitenleri_isle()
+            self.assertEqual(akis.duraklatma_nedeni, "elle")
+            akis.bakim_sonrasi_devam()
+            self.assertEqual(akis.duraklatma_nedeni, engel)
+
+    async def test_bos_kaynagi_yalniz_sabit_kapasite_yeniler(self):
+        for kapasite in (None, 8):
+            akis = plane_akis.PlaneAkisi()
+            akis.kapasite = kapasite
+            akis.kaynak_bos = True
+            akis.duraklat()
+            akis.bakim_sonrasi_devam()
+            self.assertEqual(akis.kaynak_bos, kapasite is None)
 
 
 class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
