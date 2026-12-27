@@ -250,13 +250,35 @@ Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya göre
 
 `TQ_KUYRUKLAR` ayarı doluysa sayfa iki Plane kuyruğunu gösterir. Ayar `compose.yaml` dosyasındadır.
 
-- Sayfa corecore ve idpass ürünlerini ayrı bölümlerde gösterir.
+- Sayfa corecore, idpass ve corecore-web görevlerini ayrı bölümlerde gösterir.
+- Sayfanın başında toplam ilerleme durur. Sonra ürünler, en sonda takvim gelir.
+- Her ürün bölümünde önce görevlerin durumu yazar. Kuyruk ve hesap bilgisi bölümün sonundadır.
 - Her ürünün görevleri seviyelere ayrılır. Seviyeler PoC, MVP, MVP sonrası, Büyüme ve Kurumsal olur.
-- Bir seviyeye dokunulunca o seviyenin görevleri açılır. Her satırda görevin durumu ve PR bağlantısı vardır.
-- Görevin durumu Plane'den gelir. Çalışan görevi ve hesabı Temporal verir.
+- Kapalı seviye kartı üç grubun sayısını yazar.
+- Bir seviyeye dokunulunca o seviyenin görevleri açılır. Görevler üç gruba ayrılır. Biten görevler kapalı bir listede durur. Her satırda görevin durumu yazar. PR varsa satırda bağlantısı da vardır.
+- Görevin durumu Plane, Temporal ve GitHub bilgisinden bulunur. Çalışan görevi ve hesabı Temporal verir.
 - Görev PR'ı birleşince "Ana dalda" sayılır. Arşivdeki görevler de "Ana dalda" sayılır. Plane'de yalnız kodu ana dalda olan görevler arşivlendi.
 - Sayfa Plane'i dakikada en çok bir kez okur. GitHub'ı 5 dakikada en çok bir kez okur.
 - Bir kuyruk yanıt vermezse sayfa nedenini yazar. Öteki ürün görünmeye devam eder.
+
+#### Durum grupları
+
+Sayfa her görevi tek bir gruba koyar. Renkli şerit, sayı listesi ve seviyeler aynı sırayı kullanır.
+
+| Grup | Görev durumları | Yayına hazırlık durumları |
+| --- | --- | --- |
+| Bitti | Ana dalda | Tamamlandı |
+| Sürüyor ya da sırada | Birleşme bekliyor, Başladı, Sırada | Kabul bekliyor, Birleşme bekliyor, Başladı, Sırada |
+| Bakılması gerek | Engelde, PR kapandı, PR bulunamadı, Durum doğrulanamadı | Engelde, Durum doğrulanamadı |
+
+- "Bitti" grubunun sayısı, kodu ana dalda olan görevlerin sayısıdır.
+- "PR bulunamadı" durumunda görev Plane'de bitmiş görünür. Sayfa bu görevin PR'ını bulamaz. Bu yüzden görev "Bitti" sayılmaz.
+- "Başladı" durumundaki görevde şu an ajan çalışmıyor olabilir. Yayına hazırlık maddesinde ise ajan çalışır.
+- Bir grupta tek durum varsa sayı yalnız grup başlığında yazar.
+- GitHub okunamazsa sayfa bunu toplam sayının yanında yazar. “Bitti” ve “Bakılması gerek” sayıları o sırada yanlış olabilir.
+- Boş grup 0 sayısıyla görünür. Böylece grupların yeri değişmez.
+- Toplam ilerleme, yayına hazırlık maddelerini saymaz.
+- Grup adları kodda `DURUM_GRUPLARI` listesindedir. Her durumun grubu `GOREV_DURUMLARI` ve `YAYIN_DURUMLARI` listelerinde yazar.
 
 Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
 
@@ -270,6 +292,7 @@ TaskX ayın takvimini gösterir. Bir güne dokunulunca o günün listesi açıl�
 
 - Liste her ürün için ayrı bölüm gösterir.
 - Her günün sayısı, o gün Plane’de biten görevleri gösterir.
+- Takvim yayına hazırlık maddelerini de sayar. Bu yüzden takvimin toplamı üstteki toplamdan farklı olabilir.
 - Takvim her görevi bir kez sayar. PR işlemleri sayıyı değiştirmez.
 - Plane bir görevi yeniden açarsa takvim eski bitiş kaydını saymaz.
 - Takvim günleri Türkiye saatine göre ayırır.

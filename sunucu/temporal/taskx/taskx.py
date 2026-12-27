@@ -69,11 +69,14 @@ CSS = """
   --pastel-limon: #faf2cf; --koyu-limon: #6f5400;
   --pastel-gul: #f9e1e5; --koyu-gul: #9b2c3e;
   --pastel-gri: #eceae4; --koyu-gri: #4d5566;
+  --pastel-erik: #f6e3f3; --koyu-erik: #a03a8f;
+  --pastel-kum: #f1ede1; --koyu-kum: #8a8168;
   --odak-zemin: #fde7a6;
   --yazi: Outfit, system-ui, -apple-system, "Segoe UI", sans-serif;
   --boy-govde: max(16px, 1rem); --boy-kucuk: max(14px, 0.9375rem); --boy-alt: 1.125rem;
   --boy-baslik: 1.625rem; --boy-sayi: 1.75rem;
-  --bosluk-1: 0.5rem; --bosluk-2: 1rem; --bosluk-3: 1.5rem; --bosluk-4: 2.5rem;
+  /* The vw limit acts only with enlarged text on a narrow screen: the room goes to the text. */
+  --bosluk-1: min(0.5rem, 2.5vw); --bosluk-2: min(1rem, 5vw); --bosluk-3: min(1.5rem, 7.5vw); --bosluk-4: min(2.5rem, 12.5vw);
   --yaricap: 16px; --yaricap-hap: 999px;
   --golge: 0 1px 2px rgba(29, 36, 51, 0.06), 0 6px 20px rgba(29, 36, 51, 0.06);
   --boy-ikon: 1.5rem; --boy-grafik: 260px; --boy-grafik-ilerleme: 220px;
@@ -114,6 +117,10 @@ p { margin: 0 0 var(--bosluk-2); }
 .pastel-gul .ikon { color: var(--koyu-gul); }
 .pastel-gri { background: var(--pastel-gri); }
 .pastel-gri .ikon { color: var(--koyu-gri); }
+.pastel-erik { background: var(--pastel-erik); }
+.pastel-erik .ikon { color: var(--koyu-erik); }
+.pastel-kum { background: var(--pastel-kum); }
+.pastel-kum .ikon { color: var(--koyu-kum); }
 .ilerleme { display: grid; gap: var(--bosluk-2); align-items: center; background: var(--yuzey-kart);
   border-radius: var(--yaricap); box-shadow: var(--golge); padding: var(--bosluk-2); margin-top: var(--bosluk-3); }
 .ilerleme .grafik { height: var(--boy-grafik-ilerleme); }
@@ -124,6 +131,7 @@ p { margin: 0 0 var(--bosluk-2); }
 .serit { display: flex; gap: 2px; height: 1.5rem; margin: var(--bosluk-2) 0; overflow: hidden; }
 .serit > span { flex-basis: 0; min-width: 4px; }
 .serit-nane { background: var(--koyu-nane); } .serit-lavanta { background: var(--koyu-lavanta); } .serit-seftali { background: var(--koyu-seftali); } .serit-gok { background: var(--koyu-gok); } .serit-limon { background: var(--koyu-limon); } .serit-gul { background: var(--koyu-gul); } .serit-gri { background: var(--koyu-gri); }
+.serit-erik { background: var(--koyu-erik); } .serit-kum { background: var(--koyu-kum); }
 .serit-bos { background: var(--pastel-gri); }
 .serit > span:first-child { border-radius: var(--yaricap-cubuk) 0 0 var(--yaricap-cubuk); }
 .serit > span:last-child { border-radius: 0 var(--yaricap-cubuk) var(--yaricap-cubuk) 0; }
@@ -159,7 +167,7 @@ summary { cursor: pointer; padding: var(--bosluk-2); border-radius: var(--yarica
   list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary .ok { margin-left: auto; transition: transform var(--sure-grafik) var(--egri); }
-details[open] summary .ok { transform: rotate(180deg); }
+details[open] > summary .ok { transform: rotate(180deg); }
 details .icerik { padding: 0 var(--bosluk-2) var(--bosluk-2); }
 .bos { background: var(--yuzey-kart); border-radius: var(--yaricap); padding: var(--bosluk-2); box-shadow: var(--golge); }
 a { color: var(--koyu-gok); text-underline-offset: 0.2em; display: inline-flex; align-items: center; gap: 0.25rem; }
@@ -1082,16 +1090,25 @@ SEVIYE_ADI = {
     "enterprise": ("Kurumsal", "Büyük şirketlerin istediği işler."),
     "": ("Seviyesiz", "Plane'de bu görevin seviye etiketi yok."),
 }
-# Key, label, colour, icon, note. The order is the stripe order.
+# Group key, name, note. The note is shown only in the total card.
+# The stripe, the lists and the open levels all use this group order.
+DURUM_GRUPLARI = (
+    ("bitti", "Bitti", ""),
+    ("suruyor", "Sürüyor ya da sırada", ""),
+    ("bakilacak", "Bakılması gerek", "Birinin bu görevlere bakması gerekiyor."),
+)
+# Key, label, colour, icon, note, group. The order is the stripe and list order.
+# A note says only what gorev_durumu() knows. "gereksiz" is an unverified finish:
+# Plane says Done but no PR was found, so it does not count as finished.
 GOREV_DURUMLARI = (
-    ("ana_dal", "Ana dalda", "nane", "git-merge", "PR birleşti. Kod ana dalda."),
-    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", "Ajan işi bitirdi. PR açık."),
-    ("kapandi", "PR kapandı", "gul", "x-circle", "PR birleşmeden kapandı."),
-    ("gereksiz", "Gerek kalmadı", "gri", "recycle", "Ajan görevi kapattı. PR açılmadı."),
-    ("calisiyor", "Çalışıyor", "lavanta", "circle-notch", "Bir ajan şu an bu görevde."),
-    ("engelli", "Engelde", "seftali", "warning-circle", "Ajan görevi bitiremedi."),
-    ("sirada", "Sırada", "limon", "hourglass-medium", "Bu göreve henüz başlanmadı."),
-    ("bilinmiyor", "Durum doğrulanamadı", "gri", "list-checks", "Plane okunamadı."),
+    ("ana_dal", "Ana dalda", "nane", "git-merge", "Görevin kodu ana dala girdi.", "bitti"),
+    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", "PR açık. PR henüz birleşmedi.", "suruyor"),
+    ("calisiyor", "Başladı", "lavanta", "circle-notch", "Görev başladı. Henüz bitmedi.", "suruyor"),
+    ("sirada", "Sırada", "limon", "hourglass-medium", "Görev sıra bekliyor.", "suruyor"),
+    ("engelli", "Engelde", "seftali", "warning-circle", "Görev Plane'de “Engelli” olarak işaretli.", "bakilacak"),
+    ("kapandi", "PR kapandı", "gul", "x-circle", "PR birleşmeden kapandı.", "bakilacak"),
+    ("gereksiz", "PR bulunamadı", "gri", "recycle", "Görev bitti görünüyor ama PR'ını bulamadık.", "bakilacak"),
+    ("bilinmiyor", "Durum doğrulanamadı", "kum", "list-checks", "Plane okunamadı.", "bakilacak"),
 )
 DURUM_BILGISI = {d[0]: d for d in GOREV_DURUMLARI}
 KAPALI_NEDENI = {
@@ -1291,27 +1308,91 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
             "yuzde": yuzde_hesapla(sayilar.get("ana_dal", 0), toplam), "hatalar": []}
 
 
-def _serit(sayilar, toplam, durumlar=GOREV_DURUMLARI):
-    parcalar = [(d[1], d[2], sayilar.get(d[0], 0)) for d in durumlar if sayilar.get(d[0])]
-    if not parcalar and toplam:
-        parcalar = [("Bilinmiyor", "bos", toplam)]
-    return '<div class="serit" aria-hidden="true">%s</div>' % "".join(
-        '<span class="serit-%s" style="flex-grow:%d" title="%s: %d görev"></span>' % (r, n, _e(e), n)
-        for e, r, n in parcalar
+def _gruplu(sayilar, durumlar):
+    """[(group, group total, states with their counts)] in the shared display order."""
+    sonuc = []
+    for grup in DURUM_GRUPLARI:
+        ic = [(d, sayilar[d[0]]) for d in durumlar if d[5] == grup[0] and sayilar.get(d[0])]
+        sonuc.append((grup, sum(n for _, n in ic), ic))
+    return sonuc
+
+
+def _serit(sayilar, durumlar=GOREV_DURUMLARI, ince=False):
+    """Stripe of the states. The gap between groups is wider than the gap between states."""
+    gruplar = "".join(
+        '<span class="serit-grup" style="flex-grow:%d">%s</span>' % (toplam, "".join(
+            '<span class="serit-%s" data-durum="%s" style="flex-grow:%d"></span>' % (d[2], d[0], n) for d, n in ic))
+        for _, toplam, ic in _gruplu(sayilar, durumlar) if toplam
     )
+    if not gruplar:
+        return ""
+    return '<span class="grup-serit%s" aria-hidden="true">%s</span>' % (" ince" if ince else "", gruplar)
 
 
-def _durum_listesi(sayilar, notlu=False):
-    """Legend of the stripe: one row per state, with the stripe colour and the count."""
-    return '<ul class="lejant">%s</ul>' % "".join(
-        '<li><span class="renk serit-%s" aria-hidden="true"></span><span class="ad">%s%s</span><b>%d</b></li>'
-        % (d[2], _e(d[1]), ('<small>%s</small>' % _e(d[4])) if notlu else "", sayilar[d[0]])
-        for d in GOREV_DURUMLARI if sayilar.get(d[0])
-    )
+def _grup_basligi(grup, toplam, duzey):
+    return '<h%d class="grup-baslik" data-grup="%s"><b class="sayi">%d</b> <span class="odak-ad">%s</span></h%d>' % (
+        duzey, grup[0], toplam, _e(grup[1]), duzey)
 
 
-def _ana_dal_cumlesi(sayilar, toplam, yuzde):
-    return "%d görevden %d görevin kodu ana dalda. Bu, yüzde %d eder." % (toplam, sayilar.get("ana_dal", 0), yuzde)
+def _durum_satiri(d, n, notlu=True):
+    """Colour square, count, name: the count always stands next to its own name.
+
+    n is None when the group has one state: the group heading already says that count.
+    """
+    return (
+        '<span class="durum" data-durum="%s"><span class="renk serit-%s" aria-hidden="true"></span>'
+        '%s<span class="ad"><span class="odak-ad">%s</span>%s</span></span>'
+        % (d[0], d[2], "" if n is None else '<b class="sayi">%d</b> ' % n, _e(d[1]),
+           " <small>%s</small>" % _e(d[4]) if notlu else ""))
+
+
+def _grup_satirlari(ic, notlu=True):
+    """State rows of one group, as (state, row)."""
+    return [(d, _durum_satiri(d, n if len(ic) > 1 else None, notlu)) for d, n in ic]
+
+
+def _basamak(ic):
+    """Digits of the largest count in the group. All its counts get the same width."""
+    return "--basamak:%d" % len(str(max((n for _, n in ic), default=0)))
+
+
+def _durum_listesi(sayilar, duzey, notlu=False, eksik=False):
+    """Legend of the stripe. An empty group stays visible with 0, so the three places never move.
+
+    Only the overall summary carries the notes; the products do not repeat them.
+    eksik: a source could not be read, so a task here may be unread and not in trouble.
+    """
+    p = []
+    for grup, toplam, ic in _gruplu(sayilar, GOREV_DURUMLARI):
+        p.append('<div class="grup" style="%s">%s' % (_basamak(ic), _grup_basligi(grup, toplam, duzey)))
+        if notlu and toplam and grup[2]:
+            p.append('<p class="soluk grup-not">%s</p>' % _e(
+                "Okuyamadığımız görevler de bu grupta olabilir." if eksik else grup[2]))
+        if ic:
+            p.append('<ul class="durumlar">%s</ul>' % "".join("<li>%s</li>" % r for _, r in _grup_satirlari(ic, notlu)))
+        p.append("</div>")
+    return '<div class="gruplar"><div class="gruplar-ic">%s</div></div>' % "".join(p)
+
+
+def _grup_ozeti(sayilar):
+    """The three group totals as short text for a closed card."""
+    return '<span class="grup-ozeti">%s</span>' % " ".join(
+        '<span class="grup-kisa%s" data-grup="%s"><b class="sayi">%d</b> %s</span>'
+        % ("" if toplam else " sifir", grup[0], toplam, _e(grup[1]))
+        for grup, toplam, _ in _gruplu(sayilar, GOREV_DURUMLARI))
+
+
+def _gorunen_yuzde(sayilar, toplam, yuzde):
+    """Rounding must not print 100 while a task is open (215 of 216) or 0 after the first finished task."""
+    biten = sayilar.get("ana_dal", 0)
+    return min(max(yuzde, 1), 99) if 0 < biten < toplam else yuzde
+
+
+def _ana_dal_cumlesi(sayilar, toplam, yuzde, okundu=True):
+    if not okundu:  # Without Plane only a lower bound is known.
+        return "%d görev biliyoruz. En az %d görevin kodu ana dalda." % (toplam, sayilar.get("ana_dal", 0))
+    return "%d görevden %d görevin kodu ana dalda. Bu, yüzde %d eder." % (
+        toplam, sayilar.get("ana_dal", 0), _gorunen_yuzde(sayilar, toplam, yuzde))
 
 
 def kuyruk_bandi(k):
@@ -1356,7 +1437,7 @@ def _gorev_satiri(g, simdi):
     if g["pr_url"] and GITHUB_RE.fullmatch(g["pr_url"]):
         if g["durum"] not in ("ana_dal", "bekliyor", "kapandi") and g.get("pr_kod") in PR_ETIKETI:
             ekler.append(_hap("PR durumu: " + PR_ETIKETI[g["pr_kod"]], PR_RENGI[g["pr_kod"]]))
-        ekler.append('<a href="%s">PR\'ı aç%s</a>' % (_e(g["pr_url"]), ikon("arrow-square-out")))
+        ekler.append('<a href="%s" aria-label="PR\'ı aç: %s">PR\'ı aç%s</a>' % (_e(g["pr_url"]), _e(g["kimlik"]), ikon("arrow-square-out")))
     if g.get("hesap"):
         ekler.append(_hap(hesap_adi(g["hesap"]), "lavanta"))
         sure = _sure_yaz(g.get("basladi"), simdi)
@@ -1366,16 +1447,74 @@ def _gorev_satiri(g, simdi):
         ikon(d[3]), _e(g["kimlik"]), _e(g["baslik"]), "".join(ekler))
 
 
-def _seviye(s, simdi):
-    ad, aciklama = SEVIYE_ADI[s["ad"]]
+def _kapali_kart(baslik, sayilar, toplam, yuzde):
+    """Summary of a closed card: name, total, stripe and the group counts in text."""
     return (
-        '<details class="seviye"><summary><span class="kimlik-blok"><b>%s</b> '
-        '<span class="soluk">%s</span><br>%s%s</span><span class="ok">%s</span></summary>'
-        '<div class="icerik"><ul class="liste">%s</ul></div></details>'
-        % (_e(ad), _e(aciklama), _e(_ana_dal_cumlesi(s["sayilar"], s["toplam"], s["yuzde"])),
-           _serit(s["sayilar"], s["toplam"]), ikon("caret-down"),
-           "".join(_gorev_satiri(g, simdi) for g in s["gorevler"]))
-    )
+        '<summary class="kart-ozeti">%s<span>%d görev var. Bitenler yüzde %d eder.</span>%s%s'
+        '<span class="ok">%s</span></summary>'
+        % (baslik, toplam, _gorunen_yuzde(sayilar, toplam, yuzde), _serit(sayilar, ince=True), _grup_ozeti(sayilar),
+           ikon("caret-down")))
+
+
+def _seviye(s, simdi, duzey):
+    """One level. Finished tasks are folded when other groups follow, so those stay within reach."""
+    ad, aciklama = SEVIYE_ADI[s["ad"]]
+    icerik = []
+    for grup, toplam, ic in _gruplu(s["sayilar"], GOREV_DURUMLARI):
+        if not toplam:
+            continue
+        baslik = _grup_basligi(grup, toplam, duzey)
+        liste = '<ul class="liste">%s</ul>' % "".join(
+            _gorev_satiri(g, simdi) for d, _ in ic for g in s["gorevler"] if g["durum"] == d[0])
+        if grup[0] == "bitti" and toplam < s["toplam"]:
+            icerik.append('<details class="bitenler"><summary>%s<span class="ok">%s</span></summary>%s</details>'
+                          % (baslik, ikon("caret-down"), liste))
+        else:
+            icerik.append(baslik + liste)
+    baslik = '<span><b class="odak-ad">%s</b> <span class="soluk">%s</span></span>' % (_e(ad), _e(aciklama))
+    return '<details class="seviye">%s<div class="icerik">%s</div></details>' % (
+        _kapali_kart(baslik, s["sayilar"], s["toplam"], s["yuzde"]), "".join(icerik))
+
+
+def _toplam_yok(okundu, okunan_metin):
+    """Zero read tasks and an unread list are different facts."""
+    return okunan_metin if okundu else "Görev sayısı şu an bilinmiyor."
+
+
+def _urun_gorevleri(pr, simdi, duzey, ipucu):
+    """Task state of one product. duzey is the heading level inside the section."""
+    p = []
+    if not pr["plane_okundu"]:
+        p.append('<p role="status">Plane\'i okuyamadık. Bu yüzden görevlerin çoğunun durumunu bilmiyoruz.</p>')
+    if not pr["toplam"]:
+        p.append('<p class="bos">%s</p>' % _toplam_yok(pr["plane_okundu"], "Bu üründe henüz görev yok."))
+        return "".join(p)
+    p.append("<p><b>%s</b></p>" % _e(_ana_dal_cumlesi(pr["sayilar"], pr["toplam"], pr["yuzde"], pr["plane_okundu"])))
+    p.append(_serit(pr["sayilar"]))
+    p.append(_durum_listesi(pr["sayilar"], duzey))
+    if pr["calisan"]:
+        p.append("<h%d>Başlayan görevler</h%d>" % (duzey, duzey))
+        p.append('<ul class="liste">%s</ul>' % "".join(_gorev_satiri(g, simdi) for g in pr["calisan"]))
+    p.append("<h%d>Seviyelere göre görevler</h%d>" % (duzey, duzey))
+    if ipucu:
+        p.append('<p class="soluk">Görevleri görmek için bir seviyeye dokunun.</p>')
+    p.extend(_seviye(s, simdi, duzey + 1) for s in pr["seviyeler"])
+    return "".join(p)
+
+
+def _kuyruk_bolumu(kuyruk, aciklama):
+    sunucular = (kuyruk or {}).get("sunucular")
+    p = ["<h3>Kuyruk ve hesaplar</h3>"]
+    if aciklama:
+        p.append('<p class="soluk">Kuyruk, görevleri yapay zekâ ajanlarına dağıtır.</p>')
+    for sira, k in enumerate(sunucular or [kuyruk], 1):
+        renk, ikon_adi, metin, ayrinti = kuyruk_bandi(k)
+        if sunucular:
+            p.append("<h4>Kuyruk %d</h4>" % sira)
+        p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
+                 % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
+        p.append(_hesap_satiri(k))
+    return "".join(p)
 
 
 # ---- Calendar ---------------------------------------------------------------
@@ -1490,7 +1629,9 @@ def takvim_html(takvim, basliklar):
     p = ['<section class="takvim" aria-labelledby="takvim-baslik">'
          '<h2 id="takvim-baslik">%sTakvim</h2>'
          "<p>Tarihin altındaki sayı, o gün Plane’de biten görevlerin toplamıdır. "
-         "Görevleri her ürün için ayrı görmek isterseniz güne dokunun.</p>" % ikon("calendar-dots")]
+         "Görevleri her ürün için ayrı görmek isterseniz güne dokunun.</p>"
+         '<p class="soluk">Takvim, yayına hazırlık maddelerini de saydığı için toplamı yukarıdakinden farklı olabilir.</p>'
+         % ikon("calendar-dots")]
     pencereler = []
     for i, (yil, ay) in enumerate(takvim["aylar"]):
         izgara, pen = _ay(yil, ay, takvim, basliklar)
@@ -1499,20 +1640,21 @@ def takvim_html(takvim, basliklar):
         if i == 0:
             p.append("<h3>%s</h3>%s" % (_e(baslik), izgara))
         else:
-            p.append('<details class="ay"><summary><span>%s</span><span class="ok">%s</span></summary>'
+            p.append('<details class="ay"><summary><span class="odak-ad">%s</span><span class="ok">%s</span></summary>'
                      '<div class="icerik">%s</div></details>' % (_e(baslik), ikon("caret-down"), izgara))
     p.append("</section>")
     return "".join(p) + "".join(pencereler)
 
 
+# Same fields, groups and relative order as GOREV_DURUMLARI.
 YAYIN_DURUMLARI = (
-    ("kabul", "Tamamlandı", "nane", "check-circle", ""),
-    ("calisiyor", "Çalışıyor", "lavanta", "circle-notch", ""),
-    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", ""),
-    ("inceleme", "Kabul bekliyor", "gri", "list-checks", ""),
-    ("engelli", "Engelde", "seftali", "warning-circle", ""),
-    ("sirada", "Sırada", "limon", "hourglass-medium", ""),
-    ("bilinmiyor", "Durum doğrulanamadı", "gri", "list-checks", ""),
+    ("kabul", "Tamamlandı", "nane", "check-circle", "Madde Plane'de bitti.", "bitti"),
+    ("inceleme", "Kabul bekliyor", "erik", "list-checks", "PR birleşti. Madde henüz kabul edilmedi.", "suruyor"),
+    ("bekliyor", "Birleşme bekliyor", "gok", "git-pull-request", "PR açık. PR henüz birleşmedi.", "suruyor"),
+    ("calisiyor", "Başladı", "lavanta", "circle-notch", "Bir yapay zekâ ajanı bu maddede çalışıyor.", "suruyor"),
+    ("sirada", "Sırada", "limon", "hourglass-medium", "Madde sıra bekliyor.", "suruyor"),
+    ("engelli", "Engelde", "seftali", "warning-circle", "Madde Plane'de “Engelli” olarak işaretli.", "bakilacak"),
+    ("bilinmiyor", "Durum doğrulanamadı", "kum", "list-checks", "Bu maddenin durumunu bulamadık.", "bakilacak"),
 )
 DURUM_BILGISI.update({d[0]: d for d in YAYIN_DURUMLARI if d[0] not in DURUM_BILGISI})
 
@@ -1543,80 +1685,101 @@ def _yayin_html(rows, now):
     counts = _sayilar(rows)
     n = counts.get("kabul", 0)
     html = ["<h3>Yayına hazırlık</h3><p><b>%d maddeden %d tanesi tamamlandı.</b></p>" % (len(rows), n),
-            _serit(counts, len(rows), YAYIN_DURUMLARI),
-            '<p class="soluk">Kod ana dala girince kabul testlerini ayrıca doğrularız. GitHub verileri beş dakikada bir yenilenir.</p>']
-    for key, label, color, _, _ in YAYIN_DURUMLARI:
-        if counts.get(key):
-            tasks = "".join(_gorev_satiri(g, now) for g in rows if g["durum"] == key)
-            heading = '<span class="kimlik-blok">%s %s</span>' % (label, _hap(str(counts[key]), color))
-            if key == "calisiyor":
-                html.append('<h3>%s</h3><ul class="liste">%s</ul>' % (heading, tasks))
+            _serit(counts, YAYIN_DURUMLARI),
+            '<div class="yayin-gruplari">']
+    for group, total, states in _gruplu(counts, YAYIN_DURUMLARI):
+        html.append('<div class="grup" style="%s">%s' % (_basamak(states), _grup_basligi(group, total, 4)))
+        for state, row in _grup_satirlari(states):
+            tasks = "".join(_gorev_satiri(g, now) for g in rows if g["durum"] == state[0])
+            if state[0] == "calisiyor":
+                html.append('<div class="acik-durum">%s<ul class="liste">%s</ul></div>' % (row, tasks))
             else:
                 html.append('<details class="seviye"><summary>%s<span class="ok">%s</span></summary>'
                             '<div class="icerik"><ul class="liste">%s</ul></div></details>'
-                            % (heading, ikon("caret-down"), tasks))
+                            % (row, ikon("caret-down"), tasks))
+        html.append("</div>")
+    html.append('</div><p class="soluk">Kod ana dala girince kabul testlerini ayrıca doğrularız. '
+                "GitHub verileri beş dakikada bir yenilenir.</p>")
     return "".join(html)
+
+
+def _urun_adlari():
+    adlar = [ad for ad, _, _ in PROJELER]
+    return "%s ve %s" % (", ".join(adlar[:-1]), adlar[-1])
+
+
+def _okunamayan_notu(projeler):
+    """The total may miss tasks of a product whose Plane list could not be read."""
+    adlar = [p["ad"] for p in projeler if not p["plane_okundu"]]
+    if not adlar:
+        return ""
+    return '<p role="status"><b>Plane\'den okuyamadığımız ürün: %s.</b> Bu yüzden toplam eksik olabilir.</p>' % _e(", ".join(adlar))
+
+
+def _github_notu(neden):
+    """Without GitHub a finished task looks like one with no PR, so the counts carry a warning."""
+    if not neden:
+        return ""
+    return ('<p role="status"><b>GitHub\'ı okuyamadık.</b> Bu yüzden “Bitti” ve “Bakılması gerek” sayıları '
+            'yanlış olabilir. Neden: %s</p>' % _e(neden))
+
+
+def _toplam_karti(ozet):
+    p = ['<section class="ilerleme toplam" aria-labelledby="toplam-baslik">'
+         '<h2 id="toplam-baslik">%sToplam ilerleme</h2><div>' % ikon("chart-donut")]
+    notlar = _okunamayan_notu(ozet["projeler"]) + _github_notu(ozet.get("github_hatasi"))
+    okundu = all(pr["plane_okundu"] for pr in ozet["projeler"])
+    if not ozet["toplam"]:
+        p.append("<p><b>%s</b></p>%s</div></section>" % (_toplam_yok(okundu, "Henüz görev yok."), notlar))
+        return "".join(p)
+    p.append(
+        "<p><b>%s</b></p>"
+        '<p class="soluk">Ana dal, ürünün asıl kodunun durduğu yerdir. PR, kodu ana dala ekleme isteğidir. '
+        "PR birleşince kod ana dala girer.</p>%s%s</div>%s"
+        '<p class="soluk">Bu toplam %s görevlerini sayar. idpass için yayına hazırlık maddeleri bu toplama girmez.</p>'
+        "</section>"
+        % (_e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"], okundu)), notlar, _serit(ozet["sayilar"]),
+           _durum_listesi(ozet["sayilar"], 3, notlu=True, eksik=not okundu or bool(ozet.get("github_hatasi"))), _e(_urun_adlari())))
+    return "".join(p)
 
 
 def plane_sayfa(ozet, simdi):
     p = [
         '<header class="ust"><div><h1 class="marka">' + LOGO + '</h1>'
-        '<p class="soluk">corecore ve idpass ürünlerinin ilerlemesi. Bilgi Plane, Temporal ve GitHub\'dan gelir.</p></div>'
-        '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler.</p>'
+        '<p class="soluk">Bu sayfa %s görevlerinin ilerlemesini gösterir. '
+        'Görev listesi Plane\'den, kuyruk bilgisi Temporal\'dan, PR bilgisi GitHub\'dan gelir.</p></div>'
+        '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler. '
+        'Bir bölüm açıkken sayfa yenilenmez.</p>'
         '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
         "<span>Otomatik yenilemeyi durdur</span></button></div></header>"
-        % (ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle"))
+        % (_e(_urun_adlari()), ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle"))
     ]
     for hata in ozet.get("hatalar") or []:
         p.append('<div class="bant pastel-gul" role="status">%s<p>%s</p></div>' % (ikon("warning-circle"), _e(hata)))
-    p.append(
-        '<section class="ilerleme" aria-label="İki ürünün toplam ilerlemesi"><div>'
-        "<h2>%sİki ürün birlikte</h2><p><b>%s</b></p>%s"
-        '<p class="soluk">Kod yalnız PR birleşince ana dala girer. idpass için yayına hazırlık maddelerini ayrıca gösteriyoruz.</p>'
-        "</div>%s</section>"
-        % (ikon("chart-donut"), _e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"])),
-           _serit(ozet["sayilar"], ozet["toplam"]), _durum_listesi(ozet["sayilar"], notlu=True))
-    )
+    p.append(_toplam_karti(ozet))
+    ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)  # the hint is written once
+    for sira, pr in enumerate(ozet["projeler"]):
+        p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
+        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (pr["ad"], ikon("cpu"), _e(pr["ad"]), _e(pr["aciklama"])))
+        if pr["ad"] == "idpass" and not pr["plane_okundu"]:
+            p.append('<p role="status">Yayın maddeleri şu an okunamıyor.%s</p>' % (
+                " Aşağıdaki sayı yalnız önceki görevleri kapsar." if pr["toplam"] else ""))
+        if pr.get("yayin"):
+            p.append(_yayin_html(pr["yayin"], simdi))
+        if pr.get("yayin") and pr["toplam"]:
+            p.append('<details class="onceki">%s<div class="icerik">%s</div></details>' % (
+                _kapali_kart('<h3 class="odak-ad">Önceki geliştirme görevleri</h3>', pr["sayilar"], pr["toplam"], pr["yuzde"]),
+                _urun_gorevleri(pr, simdi, 4, pr["ad"] == ipucu)))
+        elif not pr.get("yayin"):
+            p.append(_urun_gorevleri(pr, simdi, 3, pr["ad"] == ipucu))
+        p.append(_kuyruk_bolumu(pr["kuyruk"], aciklama=sira == 0))
+        p.append("</section>")
     if ozet.get("takvim"):
         basliklar = {g["kimlik"]: g["baslik"] for pr in ozet["projeler"] for g in pr["gorevler"]}
         for pr in ozet["projeler"]:
             for g in pr.get("yayin", []):
                 basliklar[g["plane_kimlik"]] = "%s %s" % (g["kimlik"], g["baslik"])
         p.append(takvim_html(ozet["takvim"], basliklar))
-    for pr in ozet["projeler"]:
-        p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
-        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (pr["ad"], ikon("cpu"), _e(pr["ad"]), _e(pr["aciklama"])))
-        servers = (pr["kuyruk"] or {}).get("sunucular")
-        for index, queue in enumerate(servers or [pr["kuyruk"]], 1):
-            renk, ikon_adi, metin, ayrinti = kuyruk_bandi(queue)
-            if servers:
-                p.append("<h3>Temporal %d</h3>" % index)
-            p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
-                     % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
-            p.append(_hesap_satiri(queue))
-        if pr["ad"] == "idpass" and not pr["plane_okundu"]:
-            p.append('<p role="status">Yayın maddeleri şu an okunamıyor. Aşağıdaki sayı yalnız önceki görevleri kapsar.</p>')
-        if pr.get("yayin"):
-            p.append(_yayin_html(pr["yayin"], simdi))
-            p.append('<details class="seviye"><summary><b>Önceki geliştirme görevleri</b>'
-                     '<span class="ok">%s</span></summary><div class="icerik">' % ikon("caret-down"))
-        if not pr["plane_okundu"]:
-            p.append('<p class="soluk">Plane okunamadı. Yalnız GitHub\'da birleşen PR\'lar bilinir.</p>')
-        p.append("<p><b>%s</b></p>" % _e(_ana_dal_cumlesi(pr["sayilar"], pr["toplam"], pr["yuzde"])))
-        p.append(_serit(pr["sayilar"], pr["toplam"]))
-        p.append(_durum_listesi(pr["sayilar"]))
-        if not pr.get("yayin") or pr["calisan"]:
-            p.append("<h3>Şu an çalışan görevler</h3>")
-        if pr["calisan"]:
-            p.append('<ul class="liste">%s</ul>' % "".join(_gorev_satiri(g, simdi) for g in pr["calisan"]))
-        elif not pr.get("yayin"):
-            p.append('<p class="bos">Şu an çalışan görev yok.</p>')
-        p.append("<h3>Seviyelere göre görevler</h3>")
-        p.append('<p class="soluk">Görevleri görmek için bir seviyeye dokunun.</p>')
-        p.extend(_seviye(s, simdi) for s in pr["seviyeler"])
-        if pr.get("yayin"):
-            p.append("</div></details>")
-        p.append("</section>")
     p.append(
         '<p class="soluk" style="margin-top: var(--bosluk-4)">Arşivdeki görevlerin kodu ana daldadır. '
         "Bu yüzden arşivdeki görevler “Ana dalda” sayılır.</p>"
@@ -1626,24 +1789,67 @@ def plane_sayfa(ozet, simdi):
 
 CSS += """
 .proje { margin-top: var(--bosluk-4); }
-.proje > h2 { margin-top: 0; }
+.proje > h2, .takvim > h2, .ilerleme.toplam > h2 { margin: 0; font-size: var(--boy-bolum); line-height: 1.3; }
+.proje > h2 + p { margin-top: var(--bosluk-1); }
+.takvim > h2 { margin-bottom: var(--bosluk-1); }
 .proje .bant { margin-bottom: var(--bosluk-2); }
-.proje h3 { margin-top: var(--bosluk-3); }
+.proje h3 { margin-top: var(--bosluk-3); font-size: var(--boy-alt); }
 .ilerleme h2 { margin-top: 0; }
-.seviye .serit { margin: var(--bosluk-1) 0 0; height: 0.75rem; }
 .seviye summary { min-height: var(--boy-dokunma); }
-.seviye .kimlik-blok { min-width: 0; flex: 1; overflow-wrap: break-word; }
+.kart-ozeti { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--bosluk-1); }
+.kart-ozeti > * { grid-column: 1; }
+.kart-ozeti > .ok { grid-column: 2; grid-row: 1; }
+[data-klavye] .dugme:focus-visible > span, [data-klavye] .gun:focus-visible .gun-no,
+[data-klavye] summary:focus-visible .odak-ad { text-decoration: underline 3px; text-underline-offset: 0.25em; }
+[data-klavye] .kapat:focus-visible .ikon { box-shadow: 0 3px 0 currentColor; }
 .seviye .icerik { padding: 0; }
 .seviye .liste { box-shadow: none; border-radius: 0 0 var(--yaricap) var(--yaricap); }
 .hesaplar { margin-bottom: var(--bosluk-3); }
 .hesaplar p { margin-bottom: var(--bosluk-1); }
-.lejant { list-style: none; margin: 0 0 var(--bosluk-2); padding: 0; display: grid; gap: var(--bosluk-1);
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
-.lejant li { display: flex; align-items: flex-start; gap: var(--bosluk-1); }
-.lejant .renk { width: 1rem; height: 1rem; border-radius: 4px; flex: none; margin-top: 0.2rem; }
-.lejant .ad { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lejant small { color: var(--soluk); font-size: var(--boy-kucuk); }
-.lejant b { font-size: var(--boy-alt); }
+:root { --boy-bolum: 1.375rem; --genislik-ad: 7rem; --yaricap-isaret: 4px; --boy-isaret: 1rem; --bosluk-serit: 2px; --bosluk-serit-grup: 0.75rem;
+  --boy-serit: 1.5rem; --boy-serit-ince: 0.75rem; --boy-serit-en-az: 6px; }
+.proje .hap { max-width: 100%; }
+.hesaplar .satir { display: flex; flex-wrap: wrap; gap: var(--bosluk-1); }
+.proje h4 { font-size: var(--boy-govde); margin: var(--bosluk-2) 0 var(--bosluk-1); }
+.ilerleme.toplam { grid-template-columns: minmax(0, 1fr); }
+.toplam > p { margin: 0; }
+.toplam .grup-serit { margin-bottom: 0; }
+.grup-serit { display: flex; gap: var(--bosluk-serit-grup); height: var(--boy-serit); margin: var(--bosluk-2) 0 var(--bosluk-3); }
+.grup-serit.ince { height: var(--boy-serit-ince); margin: var(--bosluk-1) 0; }
+.serit-grup { display: flex; gap: var(--bosluk-serit); flex-basis: 0; min-width: min-content;
+  border-radius: var(--yaricap-isaret); overflow: hidden; }
+.serit-grup > span { flex-basis: 0; min-width: var(--boy-serit-en-az); }
+.gruplar { container-type: inline-size; }
+.gruplar-ic { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--bosluk-3) var(--bosluk-4); }
+@container (min-width: 44rem) { .gruplar-ic { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sayi { font-variant-numeric: tabular-nums; }
+.grup .grup-baslik, .seviye .grup-baslik { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--bosluk-1); margin: 0;
+  font-size: var(--boy-alt); line-height: 1.3; }
+.grup .grup-baslik .sayi { font-size: var(--boy-sayi); line-height: 1.1; }
+.seviye .grup-baslik { padding: var(--bosluk-2) var(--bosluk-2) 0; }
+.grup .grup-not { margin: 0; }
+.yayin-gruplari .grup-baslik:not(:last-child) { margin-bottom: var(--bosluk-1); }
+.grup > .durumlar { margin-top: var(--bosluk-1); }
+.durumlar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--bosluk-1); }
+.durum { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--bosluk-1); flex: 1; min-width: 0; }
+.durum .renk { width: var(--boy-isaret); height: var(--boy-isaret); border-radius: var(--yaricap-isaret); flex: none;
+  margin-top: 0.25rem; }
+.durum .sayi { flex: none; min-width: calc(var(--basamak, 1) * 1ch); text-align: right; }
+.durum .ad { flex: 1 1 var(--genislik-ad); min-width: 0; overflow-wrap: break-word; }
+.durum small { display: block; color: var(--soluk); font-size: var(--boy-kucuk); font-weight: 400; }
+.grup-ozeti { display: flex; flex-wrap: wrap; gap: 0 var(--bosluk-3); }
+.grup-kisa.sifir { color: var(--soluk); }
+.yayin-gruplari { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--bosluk-3); margin-bottom: var(--bosluk-3); }
+.acik-durum { background: var(--yuzey-kart); border-radius: var(--yaricap); box-shadow: var(--golge); }
+.acik-durum > .durum { padding: var(--bosluk-2) var(--bosluk-2) 0; }
+.acik-durum .liste, .bitenler .liste { box-shadow: none; }
+details + .acik-durum, .acik-durum + details { margin-top: var(--bosluk-1); }
+.bitenler { background: transparent; box-shadow: none; }
+.bitenler > summary { align-items: center; }
+.bitenler .grup-baslik { padding: 0; }
+.onceki > .icerik { padding: var(--bosluk-1) var(--bosluk-2) var(--bosluk-2); }
+.onceki summary h3 { margin: 0; }
+.onceki .seviye { background: var(--yuzey); box-shadow: none; }
 :root { --sure-logo: 600ms; --sure-logo-ara: 300ms; --boy-logo: 2.5rem; --kalinlik-logo: 4.5; }
 .marka { display: flex; align-items: center; gap: var(--bosluk-1); }
 .logo-isaret { width: var(--boy-logo); height: var(--boy-logo); flex: none;
@@ -1656,6 +1862,8 @@ CSS += """
 @keyframes logo-ciz { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .logo-yazi { letter-spacing: -0.01em; }
 .logo-yazi span { color: var(--koyu-gok); }
+.proje { overflow-wrap: break-word; }
+.proje .liste a { min-height: var(--boy-dokunma); }
 .takvim { margin-top: var(--bosluk-4); }
 .takvim h3 { margin-top: var(--bosluk-3); }
 .gunler { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1835,7 +2043,7 @@ def _pull_oku():
     """Task PRs of both repositories. The first read takes every page; later reads stop at known PRs."""
     with _PULL_KILIT:
         if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
-            return pull_haritasi(_PULL["pulls"].values()), None
+            return pull_haritasi(_PULL["pulls"].values()), _PULL.get("hata")
         hata = None
         for depo in os.environ.get("TQ_DEPOLAR", "atonota/corecore,atonota/idpass,atonota/corecore-web").split(","):
             son = _PULL["son"].get(depo)
@@ -1859,9 +2067,9 @@ def _pull_oku():
                         break
                 _PULL["son"][depo] = yeni_son
             except Exception as e:  # GitHub is optional; Plane still gives the states.
-                hata = "GitHub okunamadı. PR durumları eksik olabilir. Neden: %s" % hata_metni(e)
-                print(hata, file=sys.stderr, flush=True)
-        _PULL["zaman"] = time.time()
+                hata = hata_metni(e)
+                print("GitHub okunamadı: %s. Neden: %s" % (depo, hata), file=sys.stderr, flush=True)
+        _PULL.update(zaman=time.time(), hata=hata)
         return pull_haritasi(_PULL["pulls"].values()), hata
 
 
@@ -1922,7 +2130,8 @@ def plane_govdesi(simdi):
     plane, hatalar = _plane_oku()
     prler, gh_hata = _pull_oku()
     ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler)
-    ozet["hatalar"] = list(hatalar) + ([gh_hata] if gh_hata else [])
+    ozet["hatalar"] = list(hatalar)
+    ozet["github_hatasi"] = gh_hata
     ozet["takvim"] = takvim_verisi(bitis_olaylari(plane, _arsiv()), simdi)
     return plane_sayfa(ozet, simdi)
 
