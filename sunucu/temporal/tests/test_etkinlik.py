@@ -80,7 +80,7 @@ class EtkinlikTest(unittest.TestCase):
         import plane_etkinlik
 
         self.assertEqual(kuyruk.plane_hesaplari("idpass", None),
-                         ["02", "03", "04", "agy-gemini", "codex-02"])
+                         ["02", "03", "04", "07", "agy-gemini", "codex-02"])
         self.assertEqual(kuyruk.plane_hesaplari("idpass", "04"), ["04"])
         self.assertEqual(kuyruk.plane_hesaplari("corecore", "codex-02,06"), ["codex-02", "06"])
         for project, selected in (("corecore", None), ("corecore", "codex-01"),
