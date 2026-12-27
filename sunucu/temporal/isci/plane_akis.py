@@ -40,6 +40,7 @@ class PlaneAkisi:
         self.ardisik_hata = 0
         self.sinir = 5
         self.duraklatma_nedeni = None
+        self.bakim_engeli = None
         self.durdur_istendi = False
         self.kaynak_bos = False
         self.alinan = 0
@@ -175,21 +176,28 @@ class PlaneAkisi:
                 self.kaynak_bos = False  # the task is back in "Todo"
                 continue
             self.sonuclar[kimlik] = dict(sonuc, hesap=hesap, bitti=workflow.now().isoformat())
-            if sonuc["tur"] == "yerel" and self.duraklatma_nedeni is None:
-                self.duraklatma_nedeni = "teslim"
+            if sonuc["tur"] == "yerel":
+                self._engeli_koru("teslim")
             if sonuc["tur"] in ISLENEN:
                 self.ardisik_hata = 0
             else:
                 self.ardisik_hata += 1
-                if self.ardisik_hata >= self.sinir and self.duraklatma_nedeni is None:
-                    self.duraklatma_nedeni = "ardisik_hata"
+                if self.ardisik_hata >= self.sinir:
+                    self._engeli_koru("ardisik_hata")
         if (not self.calisan and not self._bos_hesaplar() and not self.kaynak_bos
                 and self.duraklatma_nedeni is None and not self.durdur_istendi):
             self.duraklatma_nedeni = "kota"
 
+    def _engeli_koru(self, neden):
+        if self.duraklatma_nedeni is None:
+            self.duraklatma_nedeni = neden
+        elif self.duraklatma_nedeni == "elle" and self.bakim_engeli is None:
+            self.bakim_engeli = neden
+
     @workflow.signal
     def duraklat(self):
         if self.duraklatma_nedeni is None:
+            self.bakim_engeli = None
             self.duraklatma_nedeni = "elle"
 
     @workflow.signal
@@ -199,6 +207,18 @@ class PlaneAkisi:
         self.duraklatma_nedeni = None
         self.dolu.clear()
         self.ardisik_hata = 0
+
+    @workflow.signal
+    def bakim_sonrasi_devam(self):
+        """Resume a drained queue without resetting quota or error counters."""
+        if self.duraklatma_nedeni != "elle" or self.calisan or self.durdur_istendi:
+            return
+        if self.bakim_engeli or self.ardisik_hata >= self.sinir:
+            self.duraklatma_nedeni = self.bakim_engeli or "ardisik_hata"
+            return
+        if self.kapasite:
+            self.kaynak_bos = False
+        self.duraklatma_nedeni = None
 
     @workflow.signal
     def yenile(self):
