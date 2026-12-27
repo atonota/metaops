@@ -32,8 +32,10 @@ class YayinTest(unittest.TestCase):
         self.assertEqual(pulls["ID-P216"]["kod"],"birlesti")
         s = taskx.ilerleme_topla([], {"idpass":items}, queues, pulls)
         page = taskx.plane_sayfa(s, datetime.now(timezone.utc))
-        for text in ("IP-B01","IP-B02","Temporal 2","Claude 03","Antigravity 2","Kabul bekliyor","5 maddeden 0"):
-            self.assertIn(text,page[:page.find('IP-B05')+30] if text!="IP-B05" else page)
+        for text in ("IP-B01","IP-B02","Claude 03","Antigravity 2","Kabul bekliyor","5 maddeden 0"):
+            self.assertIn(text,page[:page.find('IP-B05')+30])
+        # The queues come after the task states.
+        self.assertGreater(page.index("Kuyruk 2"), page.index("IP-B05"))
         # Automatically open details would disable the one-minute refresh.
         self.assertNotRegex(page, r"<details[^>]*\bopen\b")
         self.assertEqual(s["toplam"],0)
