@@ -67,6 +67,13 @@ class Products(unittest.TestCase):
         self.assertFalse(urun.kanit_var("Benzer dosya var."))
         self.assertTrue(urun.kanit_var("feature.py test_new test_old"))
 
+    def test_react_evidence(self):
+        # corecore-web names .tsx components and .test.tsx tests.
+        proof = "src/shell/Table.tsx src/shell/Table.test.tsx#first src/shell/Table.test.tsx#second"
+        self.assertTrue(urun.kanit_var(proof))
+        self.assertFalse(urun.kanit_var("src/shell/Table.test.tsx#first src/shell/Table.test.tsx#second"))
+        self.assertEqual(urun.kanit_parcalari(proof), (["src/shell/Table.test.tsx"], ["src/shell/Table.tsx"], {}))
+
     def test_document_only_change_never_qualifies(self):
         pr = {"baseRefName":"main","headRefName":"task/cc-01","isCrossRepository":False, "state":"OPEN"}
         for path,accepted in [("README.md", False),("src/data/products.json",False),("apps/platform_core/a.py", True)]:
@@ -74,6 +81,15 @@ class Products(unittest.TestCase):
             self.assertEqual(urun.urun_degisikligi("CC-01",pr), accepted)
         pr["isCrossRepository"] = True
         self.assertFalse(urun.urun_degisikligi("CC-01",pr))
+
+    def test_deploy_script_without_a_suffix_qualifies(self):
+        # corecore deploy/remote/backup is a shell script without a suffix.
+        pr = {"headRefName": "task/cc-p187", "baseRefName": "main", "isCrossRepository": False, "state": "OPEN",
+              "files": [{"path": "deploy/remote/backup", "additions": 9}, {"path": "deploy/tests/test_a.py", "additions": 9}]}
+        self.assertTrue(urun.urun_degisikligi("CC-P187", pr))
+        for path in ("LICENSE", "deploy/LICENSE", "deploy/.gitignore"):
+            pr["files"][0]["path"] = path
+            self.assertFalse(urun.urun_degisikligi("CC-P187", pr))
 
     def test_react_component_and_its_test_qualify(self):
         # corecore-web components and their tests are .tsx files.

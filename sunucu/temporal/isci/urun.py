@@ -142,12 +142,16 @@ Dış onay veya ana dal hatası yüzünden çalışmayı geri alma. PR açıldı
 Yalnız güvenli ürün kodu ilerleyemiyorsa PROPR_BLOCKED: <kanıt ve eksik girdi> yaz."""
 
 
+# File types that a "gereksiz" result may name.
+KANIT_UZANTILARI = "py|mjs|ftl|json|java|jsx?|tsx?"
+
+
 def kanit_var(ayrinti):
-    yollar = re.findall(r"[\w./-]+\.(?:py|mjs|ftl|json|java|js|ts)\b", ayrinti)
+    yollar = re.findall(r"[\w./-]+\.(?:" + KANIT_UZANTILARI + r")\b", ayrinti)
     uygulama = any("tests" not in PurePosixPath(y).parts and ".test." not in y
                    and not PurePosixPath(y).name.startswith("test_") and y != "products.json"
                    for y in yollar)
-    testler = set(re.findall(r"\btest_[\w]+|[\w.-]+\.test\.mjs(?:#[\w.-]+)?\b", ayrinti))
+    testler = set(re.findall(r"\btest_[\w]+|[\w.-]+\.test\.(?:mjs|jsx?|tsx?)(?:#[\w.-]+)?\b", ayrinti))
     return uygulama and len(testler) >= 2
 
 
@@ -168,7 +172,7 @@ def kanit_parcalari(ayrinti):
         testler.append(yol)
         if sinif_ad:
             adlar.setdefault(yol, []).append(sinif_ad)
-    for yol, ek in re.findall(r"([\w./-]+\.(?:py|mjs|ftl|json|java|js|ts))\b((?:#|::)[\w:.]+)?", ayrinti):
+    for yol, ek in re.findall(r"([\w./-]+\.(?:" + KANIT_UZANTILARI + r"))\b((?:#|::)[\w:.]+)?", ayrinti):
         if "/" not in yol and re.fullmatch(r"[a-z_]\w*\.py", yol) is None and yol.count(".") > 1:
             continue  # a dotted module name, handled above
         (testler if _test_mi(yol) else digerleri).append(yol)
@@ -217,4 +221,6 @@ def urun_degisikligi(kimlik, pr):
                         and not yol.stem.lower().endswith(("test", "tests")))
             kod |= yol.suffix in (".py", ".mjs", ".js", ".jsx", ".java", ".ts", ".tsx", ".json", ".ftl", ".properties",
                                   ".toml", ".yaml", ".yml", ".css", ".csv", ".sh") or yol.name in ("Dockerfile", "stack", "start")
+            # deploy/remote/backup and its neighbours are shell scripts without a suffix.
+            kod |= yol.parts[0] == "deploy" and re.fullmatch(r"[a-z][a-z0-9_-]*", yol.name) is not None
     return kod and test
