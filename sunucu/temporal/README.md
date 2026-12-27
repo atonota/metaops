@@ -275,7 +275,7 @@ Sayfa her görevi tek bir gruba koyar. Renkli şerit, sayı listesi ve seviyeler
 - "PR bulunamadı" durumunda görev Plane'de bitmiş görünür. Sayfa bu görevin PR'ını bulamaz. Bu yüzden görev "Bitti" sayılmaz.
 - "Başladı" durumundaki görevde şu an ajan çalışmıyor olabilir. Yayına hazırlık maddesinde ise ajan çalışır.
 - Bir grupta tek durum varsa sayı yalnız grup başlığında yazar.
-- GitHub okunamazsa sayfa bunu toplam sayının yanında yazar. “Bitti” ve “Bakılması gerek” sayıları o sırada yanlış olabilir.
+- GitHub okunamazsa sayfa bunu toplam sayının yanında yazar. Bütün grupların sayısı o sırada yanlış olabilir.
 - Boş grup 0 sayısıyla görünür. Böylece grupların yeri değişmez.
 - Toplam ilerleme, yayına hazırlık maddelerini saymaz.
 - Grup adları kodda `DURUM_GRUPLARI` listesindedir. Her durumun grubu `GOREV_DURUMLARI` ve `YAYIN_DURUMLARI` listelerinde yazar.
@@ -292,7 +292,7 @@ TaskX ayın takvimini gösterir. Bir güne dokunulunca o günün listesi açıl�
 
 - Liste her ürün için ayrı bölüm gösterir.
 - Her günün sayısı, o gün Plane’de biten görevleri gösterir.
-- Takvim yayına hazırlık maddelerini de sayar. Bu yüzden takvimin toplamı üstteki toplamdan farklı olabilir.
+- Takvim, kodu henüz ana dala girmemiş görevleri ve yayına hazırlık maddelerini de sayar. Bu yüzden takvimin toplamı üstteki toplamdan farklı olabilir.
 - Takvim her görevi bir kez sayar. PR işlemleri sayıyı değiştirmez.
 - Plane bir görevi yeniden açarsa takvim eski bitiş kaydını saymaz.
 - Takvim günleri Türkiye saatine göre ayırır.

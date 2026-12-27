@@ -196,6 +196,14 @@ class Ekran(unittest.TestCase):
     def test_an_unread_product_gets_a_lower_bound_not_a_percentage(self):
         self.assertIn("1 görev biliyoruz. En az 0 görevin kodu ana dalda.", bolum(self.sayfa, "corecore-web"))
         self.assertNotIn("Bu, yüzde", self.genel)
+        self.assertNotIn("Bitenler yüzde", bolum(self.sayfa, "corecore-web"))
+
+    def test_calendar_text_gives_every_reason_for_its_different_total(self):
+        h = taskx.takvim_html({"gunler": {}, "aylar": [(2026, 12)], "bugun": "2026-12-27"}, {})
+        self.assertIn("Takvim, kodu henüz ana dala girmemiş görevleri ve yayına hazırlık maddelerini de sayar.", h)
+
+    def test_release_note_for_an_unknown_state_gives_the_reason(self):
+        self.assertIn("Bu maddede çalışan ajan bulamadık.", self.sayfa)
 
     def test_every_keyboard_target_has_a_mark_that_is_not_only_a_background(self):
         for hedef in (".dugme:focus-visible > span", ".gun:focus-visible .gun-no", ".kapat:focus-visible .ikon"):
@@ -227,7 +235,7 @@ class Ekran(unittest.TestCase):
         k = s[s.index('<section class="ilerleme'):]
         k = k[:k.index("</section>")]
         self.assertIn(uyari, k)
-        self.assertIn("Bu yüzden “Bitti” ve “Bakılması gerek” sayıları yanlış olabilir. Neden: Bağlantı &lt;koptu&gt;.", k)
+        self.assertIn("Bu yüzden bütün grupların sayısı yanlış olabilir. Neden: Bağlantı &lt;koptu&gt;.", k)
 
     def test_github_error_travels_in_its_own_field(self):
         with patch.dict(os.environ, {"TQ_KUYRUKLAR": "[]"}), \

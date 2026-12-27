@@ -1447,16 +1447,18 @@ def _gorev_satiri(g, simdi):
         ikon(d[3]), _e(g["kimlik"]), _e(g["baslik"]), "".join(ekler))
 
 
-def _kapali_kart(baslik, sayilar, toplam, yuzde):
+def _kapali_kart(baslik, sayilar, toplam, yuzde, okundu=True):
     """Summary of a closed card: name, total, stripe and the group counts in text."""
+    cumle = ("%d görev var. Bitenler yüzde %d eder." % (toplam, _gorunen_yuzde(sayilar, toplam, yuzde)) if okundu
+             else _ana_dal_cumlesi(sayilar, toplam, yuzde, okundu))
     return (
-        '<summary class="kart-ozeti">%s<span>%d görev var. Bitenler yüzde %d eder.</span>%s%s'
+        '<summary class="kart-ozeti">%s<span>%s</span>%s%s'
         '<span class="ok">%s</span></summary>'
-        % (baslik, toplam, _gorunen_yuzde(sayilar, toplam, yuzde), _serit(sayilar, ince=True), _grup_ozeti(sayilar),
+        % (baslik, _e(cumle), _serit(sayilar, ince=True), _grup_ozeti(sayilar),
            ikon("caret-down")))
 
 
-def _seviye(s, simdi, duzey):
+def _seviye(s, simdi, duzey, okundu=True):
     """One level. Finished tasks are folded when other groups follow, so those stay within reach."""
     ad, aciklama = SEVIYE_ADI[s["ad"]]
     icerik = []
@@ -1473,7 +1475,7 @@ def _seviye(s, simdi, duzey):
             icerik.append(baslik + liste)
     baslik = '<span><b class="odak-ad">%s</b> <span class="soluk">%s</span></span>' % (_e(ad), _e(aciklama))
     return '<details class="seviye">%s<div class="icerik">%s</div></details>' % (
-        _kapali_kart(baslik, s["sayilar"], s["toplam"], s["yuzde"]), "".join(icerik))
+        _kapali_kart(baslik, s["sayilar"], s["toplam"], s["yuzde"], okundu), "".join(icerik))
 
 
 def _toplam_yok(okundu, okunan_metin):
@@ -1498,7 +1500,7 @@ def _urun_gorevleri(pr, simdi, duzey, ipucu):
     p.append("<h%d>Seviyelere göre görevler</h%d>" % (duzey, duzey))
     if ipucu:
         p.append('<p class="soluk">Görevleri görmek için bir seviyeye dokunun.</p>')
-    p.extend(_seviye(s, simdi, duzey + 1) for s in pr["seviyeler"])
+    p.extend(_seviye(s, simdi, duzey + 1, pr["plane_okundu"]) for s in pr["seviyeler"])
     return "".join(p)
 
 
@@ -1630,7 +1632,8 @@ def takvim_html(takvim, basliklar):
          '<h2 id="takvim-baslik">%sTakvim</h2>'
          "<p>Tarihin altındaki sayı, o gün Plane’de biten görevlerin toplamıdır. "
          "Görevleri her ürün için ayrı görmek isterseniz güne dokunun.</p>"
-         '<p class="soluk">Takvim, yayına hazırlık maddelerini de saydığı için toplamı yukarıdakinden farklı olabilir.</p>'
+         '<p class="soluk">Takvim, kodu henüz ana dala girmemiş görevleri ve yayına hazırlık maddelerini de sayar. '
+         'Bu yüzden takvimin toplamı yukarıdakinden farklı olabilir.</p>'
          % ikon("calendar-dots")]
     pencereler = []
     for i, (yil, ay) in enumerate(takvim["aylar"]):
@@ -1654,7 +1657,7 @@ YAYIN_DURUMLARI = (
     ("calisiyor", "Başladı", "lavanta", "circle-notch", "Bir yapay zekâ ajanı bu maddede çalışıyor.", "suruyor"),
     ("sirada", "Sırada", "limon", "hourglass-medium", "Madde sıra bekliyor.", "suruyor"),
     ("engelli", "Engelde", "seftali", "warning-circle", "Madde Plane'de “Engelli” olarak işaretli.", "bakilacak"),
-    ("bilinmiyor", "Durum doğrulanamadı", "kum", "list-checks", "Bu maddenin durumunu bulamadık.", "bakilacak"),
+    ("bilinmiyor", "Durum doğrulanamadı", "kum", "list-checks", "Bu maddede çalışan ajan bulamadık.", "bakilacak"),
 )
 DURUM_BILGISI.update({d[0]: d for d in YAYIN_DURUMLARI if d[0] not in DURUM_BILGISI})
 
@@ -1720,7 +1723,7 @@ def _github_notu(neden):
     """Without GitHub a finished task looks like one with no PR, so the counts carry a warning."""
     if not neden:
         return ""
-    return ('<p role="status"><b>GitHub\'ı okuyamadık.</b> Bu yüzden “Bitti” ve “Bakılması gerek” sayıları '
+    return ('<p role="status"><b>GitHub\'ı okuyamadık.</b> Bu yüzden bütün grupların sayısı '
             'yanlış olabilir. Neden: %s</p>' % _e(neden))
 
 
