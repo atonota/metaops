@@ -1174,6 +1174,8 @@ TESLIMLER = {
     "https://github.com/atonota/idpass/pull/141": ("ID-111", "ID-21"),
     # CC-08's commits reached main inside the batch PR 718 (25 December 2026).
     "https://github.com/atonota/corecore/pull/718": ("CC-08",),
+    # CC-37 asks for a behavior that PR 110 had already delivered with its tests (5 December 2026).
+    "https://github.com/atonota/corecore/pull/110": ("CC-37",),
 }
 
 

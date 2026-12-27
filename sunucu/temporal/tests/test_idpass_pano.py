@@ -77,6 +77,14 @@ class YayinTest(unittest.TestCase):
         ])
         self.assertEqual(pulls["CC-08"], {"kod": "birlesti", "url": "https://github.com/atonota/corecore/pull/718"})
 
+    def test_cc37_was_delivered_before_its_task(self):
+        # CC-37's behavior and its two checks reached main through PR 110. The task opened no PR.
+        delivery = dict(html_url="https://github.com/atonota/corecore/pull/110", number=110, state="closed",
+                        merged_at="2026-12-05T09:00:00Z", base={"ref": "main"},
+                        head={"ref": "pc/aja2487-app-state-model"}, title="Test: G-35 and G-127")
+        self.assertEqual(taskx.pull_haritasi([delivery])["CC-37"]["kod"], "birlesti")
+        self.assertNotIn("CC-37", taskx.pull_haritasi([dict(delivery, merged_at=None)]))
+
     def test_wrong_repo_is_not_counted(self):
         self.assertFalse(taskx.pull_haritasi([dict(html_url="https://github.com/other/demo/pull/3",
               base={"ref":"main"},head={"ref":"task/id-p216"},merged_at="now")]))
