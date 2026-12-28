@@ -70,6 +70,41 @@ gh api repos/<sahip/depo>/pulls/<numara>/commits --paginate > commits.json
 python3 -I birlestirme/pr_karar.py denetim --commits commits.json
 ```
 
+## PR türü denetimi
+
+Bu denetim PR başlığındaki türe bakar. Tür `fix` ya da `feat` gibi ilk kelimedir. Denetim hiçbir PR'ı durdurmaz.
+
+- Denetim açık hatayı kendisi düzeltir. Örneğin yalnız belge değiştiren `feat` başlığı `docs` olur.
+- Denetim emin olamazsa PR'a "tür belirsiz" etiketi koyar. PR yine birleşebilir.
+- Denetim hiçbir başlığı `feat` yapmaz.
+- Bu denetimi zorunlu GitHub denetimi yapmayın.
+
+Çağıran depo metaops commit kodunu iki yere aynı yazar:
+
+```yaml
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+permissions: {}
+jobs:
+  tur-denetimi:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: atonota/metaops/.github/workflows/tur-denetimi.yml@<tam-commit-kodu>
+    with:
+      metaops-ref: <aynı-tam-commit-kodu>
+```
+
+`pull_request_target` yazma izni verir. Bu yüzden iş akışı PR'daki kodu indirmez ve çalıştırmaz. Yalnız sabit metaops kodunu çalıştırır.
+
+Denetimi elle de çalıştırabilirsiniz. `--uygula` yazmazsanız betik yalnız sonucu gösterir:
+
+```bash
+python3 birlestirme/tur_denetle.py <sahip/depo> <PR numarası>
+```
+
 ## ProPR erişimi
 
 `kurallar.json` dosyasındaki `propr_merge_access` ayarı bugün `pending` değerindedir. Bu değerde betik birleştirme için `gh` komutunu yazar. ProPR'ın birleştirme erişimi bağlanınca ayar `ready` olur. O zaman betik ProPR yolunu yazar.
