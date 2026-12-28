@@ -68,11 +68,14 @@ def calistir(depo, no, uygula):
     print(json.dumps({"pr": f"{depo} {no}", "eski": pr["title"], "yeni": s["baslik"], "belirsiz": s["belirsiz"]}, ensure_ascii=False).replace("##[", "# #["))
     if not uygula or pr["state"] != "open":
         return
+    if s["baslik"] == pr["title"] and s["belirsiz"] == var:
+        return
+    simdi = gh(f"{kok}/pulls/{no}")
+    bas = [(p.get("head") or {}).get("sha") for p in (pr, simdi)]
+    if bas[0] != bas[1] or any(simdi.get(a) != pr.get(a) for a in ("title", "body", "state", "changed_files")):
+        print("PR bu sırada değişti. Araç hiçbir şey yazmadı.")
+        return
     if s["baslik"] != pr["title"]:
-        simdi = gh(f"{kok}/pulls/{no}")
-        if any(simdi.get(a) != pr.get(a) for a in ("title", "body", "state", "changed_files")):
-            print("PR bu sırada değişti. Araç başlığa dokunmadı.")
-            return
         try:
             gh("-X", "PATCH", f"{kok}/pulls/{no}", girdi={"title": s["baslik"]})
         except subprocess.SubprocessError:

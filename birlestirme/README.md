@@ -84,11 +84,10 @@ Bu denetim PR başlığındaki türe bakar. Tür `fix` ya da `feat` gibi ilk kel
 ```yaml
 on:
   pull_request:
-    types: [opened, reopened, edited, synchronize]
+    types: [opened, reopened, synchronize]
 permissions: {}
 jobs:
   tur-denetimi:
-    if: github.event.action != 'edited' || github.event.changes.title
     permissions:
       contents: read
       issues: write
@@ -102,7 +101,7 @@ jobs:
 
 GitHub, herkese açık depolarda `pull_request_target` olayını kapatır. Bu korumayı açmayın. `pull_request` olayı aynı depodaki dallarda yeter. Başka hesaptaki kopyadan gelen PR'da yazma izni yoktur. O PR'da araç başlığı değiştiremez ve PR'ı durdurmaz.
 
-Yalnız PR açıklaması değişirse denetim çalışmaz. Böylece sık düzenlenen PR test sırasını doldurmaz.
+Başlık ya da açıklama değişince denetim çalışmaz. ProPR bu alanları sık değiştirir ve gereksiz kayıt birikir. PR'ı birleştiren ajan aracı elle yeniden çalıştırır.
 
 Denetimi elle de çalıştırabilirsiniz. `--uygula` yazmazsanız betik yalnız sonucu gösterir:
 

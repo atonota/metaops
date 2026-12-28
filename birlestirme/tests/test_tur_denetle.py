@@ -126,6 +126,17 @@ class Akis(unittest.TestCase):
         with mock.patch.object(t, "gh", gh): self.assertEqual(t.main(["a/b", "1", "--uygula"]), 0)
         self.assertEqual(yazilan, [])
 
+    def test_arada_yeni_kod_gelirse_hicbir_sey_yazilmaz(self):
+        for baslik, dosya in (("feat: k", "docs/a.md"), ("belirsiz", "src/a.py")):
+            ilk = {**self.PR, "title": baslik, "head": {"sha": "a"}}
+            okunan, cagri = [ilk, {**ilk, "head": {"sha": "b"}}], []
+            def gh(*a, girdi=None):
+                cagri.append(a)
+                return [{"filename": dosya}] if "files" in a[-1] else okunan.pop(0)
+            with mock.patch.object(t, "gh", gh):
+                t.main(["a/b", "1", "--uygula"])
+            self.assertFalse([c for c in cagri if "-X" in c], baslik)
+
     def test_baslik_yazilamazsa_etiket_konur(self):
         yazilan = []
         def gh(*a, girdi=None):
