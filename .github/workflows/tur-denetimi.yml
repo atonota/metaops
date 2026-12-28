@@ -1,0 +1,44 @@
+# PR başlığındaki türü denetler. Hiçbir PR'ı durdurmaz.
+# Kural kodu yalnız birlestirme/tur_denetle.py içindedir.
+# Çağıran depo pull_request_target kullanır. Bu yüzden PR'daki kod indirilmez ve çalıştırılmaz.
+name: PR türü denetimi
+
+on:
+  workflow_call:
+    inputs:
+      metaops-ref:
+        description: Denetim kodunun alınacağı metaops commit kodu (tam SHA).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  tur-denetimi:
+    name: tur-denetimi
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Aynı PR'ın denetimleri sırayla çalışır.
+    concurrency:
+      group: tur-denetimi-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Denetim kodunu al
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: atonota/metaops
+          ref: ${{ inputs.metaops-ref }}
+          path: .metaops-denetim
+          persist-credentials: false
+      - name: Türü denetle
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 -I .metaops-denetim/birlestirme/tur_denetle.py "$REPO" "$PR" --uygula
