@@ -324,6 +324,17 @@ class Sayfa(unittest.TestCase):
         self.assertIn("Hetzner sunucusunda çalışır", self.html)
         self.assertNotIn("İşçi Mac'te çalışır", self.html)
 
+    def test_manual_pause_is_calm_and_names_running_work(self):
+        renk, _, baslik, metin = taskx.kuyruk_bandi({"durum": {"duraklatma_nedeni": "elle", "calisan": ["CW-P63"]}})
+        self.assertEqual((renk, baslik), ("limon", "Kuyruk beklemede."))
+        self.assertIn("Başlamış 1 görev sürüyor.", metin)
+        self.assertNotIn("devam", metin)
+
+    def test_pause_after_a_failure_stays_red(self):
+        renk, _, baslik, metin = taskx.kuyruk_bandi({"durum": {"duraklatma_nedeni": "plane"}})
+        self.assertEqual((renk, baslik), ("gul", "Kuyruk durdu."))
+        self.assertIn("Kuyruk Plane'e ulaşamadı. Şu an çalışan görev yok.", metin)
+
     def test_percent_counts_only_code_on_main(self):
         self.assertIn("6 görevden 2 görevin kodu ana dalda", self.html)
 
