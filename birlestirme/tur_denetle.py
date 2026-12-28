@@ -13,6 +13,8 @@ import sys
 ETIKET = "tür belirsiz"
 BASLIK = re.compile(r"^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|content|revert|incele)(\([^)\n]*\))?(!?): (.+)$")
 UNLEMLI = re.compile(r"^\w+(\([^)\n]*\))?!\s*:")
+# Geri alma başlığı ve ProPR'ın kendi yazdığı durum başlığı.
+ELLEME = re.compile(r"^Revert |\[\d+ by ")
 BOZAN = re.compile(r"^BREAKING[ -]CHANGE: (?!\s*(?:yok|hayır|none|no|n/a)\b)\S", re.M | re.I)
 GIZLI = re.compile(r"<!--.*?(?:-->|\Z)|```.*?(?:```|\Z)", re.S)
 
@@ -36,7 +38,7 @@ def karar(baslik, govde, dosyalar, tam):
     belirsiz = {"baslik": baslik, "belirsiz": True}
     if e and e[3]:
         return {"baslik": baslik, "belirsiz": False}
-    if baslik.startswith("Revert ") or UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
+    if ELLEME.search(baslik) or UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
         return belirsiz
     if not e:
         return {"baslik": f"{kesin}: {baslik}", "belirsiz": False} if kesin else belirsiz
@@ -66,11 +68,14 @@ def calistir(depo, no, uygula):
     print(json.dumps({"pr": f"{depo} {no}", "eski": pr["title"], "yeni": s["baslik"], "belirsiz": s["belirsiz"]}, ensure_ascii=False).replace("##[", "# #["))
     if not uygula or pr["state"] != "open":
         return
+    if s["baslik"] == pr["title"] and s["belirsiz"] == var:
+        return
+    simdi = gh(f"{kok}/pulls/{no}")
+    bas = [(p.get("head") or {}).get("sha") for p in (pr, simdi)]
+    if bas[0] != bas[1] or any(simdi.get(a) != pr.get(a) for a in ("title", "body", "state", "changed_files")):
+        print("PR bu sırada değişti. Araç hiçbir şey yazmadı.")
+        return
     if s["baslik"] != pr["title"]:
-        simdi = gh(f"{kok}/pulls/{no}")
-        if any(simdi.get(a) != pr.get(a) for a in ("title", "body", "state", "changed_files")):
-            print("PR bu sırada değişti. Araç başlığa dokunmadı.")
-            return
         try:
             gh("-X", "PATCH", f"{kok}/pulls/{no}", girdi={"title": s["baslik"]})
         except subprocess.SubprocessError:

@@ -71,6 +71,10 @@ class Karar(unittest.TestCase):
         b = 'Revert "feat: x"'
         self.assertEqual(self.k(b, ["docs/a.md"]), (b, True))
 
+    def test_propr_basligina_dokunulmaz(self):
+        b = "⚠️❻ [169 by Opus] Kılavuz"
+        self.assertEqual(self.k(b, ["docs/a.md"]), (b, True))
+
     def test_unlem_korunur(self):
         self.assertEqual(self.k("feat!: x", ["docs/a.md"]), ("feat!: x", False))
 
@@ -122,6 +126,17 @@ class Akis(unittest.TestCase):
         with mock.patch.object(t, "gh", gh): self.assertEqual(t.main(["a/b", "1", "--uygula"]), 0)
         self.assertEqual(yazilan, [])
 
+    def test_arada_yeni_kod_gelirse_hicbir_sey_yazilmaz(self):
+        for baslik, dosya in (("feat: k", "docs/a.md"), ("belirsiz", "src/a.py")):
+            ilk = {**self.PR, "title": baslik, "head": {"sha": "a"}}
+            okunan, cagri = [ilk, {**ilk, "head": {"sha": "b"}}], []
+            def gh(*a, girdi=None):
+                cagri.append(a)
+                return [{"filename": dosya}] if "files" in a[-1] else okunan.pop(0)
+            with mock.patch.object(t, "gh", gh):
+                t.main(["a/b", "1", "--uygula"])
+            self.assertFalse([c for c in cagri if "-X" in c], baslik)
+
     def test_baslik_yazilamazsa_etiket_konur(self):
         yazilan = []
         def gh(*a, girdi=None):
@@ -152,6 +167,10 @@ class IsAkisi(unittest.TestCase):
     def test_yalniz_tam_commit_kodu_calisir(self):
         self.assertIn("^[0-9a-f]{40}$", self.METIN)
         self.assertEqual(self.METIN.count("if: steps.kod.outcome == 'success'"), 2)
+
+    def test_github_in_kapattigi_olay_kullanilmaz(self):
+        self.assertIn("if: github.event_name == 'pull_request'\n", self.METIN)
+        self.assertNotIn("pull_request_target", self.METIN)
 
     def test_pr_kodu_indirilmez(self):
         self.assertIn("repository: atonota/metaops", self.METIN)
