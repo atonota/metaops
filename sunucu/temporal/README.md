@@ -12,7 +12,7 @@ Bu klasör Agentix'in görev kuyruğunu tutar. Kuyruk, görevleri sırayla ajanl
 b3d'de iki ayrı Temporal sunucusu çalışır. Temporal 7233, Temporal 2 ise 7234 bağlantı noktasını kullanır.
 İkisine de yalnızca Tailscale üzerinden erişilir. ProPR da b3d'de çalışır. ProPR kendi hesap oturumlarını kullanır.
 
-Görevleri Mac'teki işçiler alır. Kuyruk çalışırken Mac açık kalmalıdır.
+Görevleri Hetzner sunucusundaki işçiler alır. Mac kapalıyken de kuyruk çalışır.
 İki sunucu aynı Plane listesini okur. Aynı listeyi iki sunucuda birden başlatmayın.
 
 ### Kuyruğu açık tutma

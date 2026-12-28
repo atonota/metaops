@@ -1403,7 +1403,7 @@ def kuyruk_bandi(k):
         return "gri", "list-checks", "Kuyruk ayarlı değil.", "Bu ürün için kuyruk adresi verilmedi."
     if k.get("hata"):
         return ("gul", "warning-circle", "Kuyruk okunamadı.",
-                "Neden: %s İşçi Mac'te çalışır. Mac kapalıysa ya da uykudaysa kuyruk yanıt vermez." % k["hata"])
+                "Neden: %s Kuyruk ve işçileri Hetzner sunucusunda çalışır. Mac'in kapalı olması kuyruğu durdurmaz." % k["hata"])
     if k.get("kapali"):
         return "gri", "flag-checkered", "Kuyruk kapandı.", KAPALI_NEDENI.get(k["kapali"], "Kuyruk çalışmıyor.")
     d = k.get("durum") or {}

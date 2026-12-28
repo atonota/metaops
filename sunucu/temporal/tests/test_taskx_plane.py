@@ -321,6 +321,8 @@ class Sayfa(unittest.TestCase):
 
     def test_queue_without_answer_explains_why(self):
         self.assertIn("Yanıt 6 saniyede gelmedi.", self.html)
+        self.assertIn("Hetzner sunucusunda çalışır", self.html)
+        self.assertNotIn("İşçi Mac'te çalışır", self.html)
 
     def test_percent_counts_only_code_on_main(self):
         self.assertIn("6 görevden 2 görevin kodu ana dalda", self.html)
