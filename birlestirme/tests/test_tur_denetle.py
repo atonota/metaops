@@ -71,6 +71,10 @@ class Karar(unittest.TestCase):
         b = 'Revert "feat: x"'
         self.assertEqual(self.k(b, ["docs/a.md"]), (b, True))
 
+    def test_propr_basligina_dokunulmaz(self):
+        b = "⚠️❻ [169 by Opus] Kılavuz"
+        self.assertEqual(self.k(b, ["docs/a.md"]), (b, True))
+
     def test_unlem_korunur(self):
         self.assertEqual(self.k("feat!: x", ["docs/a.md"]), ("feat!: x", False))
 

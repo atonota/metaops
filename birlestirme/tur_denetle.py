@@ -13,6 +13,8 @@ import sys
 ETIKET = "tür belirsiz"
 BASLIK = re.compile(r"^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|content|revert|incele)(\([^)\n]*\))?(!?): (.+)$")
 UNLEMLI = re.compile(r"^\w+(\([^)\n]*\))?!\s*:")
+# Geri alma başlığı ve ProPR'ın kendi yazdığı durum başlığı.
+ELLEME = re.compile(r"^Revert |\[\d+ by ")
 BOZAN = re.compile(r"^BREAKING[ -]CHANGE: (?!\s*(?:yok|hayır|none|no|n/a)\b)\S", re.M | re.I)
 GIZLI = re.compile(r"<!--.*?(?:-->|\Z)|```.*?(?:```|\Z)", re.S)
 
@@ -36,7 +38,7 @@ def karar(baslik, govde, dosyalar, tam):
     belirsiz = {"baslik": baslik, "belirsiz": True}
     if e and e[3]:
         return {"baslik": baslik, "belirsiz": False}
-    if baslik.startswith("Revert ") or UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
+    if ELLEME.search(baslik) or UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
         return belirsiz
     if not e:
         return {"baslik": f"{kesin}: {baslik}", "belirsiz": False} if kesin else belirsiz
