@@ -1402,18 +1402,25 @@ def kuyruk_bandi(k):
     if not k:
         return "gri", "list-checks", "Kuyruk ayarlı değil.", "Bu ürün için kuyruk adresi verilmedi."
     if k.get("hata"):
-        return ("gul", "warning-circle", "Kuyruk okunamadı.",
-                "Neden: %s İşçi Mac'te çalışır. Mac kapalıysa ya da uykudaysa kuyruk yanıt vermez." % k["hata"])
+        return ("gul", "warning-circle", "Kuyruk yanıt vermiyor.",
+                "%s. Hetzner sunucusundaki işçi kapalı olabilir. Sıradaki görevler kaybolmaz. "
+                "Kutu kırmızı kalırsa ajana yazın." % str(k["hata"]).rstrip(". "))
     if k.get("kapali"):
         return "gri", "flag-checkered", "Kuyruk kapandı.", KAPALI_NEDENI.get(k["kapali"], "Kuyruk çalışmıyor.")
     d = k.get("durum") or {}
     if d.get("durdur_istendi"):
         return "gul", "stop-circle", "Kuyruk kapanıyor.", "Çalışan görevler bitince kuyruk kapanır."
     neden = d.get("duraklatma_nedeni")
-    if neden:
-        return ("gul", "pause-circle", "Kuyruk durdu.",
-                '%s Kuyruğu "devam" komutu sürdürür.' % DURMA_NEDENI.get(neden, neden))
     calisan = len(d.get("calisan") or [])
+    if neden:
+        suren = "Başlamış %d görev sürüyor." % calisan if calisan else "Şu an çalışan görev yok."
+        kalan = "%s Sıradaki görevler kaybolmaz. " % suren
+        # A pause made by hand is planned, so it does not look like a failure.
+        if neden == "elle":
+            return "limon", "pause-circle", "Kuyruk beklemede.", (
+                "Kuyruk elle durduruldu. " + kalan + "Ajan kuyruğu açınca yeni görevler başlar.")
+        return "gul", "pause-circle", "Kuyruk durdu.", "%s %sKuyruğun açılması için ajana yazın." % (
+            DURMA_NEDENI.get(neden, neden), kalan)
     if not calisan and d.get("kaynak_bos"):
         return "gok", "flag-checkered", "Kuyruk boş.", "Kuyruk yeni görev almadı."
     return "nane", "play-circle", "Kuyruk çalışıyor.", "Şu an %d ajan çalışıyor." % calisan
