@@ -1,6 +1,7 @@
 # PR başlığındaki türü denetler. Hiçbir PR'ı durdurmaz.
 # Kural kodu yalnız birlestirme/tur_denetle.py içindedir.
-# Çağıran depo pull_request_target kullanır. Bu yüzden PR'daki kod indirilmez ve çalıştırılmaz.
+# PR'daki kod indirilmez ve çalıştırılmaz.
+# Başka hesaptaki kopyadan gelen PR'da GitHub yazma izni vermez. O PR'da araç yalnız sonucu yazar.
 name: PR türü denetimi
 
 on:
@@ -19,7 +20,7 @@ permissions:
 jobs:
   tur-denetimi:
     name: tur-denetimi
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Eşzamanlılık grubu yoktur. Grup bekleyen koşuyu iptal ederdi.

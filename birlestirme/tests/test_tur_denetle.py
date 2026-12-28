@@ -153,6 +153,10 @@ class IsAkisi(unittest.TestCase):
         self.assertIn("^[0-9a-f]{40}$", self.METIN)
         self.assertEqual(self.METIN.count("if: steps.kod.outcome == 'success'"), 2)
 
+    def test_github_in_kapattigi_olay_kullanilmaz(self):
+        self.assertIn("if: github.event_name == 'pull_request'\n", self.METIN)
+        self.assertNotIn("pull_request_target", self.METIN)
+
     def test_pr_kodu_indirilmez(self):
         self.assertIn("repository: atonota/metaops", self.METIN)
         self.assertNotIn("pull_request.head", self.METIN)

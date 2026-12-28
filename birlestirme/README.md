@@ -83,11 +83,12 @@ Bu denetim PR başlığındaki türe bakar. Tür `fix` ya da `feat` gibi ilk kel
 
 ```yaml
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, synchronize]
 permissions: {}
 jobs:
   tur-denetimi:
+    if: github.event.action != 'edited' || github.event.changes.title
     permissions:
       contents: read
       issues: write
@@ -97,7 +98,11 @@ jobs:
       metaops-ref: <aynı-tam-commit-kodu>
 ```
 
-`pull_request_target` yazma izni verir. Bu yüzden iş akışı PR'daki kodu indirmez ve çalıştırmaz. Yalnız sabit metaops kodunu çalıştırır.
+İş akışı PR'daki kodu indirmez ve çalıştırmaz. Yalnız sabit metaops kodunu çalıştırır.
+
+GitHub, herkese açık depolarda `pull_request_target` olayını kapatır. Bu korumayı açmayın. `pull_request` olayı aynı depodaki dallarda yeter. Başka hesaptaki kopyadan gelen PR'da yazma izni yoktur. O PR'da araç başlığı değiştiremez ve PR'ı durdurmaz.
+
+Yalnız PR açıklaması değişirse denetim çalışmaz. Böylece sık düzenlenen PR test sırasını doldurmaz.
 
 Denetimi elle de çalıştırabilirsiniz. `--uygula` yazmazsanız betik yalnız sonucu gösterir:
 
