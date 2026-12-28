@@ -61,6 +61,16 @@ class Karar(unittest.TestCase):
         for g in ("BREAKING CHANGE: yok", "<!--\nBREAKING CHANGE: yazın\n-->", "```\nBREAKING CHANGE: örnek\n```"):
             self.assertEqual(self.k("fix: x", govde=g), ("fix: x", False))
 
+    def test_kapanmayan_yorum_hizli_ve_gizlidir(self):
+        import time
+        b = time.monotonic()
+        self.assertEqual(self.k("fix: x", govde="<!--" * 16000 + "\nBREAKING CHANGE: a"), ("fix: x", False))
+        self.assertLess(time.monotonic() - b, 0.5)
+
+    def test_geri_alma_basligi_degismez(self):
+        b = 'Revert "feat: x"'
+        self.assertEqual(self.k(b, ["docs/a.md"]), (b, True))
+
     def test_unlem_korunur(self):
         self.assertEqual(self.k("feat!: x", ["docs/a.md"]), ("feat!: x", False))
 
@@ -134,6 +144,14 @@ class IsAkisi(unittest.TestCase):
     def test_is_hicbir_zaman_pr_durdurmaz(self):
         self.assertIn("workflow_call", self.METIN)
         self.assertEqual(self.METIN.count("continue-on-error: true"), self.METIN.count("- name: "))
+
+    def test_iptal_kirmizi_sayilmasin_diye_grup_yok(self):
+        self.assertNotIn("concurrency:", self.METIN)
+        self.assertEqual(self.METIN.count("        timeout-minutes: 1"), self.METIN.count("- name: "))
+
+    def test_yalniz_tam_commit_kodu_calisir(self):
+        self.assertIn("^[0-9a-f]{40}$", self.METIN)
+        self.assertEqual(self.METIN.count("if: steps.kod.outcome == 'success'"), 2)
 
     def test_pr_kodu_indirilmez(self):
         self.assertIn("repository: atonota/metaops", self.METIN)

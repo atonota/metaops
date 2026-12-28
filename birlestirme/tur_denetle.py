@@ -14,7 +14,7 @@ ETIKET = "tür belirsiz"
 BASLIK = re.compile(r"^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|content|revert|incele)(\([^)\n]*\))?(!?): (.+)$")
 UNLEMLI = re.compile(r"^\w+(\([^)\n]*\))?!\s*:")
 BOZAN = re.compile(r"^BREAKING[ -]CHANGE: (?!\s*(?:yok|hayır|none|no|n/a)\b)\S", re.M | re.I)
-GIZLI = re.compile(r"<!--.*?-->|```.*?```", re.S)
+GIZLI = re.compile(r"<!--.*?(?:-->|\Z)|```.*?(?:```|\Z)", re.S)
 
 
 def dosya_turu(yol):
@@ -36,7 +36,7 @@ def karar(baslik, govde, dosyalar, tam):
     belirsiz = {"baslik": baslik, "belirsiz": True}
     if e and e[3]:
         return {"baslik": baslik, "belirsiz": False}
-    if UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
+    if baslik.startswith("Revert ") or UNLEMLI.match(baslik) or BOZAN.search(GIZLI.sub("", govde or "")):
         return belirsiz
     if not e:
         return {"baslik": f"{kesin}: {baslik}", "belirsiz": False} if kesin else belirsiz
@@ -63,7 +63,7 @@ def calistir(depo, no, uygula):
     yollar = [d[a] for d in dosya for a in ("filename", "previous_filename") if d.get(a)]
     s = karar(pr["title"], pr.get("body"), yollar, len(dosya) == pr["changed_files"])
     var = ETIKET in [e["name"] for e in pr["labels"]]
-    print(json.dumps({"pr": f"{depo} {no}", "eski": pr["title"], "yeni": s["baslik"], "belirsiz": s["belirsiz"]}, ensure_ascii=False))
+    print(json.dumps({"pr": f"{depo} {no}", "eski": pr["title"], "yeni": s["baslik"], "belirsiz": s["belirsiz"]}, ensure_ascii=False).replace("##[", "# #["))
     if not uygula or pr["state"] != "open":
         return
     if s["baslik"] != pr["title"]:

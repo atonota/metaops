@@ -22,13 +22,20 @@ jobs:
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # Aynı PR'ın denetimleri sırayla çalışır.
-    concurrency:
-      group: tur-denetimi-${{ github.repository }}-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
+    # Eşzamanlılık grubu yoktur. Grup bekleyen koşuyu iptal ederdi.
+    # Karar betiği iptal edilen koşuyu kırmızı sayar ve PR'ı bekletirdi.
     steps:
-      - name: Denetim kodunu al
+      - name: Commit kodunu denetle
+        id: kod
         continue-on-error: true
+        timeout-minutes: 1
+        env:
+          REF: ${{ inputs.metaops-ref }}
+        run: '[[ "$REF" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Denetim kodunu al
+        if: steps.kod.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: atonota/metaops
@@ -36,7 +43,9 @@ jobs:
           path: .metaops-denetim
           persist-credentials: false
       - name: Türü denetle
+        if: steps.kod.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
