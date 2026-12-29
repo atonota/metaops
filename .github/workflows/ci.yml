@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rule file is valid JSON
         run: python3 -I -c "import json; json.load(open('birlestirme/kurallar.json', encoding='utf-8'))"
+      - name: Sunucu testlerinin güvenlik sınırlarını denetle
+        run: python3 -I -B -m unittest discover -s sunucu/ci
       - name: Decision script tests
         run: python3 -I -m unittest discover -s birlestirme/tests
       - name: Test weakening check tests
