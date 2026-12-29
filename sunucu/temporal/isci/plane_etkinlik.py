@@ -5,6 +5,7 @@ A worker serves one product. TQ_PLANE_PROJE names it, and a call for another
 product is refused. The Plane key is read from the file in TQ_PLANE_ANAHTAR.
 """
 
+import asyncio
 import os
 import time
 from socket import gaierror
@@ -97,7 +98,26 @@ def plane_gorev_al(proje_adi, hesap, yayin=None):
                 activity.logger.warning("Plane bağlantısı kesildi. idpass listeyi yeniden okuyacak.")
                 return None
             raise
-    return _proje(proje_adi).gorev_al(hesap)
+    proje = _proje(proje_adi)
+    if proje_adi == "corecore" and os.environ.get("TQ_KILIT"):
+        proje.pay_acik = _pay_acik
+    return proje.gorev_al(hesap)
+
+
+def _pay_acik(pay):
+    from temporalio.client import Client
+
+    async def sorgu():
+        host = urlsplit("//" + os.environ["TQ_TEMPORAL"]).hostname
+        client = await Client.connect(f"{host}:{7232 + (pay or 6)}", namespace="agentix")
+        h = client.get_workflow_handle("agentix-plane-corecore")
+        d = await h.query("durum")
+        return not d["duraklatma_nedeni"] and not d.get("durdur_istendi")
+
+    try:
+        return asyncio.run(asyncio.wait_for(sorgu(), timeout=4))
+    except Exception:
+        return False
 
 
 def _gecici(exc):

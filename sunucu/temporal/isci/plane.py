@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 
 import onayli
-from kilit import kilit
+from kilit import ayir, kilit, paylar
 import urun
 
 KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
@@ -239,6 +239,7 @@ class Proje:
         self._prlar = prlar
         self._pr_bellek = {}
         self.ad = proje_adi
+        self.pay_acik = lambda pay: False
         self.yol = "/api/v1/workspaces/%s/projects/%s" % (alan, proje_id)
         self._durumlar = None
         self._bot = None
@@ -341,14 +342,16 @@ class Proje:
         """
         pay, bolen = plane_payi()
         todo = self.durumlar()[ALINACAK]
+        basla = time.time_ns()
+        yardim = paylar() if self.ad == "corecore" and bolen == 6 else set()
         hepsi = self.isler()
         numarali = {int(i["sequence_id"]): i for i in hepsi}
         self._pr_bellek = {}
         self.birlesenleri_bitir(numarali)
         adaylar = [i for i in hepsi if i.get("state") == todo
-                   and int(i["sequence_id"]) % bolen == pay
+                   and int(i["sequence_id"]) % bolen in yardim | {pay}
                    and not (self.ad == "idpass" and i.get("external_source") == "idpass-release")]
-        adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
+        adaylar.sort(key=lambda i: (int(i["sequence_id"]) % bolen != pay, ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
         etiketler = self.etiketler() if adaylar else {}
         for is_ in adaylar:
             alt = [i for i in hepsi if i.get("parent") == is_["id"]]
@@ -365,7 +368,20 @@ class Proje:
                 continue
             if alt:
                 gorev["baslik"] = ("Alt işler tamamlandı. Bütünlüğü doğrula. " + gorev["baslik"])[:255]
-            self.durum_yap(is_["id"], CALISIYOR)
+            if os.environ.get("TQ_KILIT"):
+                yollar = dosyalar(gorev["aciklama"]) if os.environ.get("TQ_PLANE_DOSYA") == "1" else set()
+                with ayir(gorev["kimlik"], yollar, basla) as uygun:
+                    kaynak = int(is_["sequence_id"]) % bolen
+                    if not uygun or (kaynak != pay and (kaynak not in paylar() or not self.pay_acik(kaynak))):
+                        continue
+                    simdi = self.istek("GET", f"{self.yol}/issues/{is_['id']}/")
+                    if (simdi["id"] != is_["id"] or simdi["state"] != todo
+                            or simdi["updated_at"] != is_["updated_at"] or simdi.get("archived_at")
+                            or simdi.get("deleted_at") or simdi.get("is_draft")):
+                        continue
+                    self.durum_yap(is_["id"], CALISIYOR)
+            else:
+                self.durum_yap(is_["id"], CALISIYOR)
             not_ = "Ajan işe başladı. Hesap: %s" % hesap
             if not onayli_mi(gorev):
                 not_ += "\nBu görev onaylı ilk listede yok ya da Plane'de değiştirilmiş."
