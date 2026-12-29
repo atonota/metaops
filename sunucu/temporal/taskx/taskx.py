@@ -79,6 +79,7 @@ CSS = """
   --bosluk-1: min(0.5rem, 2.5vw); --bosluk-2: min(1rem, 5vw); --bosluk-3: min(1.5rem, 7.5vw); --bosluk-4: min(2.5rem, 12.5vw);
   --yaricap: 16px; --yaricap-hap: 999px;
   --golge: 0 1px 2px rgba(29, 36, 51, 0.06), 0 6px 20px rgba(29, 36, 51, 0.06);
+  --sure-sutun: 11rem;
   --boy-ikon: 1.5rem; --boy-grafik: 260px; --boy-grafik-ilerleme: 220px;
   --boy-grafik-yazi: 14px; --boy-grafik-buyuk: 32px; --kalinlik-halka: 18px; --yaricap-cubuk: 8px;
   --zemin-ikon: rgba(255, 255, 255, 0.7); --bosluk-hap: 0.125rem 0.75rem;
@@ -156,6 +157,10 @@ p { margin: 0 0 var(--bosluk-2); }
 .liste > li + li { border-top: 1px solid var(--cizgi); }
 .liste .govde { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--bosluk-1); }
 .liste .satir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bosluk-1); }
+.sureler { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--sure-sutun)), 1fr));
+  gap: var(--bosluk-1) var(--bosluk-2); margin: 0; }
+.sureler dt { color: var(--soluk); font-size: var(--boy-kucuk); }
+.sureler dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .kimlik { font-weight: 600; }
 .hap { display: inline-flex; align-items: center; gap: 0.375rem; padding: var(--bosluk-hap);
   border-radius: var(--yaricap-hap); font-size: var(--boy-kucuk); font-weight: 600; }
@@ -866,17 +871,56 @@ def _hap(metin, renk, ikon_adi=None):
     return '<span class="hap pastel-%s">%s%s</span>' % (renk, ikon(ikon_adi) if ikon_adi else "", _e(metin))
 
 
-def _sure_yaz(basladi, simdi):
+SURE_ASAMALARI = {
+    "kodlama": "Kodlama",
+    "test": "Test bekliyor",
+    "duzeltme": "Düzeltme",
+    "birlesme": "Birleşme bekliyor",
+    "tamam": "Tamamlandı",
+    "engel": "Engel var",
+}
+
+
+def _olcum_yaz(sn):
+    if type(sn) is not int or sn < 0:
+        return "Ölçüm yok"
+    saat, kalan = divmod(sn, 3600)
+    dakika, saniye = divmod(kalan, 60)
+    birimler = ((saat, "saat"), (dakika, "dakika"), (saniye, "saniye"))
+    return " ".join(f"{n} {birim}" for n, birim in birimler if n) or "0 saniye"
+
+
+def _gorev_sureleri(kayit):
+    if not isinstance(kayit, dict) or not kayit:
+        return ""
+    asama = kayit.get("asama")
+    satirlar = [
+        ("Kodlama", _olcum_yaz(kayit.get("kodlama_sn"))),
+        ("Test bekleme", _olcum_yaz(kayit.get("test_bekleme_sn"))),
+    ]
+    if isinstance(asama, str) and asama in SURE_ASAMALARI:
+        satirlar.append(("Son aşama", SURE_ASAMALARI[asama]))
+    icerik = "".join(
+        f"<div><dt>{ad}</dt><dd>{deger}</dd></div>" for ad, deger in satirlar
+    )
+    return f'<dl class="sureler">{icerik}</dl>'
+
+
+def _sure_yaz(basladi, simdi, ayrintili=False):
     an = _zaman_oku(basladi)
     if an is None:
         return ""
+    if ayrintili:
+        gecen = _olcum_yaz(max(0, int((simdi - an).total_seconds())))
+        return f"Görev {gecen} önce başladı."
     dk = max(0, int((simdi - an).total_seconds() // 60))
     if dk >= 60:
         return "%d saat %d dakikadır çalışıyor" % (dk // 60, dk % 60)
     return "%d dakikadır çalışıyor" % dk
 
 
-def sayfa(d, basliklar, prler, simdi):
+def sayfa(d, basliklar, prler, simdi, sureler=None):
+    sureler = sureler or {}
     if not isinstance(basliklar, dict):
         basliklar = {}
     toplam = int(d.get("toplam") or 0)
@@ -991,12 +1035,13 @@ def sayfa(d, basliklar, prler, simdi):
             ekler = []
             if a.get("hesap"):
                 ekler.append(_hap(hesap_adi(a["hesap"]), "lavanta"))
-            sure = _sure_yaz(a.get("basladi"), simdi)
+            olcum = _gorev_sureleri(sureler.get(k))
+            sure = _sure_yaz(a.get("basladi"), simdi, ayrintili=bool(olcum))
             if sure:
                 ekler.append('<span class="soluk">%s</span>' % _e(sure))
             satirlar.append(
-                '<li>%s<div class="govde"><div>%s</div><div class="satir">%s</div></div></li>'
-                % (ikon("spinner-gap"), _baslik(k, basliklar), "".join(ekler))
+                f'<li>{ikon("spinner-gap")}<div class="govde"><div>{_baslik(k, basliklar)}</div>'
+                f'<div class="satir">{"".join(ekler)}</div>{olcum}</div></li>'
             )
         p.append('<ul class="liste">%s</ul>' % "".join(satirlar))
     else:
@@ -1016,13 +1061,9 @@ def sayfa(d, basliklar, prler, simdi):
                 '<a href="%s">PR\'ı aç%s</a>' % (_e(url), ikon("arrow-square-out")) if GITHUB_RE.fullmatch(url) else ""
             )
             satirlar.append(
-                '<li>%s<div class="govde"><div>%s</div><div class="satir">%s%s</div></div></li>'
-                % (
-                    ikon(PR_IKONU[kod]),
-                    _baslik(kimlik, basliklar),
-                    _hap(PR_ETIKETI[kod], PR_RENGI[kod]),
-                    baglanti,
-                )
+                f'<li>{ikon(PR_IKONU[kod])}<div class="govde"><div>{_baslik(kimlik, basliklar)}</div>'
+                f'<div class="satir">{_hap(PR_ETIKETI[kod], PR_RENGI[kod])}{baglanti}</div>'
+                f"{_gorev_sureleri(sureler.get(kimlik))}</div></li>"
             )
         p.append('<ul class="liste">%s</ul>' % "".join(satirlar))
     else:
@@ -1041,9 +1082,10 @@ def sayfa(d, basliklar, prler, simdi):
         p.append('<p class="soluk">Nedeni görmek için göreve dokunun.</p>')
         for k, v in reversed(ogeler):
             p.append(
-                '<details><summary><span class="kart-ikon pastel-%s">%s</span><span>%s</span>'
-                '<span class="ok">%s</span></summary><div class="icerik"><p class="neden">%s</p></div></details>'
-                % (r, ikon(ikon_adi), _baslik(k, basliklar), ikon("caret-down"), _e(v.get("ayrinti") or ""))
+                f'<details><summary><span class="kart-ikon pastel-{r}">{ikon(ikon_adi)}</span>'
+                f'<span>{_baslik(k, basliklar)}</span><span class="ok">{ikon("caret-down")}</span></summary>'
+                f'<div class="icerik"><p class="neden">{_e(v.get("ayrinti") or "")}</p>'
+                f"{_gorev_sureleri(sureler.get(k))}</div></details>"
             )
 
     p.append(
@@ -1241,7 +1283,7 @@ def _sayilar(gorevler):
     return sayilar
 
 
-def ilerleme_topla(onayli, plane, kuyruklar, prler):
+def ilerleme_topla(onayli, plane, kuyruklar, prler, sureler=None):
     """Join the approved list, Plane, the queues and GitHub into one summary.
 
     plane[project] is {task id: {durum, asama, baslik}}, or None when Plane could not
@@ -1250,6 +1292,7 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
     plane = plane or {}
     kuyruklar = kuyruklar or {}
     prler = prler or {}
+    sureler = sureler or {}
     projeler = []
     for ad, onek, aciklama in PROJELER:
         isler = plane.get(ad)
@@ -1268,7 +1311,8 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
         for kimlik, i in isler.items():
             if ad == "idpass" and i.get("yayin"):
                 pr = prler.get(kimlik) or prler.get(i["yayin"]) or {}
-                yayin.append(dict(_yayin_maddesi(i, calisan.get(kimlik), pr), plane_kimlik=kimlik))
+                yayin.append(dict(_yayin_maddesi(i, calisan.get(kimlik), pr), plane_kimlik=kimlik,
+                                  sureler=sureler.get(kimlik)))
                 continue
             if kimlik not in kaynak:
                 kaynak[kimlik] = {"baslik": i.get("baslik") or "", "asama": i.get("asama") or ""}
@@ -1287,6 +1331,7 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler):
                 "pr_kod": pr.get("kod") or "",
                 "hesap": (a or {}).get("hesap"),
                 "basladi": (a or {}).get("basladi"),
+                "sureler": sureler.get(kimlik),
             })
         seviyeler = []
         for s in SEVIYELER:
@@ -1445,17 +1490,20 @@ def _hesap_satiri(k):
 def _gorev_satiri(g, simdi):
     d = DURUM_BILGISI[g["durum"]]
     ekler = [_hap(d[1], d[2])]
+    olcum = _gorev_sureleri(g.get("sureler"))
     if g["pr_url"] and GITHUB_RE.fullmatch(g["pr_url"]):
         if g["durum"] not in ("ana_dal", "bekliyor", "kapandi") and g.get("pr_kod") in PR_ETIKETI:
             ekler.append(_hap("PR durumu: " + PR_ETIKETI[g["pr_kod"]], PR_RENGI[g["pr_kod"]]))
         ekler.append('<a href="%s" aria-label="PR\'ı aç: %s">PR\'ı aç%s</a>' % (_e(g["pr_url"]), _e(g["kimlik"]), ikon("arrow-square-out")))
     if g.get("hesap"):
         ekler.append(_hap(hesap_adi(g["hesap"]), "lavanta"))
-        sure = _sure_yaz(g.get("basladi"), simdi)
+        sure = _sure_yaz(g.get("basladi"), simdi, ayrintili=bool(olcum))
         if sure:
             ekler.append('<span class="soluk">%s</span>' % _e(sure))
-    return '<li>%s<div class="govde"><div><span class="kimlik">%s</span> %s</div><div class="satir">%s</div></div></li>' % (
-        ikon(d[3]), _e(g["kimlik"]), _e(g["baslik"]), "".join(ekler))
+    return (
+        f'<li>{ikon(d[3])}<div class="govde"><div><span class="kimlik">{_e(g["kimlik"])}</span> '
+        f'{_e(g["baslik"])}</div><div class="satir">{"".join(ekler)}</div>{olcum}</div></li>'
+    )
 
 
 def _kapali_kart(baslik, sayilar, toplam, yuzde, okundu=True):
@@ -2128,6 +2176,23 @@ def _onayli():
         return []
 
 
+def _sureleri_oku():
+    """Read the optional snapshot once per request, independently of task status."""
+    try:
+        yol = os.environ.get("TQ_SURELER", "/veri/sureler.json")
+        with open(yol, encoding="utf-8") as f:
+            veri = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(veri, dict):
+        return {}
+    surum = veri.get("surum")
+    if type(surum) is not int or surum != 1:
+        return {}
+    gorevler = veri.get("gorevler")
+    return gorevler if isinstance(gorevler, dict) else {}
+
+
 def _arsiv():
     """Archived Plane tasks. Plane's public API does not list them; arsiv_disa.sh writes this file."""
     try:
@@ -2143,7 +2208,7 @@ def plane_govdesi(simdi):
     kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
     plane, hatalar = _plane_oku()
     prler, gh_hata = _pull_oku()
-    ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler)
+    ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler, sureler=_sureleri_oku())
     ozet["hatalar"] = list(hatalar)
     ozet["github_hatasi"] = gh_hata
     ozet["takvim"] = takvim_verisi(bitis_olaylari(plane, _arsiv()), simdi)
@@ -2199,7 +2264,7 @@ class Isleyici(BaseHTTPRequestHandler):
                 govde = plane_govdesi(simdi)
             else:
                 d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
-                govde = sayfa(d, _basliklar(), _github_oku(), simdi)
+                govde = sayfa(d, _basliklar(), _github_oku(), simdi, sureler=_sureleri_oku())
         except Exception as e:
             govde = hata_sayfasi("Neden: %s" % hata_metni(e), simdi)
         self._gonder(govde.encode("utf-8"), "text/html; charset=utf-8", "no-store")

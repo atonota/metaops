@@ -52,11 +52,13 @@ services:
       TQ_PLANE_ANAHTAR: /veri/plane.anahtar
       TQ_GOREVLER: /veri/gorevler.json
       TQ_ARSIV: /veri/arsiv.json
+      TQ_SURELER: /veri/akis/sureler.json
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
       - ./gorevler.json:/veri/gorevler.json:ro
       - ./gizli/plane.anahtar:/veri/plane.anahtar:ro
       - ./arsiv.json:/veri/arsiv.json:ro
+      - /srv/kuyruk-isci/sure:/veri/akis:ro
     ports:
       - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TASKX_PORT:-8234}:8080"
     read_only: true

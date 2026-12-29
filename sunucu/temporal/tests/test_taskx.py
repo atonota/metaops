@@ -239,6 +239,21 @@ class SayfaTest(unittest.TestCase):
         self.assertIn("Antigravity Opus", h)
         self.assertIn("12 dakikadır çalışıyor", h)
 
+    def test_tek_kuyrukta_sureler_yalniz_ilgili_gorevde_gorunur(self):
+        sureler = {
+            "AJA-38": {"kodlama_sn": 11, "test_bekleme_sn": 0, "asama": "kodlama"},
+            "AJA-1762": {"kodlama_sn": 22, "test_bekleme_sn": 15, "asama": "birlesme"},
+            "AJA-2200": {"kodlama_sn": 33, "test_bekleme_sn": None, "asama": "engel"},
+        }
+        h = taskx.sayfa(durum(), BASLIKLAR, {}, SIMDI, sureler=sureler)
+        for baslik, sn in (
+            ("Panel testi", 11),
+            ("Vergi kabul denemesi", 22),
+            ("MVP kalemleri", 33),
+        ):
+            satir = h.rsplit(baslik, 1)[1].split("</dl>", 1)[0]
+            self.assertIn(f"<dd>{sn} saniye</dd>", satir)
+
     def test_calisan_gorevler_ayrintisiz(self):
         self.assertIn("Panel testi", self.sayfa())
 
