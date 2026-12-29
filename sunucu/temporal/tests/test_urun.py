@@ -200,9 +200,12 @@ class HazirCalismaTest(unittest.TestCase):
         for metin in (cc, idp):
             self.assertIn("aynı değişikliği yeniden yazma", metin)
 
-    def test_ci_ayni_dalda_beklenir_ve_wcmatch_engel_sayilmaz(self):
+    def test_ci_isciyi_bekletmez_ve_wcmatch_engel_sayilmaz(self):
         metin = self.istem("CC-49")
         self.assertIn("gh pr checks", metin)
+        self.assertNotIn("--watch", metin)
+        self.assertIn("250", metin)
+        self.assertIn("TQ_SONUC: BOL", metin)
         self.assertIn("GHSA-5fhc-4v76-7q52", metin)
         self.assertIn("istisna yazma", metin)
 

@@ -562,8 +562,7 @@ class OtomatikBirlestirmeTest(EtiketTest):
 
 
 class TestYenidenTest(unittest.TestCase):
-    """ProPR decides on a merge only when a check finishes. A label added after CI gets no decision,
-    so the worker reruns the branch's latest workflow run after labelling it auto-merge."""
+    """Labels must not cause an unconditional repeat of the test suite."""
 
     PR = dict(EtiketTest.PR, headRefName="task/id-57")
 
@@ -584,13 +583,10 @@ class TestYenidenTest(unittest.TestCase):
             etkinlik.urun_dogrula("ID-57", "https://github.com/atonota/idpass/pull/9")
         return cagrilar
 
-    def test_auto_merge_sonrasi_son_test_yeniden_baslar(self):
-        cagrilar = self.calistir({"TQ_OTOMATIK_BIRLESTIRME": "atonota/idpass"})
-        sira = [c[:2] for c in cagrilar]
-        self.assertLess(sira.index(["pr", "edit"]), sira.index(["run", "rerun"]))
-        self.assertIn(["run", "rerun", "4242", "-R", "atonota/idpass"], cagrilar)
-        liste = next(c for c in cagrilar if c[:2] == ["run", "list"])
-        self.assertIn("task/id-57", liste)
+    def test_etiket_tum_testleri_yeniden_baslatmaz(self):
+        calls = self.calistir({"TQ_OTOMATIK_BIRLESTIRME": "atonota/idpass"})
+        self.assertTrue(any("auto-merge" in c for c in calls))
+        self.assertFalse(any(c[0] == "run" for c in calls))
 
     def test_otomatik_birlestirme_yoksa_test_yeniden_baslamaz(self):
         cagrilar = self.calistir({"TQ_OTOMATIK_BIRLESTIRME": ""})
