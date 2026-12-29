@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -22,6 +23,17 @@ def form(k):
 
 
 class Products(unittest.TestCase):
+    def test_prompt_runs_the_short_checks_before_the_push(self):
+        text = urun.istem({"kimlik": "CC-P1", "baslik": "x"})
+        self.assertIn(f'bash {urun.ON_DENETIM} "<PR başlığı>"', text)
+        self.assertLess(text.index(str(urun.ON_DENETIM)), text.index("PR'ı gönderince"))
+        self.assertIn("tek göndermede düzelt", text)
+        self.assertIn("yalnız çakışma varsa al", text)
+
+    def test_the_short_check_script_is_shipped_with_the_worker(self):
+        self.assertTrue(urun.ON_DENETIM.is_file())
+        self.assertEqual(subprocess.run(["bash", "-n", str(urun.ON_DENETIM)]).returncode, 0)
+
     def test_routing(self):
         jobs = urun.hazirla([form("CC-01"), form("CC-02"), form("ID-01")])
         self.assertEqual([g["kimlik"] for g in jobs], ["CC-01","ID-01","CC-02"])

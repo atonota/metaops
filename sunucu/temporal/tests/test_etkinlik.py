@@ -80,7 +80,7 @@ class EtkinlikTest(unittest.TestCase):
         import plane_etkinlik
 
         self.assertEqual(kuyruk.plane_hesaplari("idpass", None),
-                         ["02", "03", "04", "agy-gemini", "codex-02"])
+                         ["02", "03", "04", "07", "agy-gemini", "codex-02"])
         self.assertEqual(kuyruk.plane_hesaplari("idpass", "04"), ["04"])
         self.assertEqual(kuyruk.plane_hesaplari("corecore", "codex-02,06"), ["codex-02", "06"])
         for project, selected in (("corecore", None), ("corecore", "codex-01"),
@@ -203,6 +203,18 @@ class EtkinlikTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SAHTE_GH_KAYIT": kayit}):
             self.calistir("TQ_SONUC: PR https://github.com/atonota/metaops/pull/9")
         self.assertFalse(os.path.exists(kayit))
+
+    def test_each_task_gets_its_own_browser_test_port(self):
+        """Agents of one queue share a machine. A shared port makes one agent test another agent's build."""
+        ports = [etkinlik.browser_test_port(k) for k in ("CW-P63", "CW-P64", "CC-P63", "ID-P63")]
+        self.assertEqual(len(set(ports)), 4)
+        self.assertTrue(all(1024 < p < 32768 for p in ports))
+        self.assertEqual(ports[0], etkinlik.browser_test_port("CW-P63"))
+        with mock.patch.object(etkinlik.subprocess, "Popen", side_effect=RuntimeError("stop")) as start:
+            with self.assertRaises(RuntimeError):
+                etkinlik._baslat(GOREV, "03", self.d.name, os.path.join(self.d.name, "log"),
+                                 os.path.join(self.d.name, "pid"), 0, "claude", self.d.name)
+        self.assertEqual(start.call_args.kwargs["env"]["E2E_PORT"], str(etkinlik.browser_test_port("CC-07")))
 
     def test_argumanlar(self):
         self.calistir("TQ_SONUC: PR https://github.com/atonota/corecore/pull/9")

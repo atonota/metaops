@@ -175,7 +175,7 @@ def main(argv=None):
     s.add_argument("--ayrinti", action="store_true")
     s = alt.add_parser("plane-baslat", help="Plane projesinden iş alan kuyruğu başlatır")
     s.add_argument("--proje", required=True, choices=("idpass", "corecore", "corecore-web"))
-    s.add_argument("--hesaplar", help="idpass ikinci Antigravity oturumunu doğrularsa altı hesap kullanır.")
+    s.add_argument("--hesaplar", help="idpass yalnızca doğrulanan Antigravity hesaplarını ekler.")
     s.add_argument("--kalici", action="store_true", help="Plane boşalınca kuyruk kapanmaz. Yeni iş için yenile sinyali gönderin.")
     s.add_argument("--sinir", type=int, default=5)
     for ad in ("duraklat", "devam", "durdur", "yenile"):
