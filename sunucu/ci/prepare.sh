@@ -10,9 +10,10 @@ systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
 systemctl mask apt-daily.service apt-daily-upgrade.service
 sed -i -E 's|http://([a-z0-9.-]+\.)?archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' /etc/apt/sources.list.d/ubuntu.sources
 apt-get -q -o Acquire::Retries=3 update
-apt-get -o Acquire::Retries=3 -q -y --no-install-recommends install git curl jq unzip zstd zip rsync libicu74 libkrb5-3 libssl3t64 build-essential python3-venv nftables dnsutils xz-utils ca-certificates sudo docker.io docker-compose-v2 wget acl >/run/install.log 2>&1 || { tail -24 /run/install.log >/dev/ttyS0; false; }
+apt-get -o Acquire::Retries=3 -q -y --no-install-recommends install git curl jq unzip zstd zip rsync libicu74 libkrb5-3 libssl3t64 build-essential python3-venv nftables dnsutils xz-utils ca-certificates sudo docker.io docker-compose-v2 docker-buildx wget acl >/run/install.log 2>&1 || { tail -24 /run/install.log >/dev/ttyS0; false; }
 systemctl disable --now docker.socket docker.service containerd.service
 docker compose version
+docker buildx version
 id ubuntu
 install -d -o ubuntu -g ubuntu /opt/runner /opt/hostedtoolcache
 mount -o ro /dev/sr1 /mnt
@@ -45,6 +46,10 @@ if grep -qx probe "$path"; then
     chmod 0644 compose.yaml
     runuser -u ubuntu -- docker compose up --pull never --exit-code-from demo
     echo B3D_COMPOSE_OK
+    printf '%s\n' 'FROM test:local' 'RUN --mount=type=cache,target=/cache ["/bin/true"]' >Dockerfile
+    chmod 0644 Dockerfile
+    runuser -u ubuntu -- docker build --network none -t probe:local .
+    echo B3D_BUILDKIT_OK
     curl -fsS --max-time 12 --retry 2 https://github.com/robots.txt >/dev/null
     for ip in 10.0.2.2 169.254.169.254 100.100.100.100 172.17.0.1; do
         if timeout 2 bash -c "exec 3<>/dev/tcp/$ip/443" 2>/dev/null; then exit 4; fi

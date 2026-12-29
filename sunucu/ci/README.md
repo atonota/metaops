@@ -46,7 +46,14 @@ GitHub’daki test yetkilerini salt okunur tutun.
 ## Yeni test görüntüsü
 
 Hüseyin Cengiz önce yeni görüntüyü hazırlayıp ağ sınırlarını doğrular.
-`base-v3.qcow2` dosyası Docker ve Compose paketlerini içerir.
+Kurulum, geçici bir makinede GitHub bağlantısını, Compose ve BuildKit araçlarını sınar.
+Deneme başarısız olursa hazırlanan disk yerinde kalır.
+Sorunu düzelttikten sonra denemeyi bu komutla tekrarlayın.
+
+`bash /opt/b3d-ci/probe.sh /var/lib/b3d-ci/prepare-v4/disk.qcow2`
+
+Dört kontrol de geçmeden diski kullanmayın.
+`base-v4.qcow2` dosyası Docker, Compose ve Buildx paketlerini içerir.
 Docker yalnız ihtiyaç duyulan testin sanal makinesinde açılır.
 Önceki görüntüyü kullanan işler bitene kadar o dosyayı koruyun.
 Yeni görüntü başarısızsa önceki başlatma betiğine dönün.
