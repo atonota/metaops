@@ -3,17 +3,20 @@ import asyncio
 import fcntl
 import json
 import os
-import sys
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 from temporalio.client import Client
+from temporalio.exceptions import TemporalError
+from temporalio.service import RPCError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import izle
 import plane
 import pr_veri
+
+import izle
 
 ALAN = ("number,url,state,headRefName,headRefOid,baseRefName,author,isCrossRepository,"
         "isDraft,labels,mergeable,statusCheckRollup,createdAt,commits")
@@ -61,6 +64,45 @@ def liste(depo):
     return prs
 
 
+def yedek(depo, aktif, biten, now):
+    """Two REST reads during a GraphQL outage. Never infer a final result or trigger repair."""
+    root = f"repos/{depo}"
+    prs = plane._gh_json("api", root + "/pulls?state=open&per_page=100")
+    if not isinstance(prs, list) or len(prs) == 100:
+        raise ConnectionError(depo)
+    runs = plane._gh_json("api", root + "/actions/runs?event=pull_request&per_page=100")
+    if not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list):
+        raise ConnectionError(depo)
+    tarihler = {}
+    for r in runs["workflow_runs"]:
+        c = r.get("head_commit") or {}
+        if ((r.get("head_repository") or {}).get("full_name") == depo
+                and r["status"] in {"queued", "pending", "in_progress", "requested", "waiting"}
+                and c.get("id") == r["head_sha"] and c.get("timestamp")):
+            tarihler[r["head_branch"], r["head_sha"]] = c["timestamp"]
+    sonuc = {k: izle.olc(None, t, now) for k, t in aktif.items()}
+    for pr in prs:
+        h = pr["head"]
+        k = izle.kimlik({"headRefName": h["ref"], "baseRefName": pr["base"]["ref"],
+                            "isCrossRepository": (h["repo"] or {}).get("full_name") != depo,
+                            "author": pr["user"], "url": pr["html_url"]}, depo)
+        if pr["state"] != "open" or not k:
+            continue
+        sonuc.pop(k, None)
+        tarih = tarihler.get((h["ref"], h["sha"]))
+        if not tarih:
+            continue
+        basim = max(izle.zaman(pr["created_at"]), izle.zaman(tarih))
+        ilk = aktif.get(k, biten.get(k, {}).get("basladi_sn"))
+        if ilk is not None and ilk > basim:
+            if k in aktif:
+                sonuc[k] = izle.olc(None, ilk, now)
+            continue
+        sonuc[k] = {"kodlama_sn": basim-ilk if ilk is not None else None,
+                        "test_bekleme_sn": max(0, now-basim), "asama": "test"}
+    return sonuc
+
+
 def proje(ad, kuyruklar, veri, uygula):
     onek, depo = plane.URUNLER[ad]
     isler, aktif, ids, biten = {}, {}, {}, {}
@@ -78,7 +120,12 @@ def proje(ad, kuyruklar, veri, uygula):
     p = None
     onceki = dict(veri.setdefault("acik", {}).get(ad, {}))
     acik = {}
-    for pr in liste(depo):
+    try:
+        prs = liste(depo)
+    except ConnectionError:
+        print("salt okunur REST", ad, flush=True)
+        return yedek(depo, aktif, biten, now)
+    for pr in prs:
         k = izle.kimlik(pr, depo)
         if not k:
             continue
@@ -158,7 +205,7 @@ async def tur(veri, uygula):
             if yetki and bekle and time.time() >= bekle:
                 await asyncio.wait_for(asyncio.gather(*(uyandir(ad, n) for n in portlar)), 20)
                 del veri["uyandir"][ad]
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, TemporalError, RPCError) as exc:
             print("okunamadi", ad, type(exc).__name__, flush=True)
     if uygula:
         yaz(DOSYA, veri)
@@ -177,7 +224,7 @@ async def main():
                 return
             try:
                 await asyncio.to_thread(pr_veri.guncelle, yaz)
-            except Exception as exc:
+            except (OSError, ValueError, KeyError, TypeError) as exc:
                 print("pr_veri", type(exc).__name__, flush=True)
             await asyncio.sleep(60)
 
