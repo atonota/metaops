@@ -20,7 +20,7 @@ q = Issue.objects.filter(workspace__slug="agentix", archived_at__isnull=False,
                          deleted_at__isnull=True).select_related("project")
 r = []
 for i in q:
-    prefix = i.project.identifier
+    prefix = "ID" if i.project.name == "idpass" else i.project.identifier
     if i.external_source == "idpass-release":
         key = "ID-P%s" % i.sequence_id
     elif i.external_source == "agentix-urun" and i.external_id:

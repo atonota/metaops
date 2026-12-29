@@ -191,7 +191,8 @@ a .ikon { width: 1.125rem; height: 1.125rem; }
   align-items: center; gap: var(--bosluk-1); min-height: 44px; }
 .dugme[aria-pressed="true"] { background: var(--pastel-limon); }
 a:focus, summary:focus, .dugme:focus { outline: none; }
-[data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible {
+[data-klavye] a:focus-visible, [data-klavye] :where(details:not(.hiz-gecmisi)) > summary:focus-visible,
+[data-klavye] .dugme:focus-visible {
   background: var(--odak-zemin); text-decoration-thickness: 3px; }
 @media (forced-colors: active) {
   [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible,
@@ -1818,23 +1819,28 @@ def _hiz_ozeti(hiz):
     """Use the measured main count and Plane windows, never PR or hourly row totals."""
     an = _zaman_oku(hiz.get("an")) if hiz else None
     if an is None:
-        return '<p class="soluk" role="status">Henüz ölçüm yok.</p>'
+        return '<p class="soluk" role="status">TaskX bu kez ölçüm alamadı.</p>'
+    zaman = 'Türkiye saatiyle ölçüm zamanı <time datetime="%s">%s</time>' % (an.isoformat(), tarih_yaz(an))
+    uyari = ""
+    if hiz.get("eski"):
+        uyari = ('<p role="status"><strong>TaskX bu kez ölçüm alamadı.</strong> '
+                 'Son başarılı ölçüm gösteriliyor. %s</p>' % zaman)
     fark = hiz["ana_dal"] - hiz["baslangic"]
     degisim = "Bu sayı değişmedi."
     if fark:
         degisim = "Bu sayı %d %s %d oldu." % (abs(fark), "artarak" if fark > 0 else "azalarak", hiz["ana_dal"])
     ortalama = ("%.2f" % (hiz["son_gun"] / 24)).rstrip("0").rstrip(".").replace(".", ",")
     return (
-        '<div class="hiz">'
+        '<div class="hiz">%s'
         '<p>Başlangıçta %d görevin kodu ana daldaydı. %s</p>'
         '<h3>Plane’de biten görevler</h3>'
         '<dl class="sureler">'
         '<div><dt>Son 60 dakika</dt><dd>%d görev</dd></div>'
         '<div><dt>Son 24 saat</dt><dd>%d görev</dd></div>'
         '<div><dt>Son 24 saatte saatlik ortalama</dt><dd>%s görev</dd></div></dl>'
-        '<p class="soluk">Türkiye saatiyle ölçüm zamanı <time datetime="%s">%s</time></p>%s</div>'
-        % (hiz["baslangic"], degisim, hiz["son_saat"], hiz["son_gun"], ortalama,
-           an.isoformat(), tarih_yaz(an), _saatlik_gecmis(hiz["saatler"])))
+        '%s%s</div>'
+        % (uyari, hiz["baslangic"], degisim, hiz["son_saat"], hiz["son_gun"], ortalama,
+           "" if uyari else '<p class="soluk">%s</p>' % zaman, _saatlik_gecmis(hiz["saatler"])))
 
 
 def _toplam_karti(ozet):
@@ -2305,11 +2311,13 @@ def olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar, gh_hata):
             or not all(plane.get(ad) for ad, _, _ in PROJELER)
             or any(not i.get("durum") or (i["durum"] == "Done" and not i.get("bitti"))
                    for grup in plane.values() for i in grup.values())):
+        ozet["hiz"] = hiz.son(yol, simdi.tzinfo)
         return
     try:
         ozet["hiz"] = hiz.olc(yol, simdi, olaylar, ozet["sayilar"].get("ana_dal", 0))
     except (OSError, TypeError, ValueError, OverflowError, sqlite3.Error) as exc:
         print("TaskX ölçümü kaydedilemedi", type(exc).__name__, flush=True)
+        ozet["hiz"] = hiz.son(yol, simdi.tzinfo)
 
 
 def plane_govdesi(simdi):

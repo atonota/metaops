@@ -88,7 +88,12 @@ class OlcumTest(unittest.TestCase):
         self.assertEqual(ozet["hiz"]["son_saat"], 3)
         plane["corecore"]["A"]["durum"] = None
         taskx.olcum_ekle(ozet, self.db, self.an, plane, [], [], [], None)
-        self.assertIsNone(ozet["hiz"])
+        self.assertTrue(ozet["hiz"]["eski"])
+        plane["corecore"]["A"]["durum"] = "Done"
+        with patch.object(hiz, "olc", side_effect=sqlite3.OperationalError()):
+            taskx.olcum_ekle(ozet, self.db, self.an, plane, [], [], [], None)
+        self.assertEqual(ozet["hiz"]["son_saat"], 3)
+        self.assertEqual(ozet["hiz"]["an"], self.an.isoformat())
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute("select son_saat from olcum").fetchone(), (3,))
         db.close()

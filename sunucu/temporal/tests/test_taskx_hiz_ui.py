@@ -49,6 +49,12 @@ class HizEkrani(unittest.TestCase):
         self.assertIn("00:00</time> ile 01:00 arası</dt><dd>3 görev</dd>", history)
         self.assertIn("23:00</time> ile 00:00 arası</dt><dd>2 görev</dd>", history)
 
+    def test_history_focus_has_no_fill_and_keeps_forced_colors_outline(self):
+        self.assertNotRegex(taskx.CSS, r"\[data-klavye\] summary:focus-visible[, ]+[^{]*\{[^}]*--odak-zemin")
+        self.assertIn(":where(details:not(.hiz-gecmisi)) > summary:focus-visible", taskx.CSS)
+        self.assertRegex(taskx.CSS, r"@media \(forced-colors: active\) \{[^{]*\[data-klavye\] summary:focus-visible"
+                                    r"[^{]*\{[^}]*outline: 2px solid CanvasText")
+
     def test_history_uses_keyboard_focus_and_shared_motion_rules(self):
         page = self.sayfa()
         control = re.search(r'<details class="hiz-gecmisi">(<summary>.*?</summary>)', page, re.S).group(1)
@@ -78,12 +84,26 @@ class HizEkrani(unittest.TestCase):
         self.assertIn("<dt>Son 60 dakika</dt><dd>0 görev</dd>", page)
         self.assertIn("<dt>Son 24 saatte saatlik ortalama</dt><dd>0 görev</dd>", page)
 
+    def test_failed_read_labels_last_success_and_uses_its_own_time(self):
+        self.assertNotIn("Son başarılı ölçüm gösteriliyor.", self.sayfa())
+        self.hiz["eski"] = True
+        page = self.sayfa()
+        notice = re.search(r'<p role="status">(.*?)</p>', page, re.S).group(1)
+        self.assertIn("TaskX bu kez ölçüm alamadı.", notice)
+        self.assertIn("Son başarılı ölçüm gösteriliyor.", notice)
+        self.assertIn('<time datetime="2026-12-29T01:35:00+03:00">29 Aralık 2026 Salı, 01:35</time>', notice)
+        self.assertLess(page.index(notice), page.index("Plane’de biten görevler"))
+        self.assertIn("<dt>Son 60 dakika</dt><dd>7 görev</dd>", page)
+        self.assertIn("Saatlik geçmiş", page)
+
     def test_absent_key_keeps_old_page_and_missing_measurement_never_means_zero(self):
         self.assertNotIn("Plane’de biten görevler", taskx.plane_sayfa(self.ozet, self.an))
         self.hiz = None
         for total in (700, 0):
             self.ozet["toplam"] = total
             page = self.sayfa()
-            self.assertIn("Henüz ölçüm yok.", page)
+            self.assertIn('role="status">TaskX bu kez ölçüm alamadı.</p>', page)
+            self.assertNotIn("Henüz ölçüm yok.", page)
+            self.assertNotIn("Son başarılı ölçüm gösteriliyor.", page)
             self.assertNotIn("Son 60 dakika", page)
             self.assertNotIn("Saatlik geçmiş", page)

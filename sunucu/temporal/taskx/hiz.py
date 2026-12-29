@@ -7,8 +7,35 @@ import struct
 from collections import Counter
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 SAAT = timedelta(hours=1)
+
+
+def son(yol, bolge):
+    try:
+        uri = Path(yol).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+            kayit = db.execute(
+                "SELECT * FROM olcum ORDER BY an DESC LIMIT 1"
+            ).fetchone()
+            if not kayit:
+                return None
+            saatler = db.execute(
+                "SELECT an,adet FROM saat ORDER BY an DESC LIMIT 24"
+            ).fetchall()
+        an, ana_dal, son_saat, son_gun, baslangic = kayit
+        return {
+            "eski": True,
+            "an": datetime.fromtimestamp(an * 60, bolge).isoformat(),
+            "ana_dal": ana_dal,
+            "baslangic": baslangic,
+            "son_saat": son_saat,
+            "son_gun": son_gun,
+            "saatler": [{"an": t, "adet": n} for t, n in saatler],
+        }
+    except (OSError, ValueError, OverflowError, TypeError, sqlite3.Error):
+        return None
 
 
 def degisimler(yol):
