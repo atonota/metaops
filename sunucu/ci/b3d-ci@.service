@@ -1,0 +1,46 @@
+[Unit]
+Description=B3D test guest %i
+Requires=b3d-ci-net.service
+After=b3d-ci-net.service
+StartLimitIntervalSec=300
+StartLimitBurst=8
+
+[Service]
+Type=exec
+User=b3d-ci
+SupplementaryGroups=kvm
+UMask=0077
+ExecStartPre=+/usr/bin/systemd-run --quiet --collect --wait --property=RuntimeMaxSec=100 -- /usr/bin/python3 -I /opt/b3d-ci/slot.py prepare %i
+WorkingDirectory=-/var/lib/b3d-ci/%i
+ExecStart=/bin/bash /opt/b3d-ci/vm.sh -drive file=job,format=raw,if=virtio,readonly=on
+TimeoutStartSec=400
+ExecStartPost=+/usr/bin/systemd-run --quiet --collect --wait --property=RuntimeMaxSec=320 -- /usr/bin/python3 -I /opt/b3d-ci/slot.py ready %i
+ExecStopPost=+/usr/bin/systemd-run --quiet --collect --wait --property=RuntimeMaxSec=100 -- /usr/bin/python3 -I /opt/b3d-ci/slot.py clean %i
+Restart=always
+RestartSec=10
+MemoryMax=6G
+CPUQuota=300%
+CPUWeight=25
+IOWeight=25
+TasksMax=80
+LimitCORE=0
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=-/var/lib/b3d-ci/%i
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+RestrictNamespaces=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 ::/0
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

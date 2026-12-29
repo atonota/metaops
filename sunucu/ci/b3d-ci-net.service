@@ -1,0 +1,10 @@
+[Unit]
+Description=B3D test guest egress policy
+After=network-online.target nftables.service
+Wants=network-online.target
+Before=b3d-ci@.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/b3d-ci/network.sh
+RemainAfterExit=yes
