@@ -49,6 +49,12 @@ class HizEkrani(unittest.TestCase):
         self.assertIn("00:00</time> ile 01:00 arası</dt><dd>3 görev</dd>", history)
         self.assertIn("23:00</time> ile 00:00 arası</dt><dd>2 görev</dd>", history)
 
+    def test_history_focus_has_no_fill_and_keeps_forced_colors_outline(self):
+        self.assertNotRegex(taskx.CSS, r"\[data-klavye\] summary:focus-visible[, ]+[^{]*\{[^}]*--odak-zemin")
+        self.assertIn(":where(details:not(.hiz-gecmisi)) > summary:focus-visible", taskx.CSS)
+        self.assertRegex(taskx.CSS, r"@media \(forced-colors: active\) \{[^{]*\[data-klavye\] summary:focus-visible"
+                                    r"[^{]*\{[^}]*outline: 2px solid CanvasText")
+
     def test_history_uses_keyboard_focus_and_shared_motion_rules(self):
         page = self.sayfa()
         control = re.search(r'<details class="hiz-gecmisi">(<summary>.*?</summary>)', page, re.S).group(1)

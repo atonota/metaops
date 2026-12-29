@@ -191,7 +191,8 @@ a .ikon { width: 1.125rem; height: 1.125rem; }
   align-items: center; gap: var(--bosluk-1); min-height: 44px; }
 .dugme[aria-pressed="true"] { background: var(--pastel-limon); }
 a:focus, summary:focus, .dugme:focus { outline: none; }
-[data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible {
+[data-klavye] a:focus-visible, [data-klavye] :where(details:not(.hiz-gecmisi)) > summary:focus-visible,
+[data-klavye] .dugme:focus-visible {
   background: var(--odak-zemin); text-decoration-thickness: 3px; }
 @media (forced-colors: active) {
   [data-klavye] a:focus-visible, [data-klavye] summary:focus-visible, [data-klavye] .dugme:focus-visible,
