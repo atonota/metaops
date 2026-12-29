@@ -402,14 +402,38 @@ def ana_dal_kaniti(kimlik, ayrinti, okuyucu=None):
     return None
 
 
+def _pr_oku(gh, kimlik, url):
+    def oku(*args):
+        r = subprocess.run([gh, *args], capture_output=True, text=True, timeout=30, check=True)
+        return json.loads(r.stdout)
+
+    try:
+        return oku("pr", "view", url, "--json",
+                   "headRefName,baseRefName,files,state,isCrossRepository,headRefOid,labels,statusCheckRollup")
+    except subprocess.CalledProcessError:
+        pass
+    depo = urun.depo(kimlik)
+    yol = f"repos/{depo}/pulls/{url.split('/')[-1]}"
+    ilk = oku("api", yol)
+    dosyalar = oku("api", yol + "/files?per_page=100")
+    son = oku("api", yol)
+    for pr in (ilk, son):
+        if (pr["html_url"] != url or pr["state"] != "open" or pr["draft"]
+                or pr["user"]["login"] != "karacaismail" or pr["head"]["repo"]["full_name"] != depo
+                or pr["changed_files"] != len(dosyalar)
+                or any(pr[k][f] != ilk[k][f] for k in ("base", "head") for f in ("sha", "ref"))):
+            raise ValueError("PR değişti veya eksik okundu.")
+    return {"headRefName": son["head"]["ref"], "headRefOid": son["head"]["sha"],
+            "baseRefName": son["base"]["ref"], "isCrossRepository": False, "state": "OPEN",
+            "labels": son["labels"], "files": [{**d, "path": d["filename"]} for d in dosyalar]}
+
+
 def urun_dogrula(kimlik, url):
     if not urun.pr_adresi(kimlik, url):
         return {"tur":"hata", "ayrinti":"Yanlış depo."}
     gh = _ayar("TQ_GH_BIN", os.path.join(EV, ".local/bin/gh"))
     try:
-        r = subprocess.run([gh, "pr", "view", url, "--json", "headRefName,baseRefName,files,state,isCrossRepository,headRefOid,labels,statusCheckRollup"],
-                           capture_output=True, text=True, timeout=60, check=True)
-        pr = json.loads(r.stdout)
+        pr = _pr_oku(gh, kimlik, url)
         not_ = None
         if not urun.urun_degisikligi(kimlik, pr):
             if not urun.yalniz_test(kimlik, pr):
