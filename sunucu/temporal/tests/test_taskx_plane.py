@@ -5,12 +5,13 @@ Temporal queues. GitHub tells which PRs are merged.
 """
 
 import asyncio
+import json
 import os
 import re
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "taskx"))
 
@@ -298,6 +299,93 @@ class HataMetni(unittest.TestCase):
     def test_other_errors_keep_their_text(self):
         self.assertIn("bağlantı", taskx.hata_metni(OSError("bağlantı reddedildi")))
         self.assertTrue(taskx.hata_metni(RuntimeError()))
+
+
+class Sureler(unittest.TestCase):
+    def sayfa(self, icerik):
+        if isinstance(icerik, dict):
+            icerik = json.dumps({"surum": 1, "gorevler": icerik})
+        dosya = mock_open(read_data=icerik)
+        with (
+            patch.dict(os.environ, {"TQ_KUYRUKLAR": "[]", "TQ_SURELER": "deneme.json"}),
+            patch.object(taskx, "_kuyruklari_oku", return_value=kuyruklar()),
+            patch.object(taskx, "_plane_oku", return_value=(plane(), [])),
+            patch.object(taskx, "_pull_oku", return_value=(PRLER, None)),
+            patch.object(taskx, "_onayli", return_value=ONAYLI),
+            patch.object(taskx, "_arsiv", return_value=[]),
+            patch("builtins.open", dosya),
+        ):
+            sayfa = taskx.plane_govdesi(SIMDI)
+        dosya.assert_called_once_with("deneme.json", encoding="utf-8")
+        return sayfa
+
+    def test_gorevin_iki_gorunumunde_de_kodlama_ve_test_bekleme_ayri(self):
+        kayitlar = {
+            "CC-11": {"kodlama_sn": 3420, "test_bekleme_sn": 1850, "asama": "test"},
+            "CC-12": {"kodlama_sn": 0, "test_bekleme_sn": None, "asama": "engel"},
+            "CC-99": {"kodlama_sn": 7200, "test_bekleme_sn": 9},
+        }
+        h = self.sayfa(kayitlar)
+        satirlar = re.findall(r"<li>(.*?)</li>", h, re.DOTALL)
+        baslayan = [s for s in satirlar if 'class="kimlik">CC-11<' in s]
+        self.assertEqual(len(baslayan), 2)
+        for satir in baslayan:
+            self.assertIn("<dt>Kodlama</dt><dd>57 dakika</dd>", satir)
+            self.assertIn("<dt>Test bekleme</dt><dd>30 dakika 50 saniye</dd>", satir)
+            self.assertIn("<dt>Son aşama</dt><dd>Test bekliyor</dd>", satir)
+        engelli = next(s for s in satirlar if 'class="kimlik">CC-12<' in s)
+        self.assertIn("<dt>Kodlama</dt><dd>0 saniye</dd>", engelli)
+        self.assertIn("<dt>Test bekleme</dt><dd>Ölçüm yok</dd>", engelli)
+        self.assertEqual(h.count('<dl class="sureler">'), 3)
+        self.assertNotIn("CC-99", h)
+
+    def test_bozuk_kayit_diger_gorevi_veya_gecerli_alani_gizlemez(self):
+        kayitlar = {
+            "CC-11": [],
+            "CC-12": {"kodlama_sn": -5, "test_bekleme_sn": 3661, "asama": ["test"]},
+            "CC-13": {
+                "kodlama_sn": True,
+                "test_bekleme_sn": "<img>",
+                "asama": "<script>gizli()",
+            },
+        }
+        h = self.sayfa(kayitlar)
+        self.assertIn("<dt>Kodlama</dt><dd>Ölçüm yok</dd>", h)
+        self.assertIn("<dt>Test bekleme</dt><dd>1 saat 1 dakika 1 saniye</dd>", h)
+        self.assertNotIn("gizli()", h)
+        self.assertNotIn("<img>", h)
+        self.assertNotIn("<dd>1 saniye</dd>", h)
+
+    def test_olcum_gorev_durumunu_ve_sayilari_degistirmez(self):
+        veri = plane()
+        veri["idpass"]["ID-02"]["yayin"] = "Y-42"
+        kayitlar = {
+            "ID-02": {"kodlama_sn": 60, "test_bekleme_sn": 15, "asama": "tamam"},
+            "CC-11": {"kodlama_sn": 12, "test_bekleme_sn": 3, "asama": "duzeltme"},
+        }
+        eski = topla(plane=veri)
+        yeni = taskx.ilerleme_topla(ONAYLI, veri, kuyruklar(), PRLER, sureler=kayitlar)
+        for alan in ("toplam", "sayilar", "yuzde"):
+            self.assertEqual(yeni[alan], eski[alan])
+        self.assertEqual(gorev(yeni, "CC-11")["durum"], gorev(eski, "CC-11")["durum"])
+        yayin = proje(yeni, "idpass")["yayin"][0]
+        self.assertEqual(yayin["durum"], proje(eski, "idpass")["yayin"][0]["durum"])
+        self.assertIn("<dd>1 dakika</dd>", taskx._gorev_satiri(yayin, SIMDI))
+
+    def test_eksik_dosya_ve_taninmayan_bicim_sayfayi_bozmaz(self):
+        with patch("builtins.open", side_effect=FileNotFoundError):
+            self.assertEqual(taskx._sureleri_oku(), {})
+        for veri in (
+            "{",
+            "null",
+            "[]",
+            '{"surum":1,"gorevler":[]}',
+            '{"surum":2,"gorevler":{"CC-11":{}}}',
+        ):
+            with self.subTest(veri=veri):
+                h = self.sayfa(veri)
+                self.assertIn("Alan iznini sınayın", h)
+                self.assertNotIn('<dl class="sureler">', h)
 
 
 class Sayfa(unittest.TestCase):
