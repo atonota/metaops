@@ -380,6 +380,20 @@ class OkumaTest(unittest.TestCase):
                 patch.object(taskx, "plane_sayfa", return_value="ok"):
             self.assertEqual(taskx.plane_govdesi(SIMDI), "ok")
 
+    def test_yerel_kayit_github_kotasi_harcamaz(self):
+        import json
+        import tempfile
+        url = "https://github.com/atonota/corecore/pull/610"
+        data = dict(html_url=url, number=610, base=dict(ref="main"), head=dict(ref="task/cc-p18"), state="open")
+        with tempfile.NamedTemporaryFile(mode="w") as f, patch.dict(os.environ, {"TQ_PR_VERI": f.name}), \
+                patch.object(taskx.urllib.request, "urlopen") as call:
+            json.dump(dict(surum=1, pulls={url: data}), f)
+            f.flush()
+            items, error = taskx._pull_oku()
+            self.assertIsNone(error)
+            self.assertEqual(items["CC-P18"]["url"], url)
+            call.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2112,6 +2112,17 @@ def _plane_oku():
 def _pull_oku():
     """Task PRs of both repositories. The first read takes every page; later reads stop at known PRs."""
     with _PULL_KILIT:
+        yol = os.environ.get("TQ_PR_VERI")
+        if yol:
+            try:
+                with open(yol, encoding="utf-8") as f:
+                    kayit = os.fstat(f.fileno())
+                    if kayit.st_size < 16 * 1024 * 1024 and 0 <= time.time() - kayit.st_mtime < 600:
+                        veri = json.load(f)
+                        if veri.get("surum") == 1 and isinstance(veri.get("pulls"), dict):
+                            return pull_haritasi(veri["pulls"].values()), None
+            except (OSError, ValueError, AttributeError, TypeError):
+                pass
         if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
             return pull_haritasi(_PULL["pulls"].values()), _PULL.get("hata")
         hata = None
