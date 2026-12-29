@@ -405,5 +405,15 @@ class Sayfa(unittest.TestCase):
             self.assertIn(taskx.betik_ozeti(betik), taskx.CSP)
 
 
+
+class BirlesmeBekleyenDurumTest(unittest.TestCase):
+    def test_acik_pr_birlesme_bekler_birlesen_ana_daldadir(self):
+        durum = "Birleşme bekliyor"
+        self.assertEqual(taskx.gorev_durumu(durum, True, False, "acik"), "bekliyor")
+        self.assertEqual(taskx.gorev_durumu(durum, True, False, ""), "bekliyor")
+        self.assertEqual(taskx.gorev_durumu(durum, True, False, "kapandi"), "kapandi")
+        self.assertEqual(taskx.gorev_durumu(durum, True, False, "birlesti"), "ana_dal")
+
+
 if __name__ == "__main__":
     unittest.main()

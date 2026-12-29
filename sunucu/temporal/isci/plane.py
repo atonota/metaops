@@ -29,6 +29,7 @@ ALINACAK = "Todo"
 CALISIYOR = "In Progress"
 ENGELLI = "Engelli"
 BITTI = "Done"
+BIRLESECEK = "Birleşme bekliyor"  # the PR is open; "Done" is written only after the merge
 P_RE = re.compile(r"<p>(.*?)</p>", re.S)
 
 
@@ -47,7 +48,9 @@ def html_metin(icerik):
 
 
 def sonuc_durumu(tur):
-    if tur in ("pr", "gereksiz"):
+    if tur == "pr":
+        return BIRLESECEK
+    if tur == "gereksiz":
         return BITTI
     if tur in ("kota", "giris"):
         return ALINACAK
@@ -274,22 +277,28 @@ class Proje:
         return self._pr_bellek[kimlik]
 
     def _birlesti(self, kimlik, isler):
-        """True when the task's PR is merged. "Done" in Plane only says that a PR is open."""
+        """True when the task's PR is merged.
+
+        GitHub is asked for "Done" items too: before 29 December 2026 the worker
+        wrote "Done" as soon as the PR was open.
+        """
         onek, no = kimlik.split("-P")
         bu_proje = onek == URUNLER[self.ad][0]
         if bu_proje:
             is_ = isler.get(int(no))
-            if is_ is None or is_.get("state") != self.durumlar()[BITTI]:
+            d = self.durumlar()
+            if is_ is None or is_.get("state") not in (d[BITTI], d[BIRLESECEK]):
                 return False
+            pr_gerekmedi = is_["state"] == d[BITTI]
         prlar = self._pr(kimlik)
         # A task that needed no PR ends as "Done" without one.
-        return prlar is not None and ("MERGED" in prlar or (bu_proje and not prlar))
+        return prlar is not None and ("MERGED" in prlar or (bu_proje and pr_gerekmedi and not prlar))
 
     def _dosya_tutan(self, isler, bakilan):
         """True when a running task or an open PR of another task names one of these files."""
         d = self.durumlar()
         for no, is_ in isler.items():
-            if is_.get("state") not in (d[CALISIYOR], d[BITTI]):
+            if is_.get("state") not in (d[CALISIYOR], d[BIRLESECEK], d[BITTI]):
                 continue
             if not bakilan & dosyalar(html_metin(is_.get("description_html"))):
                 continue
@@ -304,6 +313,24 @@ class Proje:
         bakilan = dosyalar(metin) if os.environ.get("TQ_PLANE_DOSYA") == "1" else set()
         return bool(bakilan) and self._dosya_tutan(isler, bakilan)
 
+    def birlesenleri_bitir(self, isler):
+        """Moves items that wait for a merge: merged to "Done", closed unmerged to "Engelli"."""
+        d, (pay, bolen) = self.durumlar(), plane_payi()
+        for no, is_ in isler.items():
+            if is_.get("state") != d[BIRLESECEK] or no % bolen != pay:
+                continue
+            kimlik = is_.get("external_id") or "%s-P%d" % (URUNLER[self.ad][0], no)
+            prlar = self._pr(kimlik)
+            if not prlar or "OPEN" in prlar:
+                continue
+            yeni = BITTI if "MERGED" in prlar else ENGELLI
+            if yeni == ENGELLI:
+                self.yorum(is_["id"], aciklama_html(
+                    "PR birleşmeden kapandı. İşin kodu ana dalda olmayabilir.\n"
+                    "Kodu ana dalda arayın. Kod varsa işi “Done” yapın. Kod yoksa işi “Todo” yapın."))
+            self.durum_yap(is_["id"], yeni)
+            is_["state"] = d[yeni]
+
     def gorev_al(self, hesap):
         """Claims the next Todo item: urgent first, then the oldest number.
 
@@ -316,6 +343,7 @@ class Proje:
         hepsi = self.isler()
         numarali = {int(i["sequence_id"]): i for i in hepsi}
         self._pr_bellek = {}
+        self.birlesenleri_bitir(numarali)
         adaylar = [i for i in hepsi if i.get("state") == todo
                    and int(i["sequence_id"]) % bolen == pay
                    and not (self.ad == "idpass" and i.get("external_source") == "idpass-release")]

@@ -1223,6 +1223,8 @@ def gorev_durumu(plane_durum, plane_okundu, calisiyor, pr_kod):
         return "bilinmiyor"
     if plane_durum is None:
         return "ana_dal"  # archived: only tasks whose code is on main were archived
+    if plane_durum == "Birleşme bekliyor":
+        return {"kapandi": "kapandi"}.get(pr_kod, "bekliyor")
     if plane_durum == "Done":
         return {"acik": "bekliyor", "kapandi": "kapandi"}.get(pr_kod, "gereksiz")
     if plane_durum == "In Progress":
