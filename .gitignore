@@ -16,3 +16,5 @@ nobet.log
 .kilit
 # CI paket kurulumunun çıktısı depoya girmez.
 node_modules/
+/sunucu/temporal/olcum/
+/sunucu/temporal/arsiv/

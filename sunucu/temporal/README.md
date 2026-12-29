@@ -233,8 +233,8 @@ Kurulum için şu adımları izleyin:
 TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klasöründedir. TaskX telefonda okunacak biçimde yapıldı.
 
 - Sayfanın adresi `http://<b3d Tailscale adresi>:8234` olur. Adres yalnız Tailscale ağından açılır.
-- Sayfa her açılışta kuyruğun durumunu Temporal'dan okur.
-- Sayfa PR'ların birleşip birleşmediğini GitHub'dan anahtarsız okur. GitHub cevabı 5 dakika saklanır.
+- TaskX kuyrukları Temporal'dan okur. İzleyici dosyayı yenileyince TaskX sayfayı yeniden hazırlar.
+- TaskX önce izleyicinin PR kaydına bakar. Kayıt eskirse TaskX GitHub'a sorar.
 - Sayfa açık kaldıkça tarayıcı sayfayı her dakika yeniler. Sunucuda zamanlanmış iş yoktur.
 - Sayfa yalnız okur. Sayfadan kuyruk durdurulamaz ve görev değiştirilemez.
 - Sayfa grafikleri ECharts ile çizer. İkonlar Phosphor ikon setindendir.
@@ -245,6 +245,25 @@ TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klas�
 - Sayfa başka bir siteye istek göndermez. Grafik kitaplığı ve ikonlar aynı kapsayıcıdan gelir.
 
 Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.
+
+### Saatlik ölçümler
+
+TaskX, Plane'de tamamlanan her görevi bir kez sayar. Yeniden açılan görev son hesaptan çıkar.
+Son 60 dakika ve son 24 saat kayan aralıklardır. Saatlik geçmiş, Türkiye saatine göre biten saatleri gösterir.
+Ana dala giren görev sayısı ayrı ölçülür. Başlangıç değerini `TQ_HIZ_BASLANGIC` belirler.
+TaskX geçerli ölçümleri saklar. Kaynak hatasında o ölçümü atlar.
+
+Hüseyin Cengiz kurulumdan önce `sunucu/temporal` klasöründe şu komutu çalıştırır.
+
+```sh
+install -d -m 0700 -o 65534 -g 65534 olcum
+python3 -IB -m unittest discover -s tests -p 'test_taskx*.py'
+```
+
+TaskX açılışta ve izleyici `sureler.json` dosyasını yazınca ölçer.
+Tarayıcı kapalıyken de aynı kayıt sürer. Linux bu değişikliği bildiremezse sayfa açıldığında ölçüm yapılır.
+`TQ_HIZ_DB` yalnız TaskX'in yazabildiği `/olcum/hiz.db` dosyasını gösterir.
+Hüseyin Cengiz iki ayrı ölçümde `olcum` tablosunun büyüdüğünü doğrular.
 
 ### Plane görünümü
 
@@ -284,7 +303,7 @@ Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
 
 1. `/opt/mo-temporal/gorevler.json` dosyası onaylı görevlerin listesidir. Her görevde `kimlik`, `baslik` ve `asama` alanı bulunur.
 2. `/opt/mo-temporal/gizli/plane.anahtar` dosyası Plane anahtarıdır. Klasörün izni 700 olur. Dosyanın sahibi 65534 olur. Dosyanın izni 400 olur.
-3. `/opt/mo-temporal/arsiv.json` dosyası Plane arşivindeki görevlerin bitiş zamanını tutar. Dosyayı `taskx/arsiv_disa.sh` betiği yazar.
+3. `/opt/mo-temporal/arsiv/arsiv.json` dosyası arşivdeki görevlerin bitiş zamanını tutar. İlk kurulumda ve arşiv değişince `sh taskx/arsiv_disa.sh` komutunu çalıştırın.
 
 ### Takvim
 

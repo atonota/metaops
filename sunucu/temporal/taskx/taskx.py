@@ -1,6 +1,6 @@
 """TaskX: read-only Turkish progress app for the Agentix task queue.
 
-Metrics are optional and use the same data as the calendar.
+When metrics are enabled, observer file events refresh one shared page.
 Only local aggregate counts are persisted. The page cannot change the queue.
 
 The page works without JavaScript. With JavaScript, ECharts draws the charts.
@@ -10,6 +10,7 @@ no request to another site.
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import html
 import json
@@ -2195,7 +2196,7 @@ def _pull_oku():
                     kayit = os.fstat(f.fileno())
                     if kayit.st_size < 16 * 1024 * 1024 and 0 <= time.time() - kayit.st_mtime < 600:
                         veri = json.load(f)
-                        if veri.get("surum") == 1 and isinstance(veri.get("pulls"), dict):
+                        if veri.get("surum") == 1 and isinstance(veri.get("pulls"), dict) and veri["pulls"]:
                             return pull_haritasi(veri["pulls"].values()), None
             except (OSError, ValueError, AttributeError, TypeError):
                 pass
@@ -2330,12 +2331,50 @@ def plane_govdesi(simdi):
     return plane_sayfa(ozet, simdi)
 
 
+class Sayfa:
+    def __init__(self):
+        self.son = (0, None)
+        self.kilit = threading.Lock()
+
+    def al(self, yenile=False):
+        zaman, govde = self.son
+        if not yenile and govde is not None and time.monotonic() - zaman < 130:
+            return govde
+        with self.kilit:
+            if not yenile and self.son[0] != zaman:
+                return self.son[1]
+            govde = plane_govdesi(datetime.now(TR))
+            self.son = (time.monotonic(), govde)
+            return govde
+
+    def izle(self):
+        try:
+            for _ in hiz.degisimler(os.environ["TQ_SURELER"]):
+                try:
+                    self.al(yenile=True)
+                except Exception as exc:
+                    print("TaskX yenilenemedi", type(exc).__name__, flush=True)
+        except (AttributeError, OSError) as exc:
+            print("TaskX yalnız sayfa açıldığında ölçer", type(exc).__name__, flush=True)
+
+
+_SAYFA = Sayfa()
+
+
 def _basliklar():
     try:
         with open(os.environ.get("TQ_BASLIKLAR", "/veri/basliklar.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
+
+
+def aktar(veri, kabul):
+    for tur in kabul.lower().split(","):
+        if re.fullmatch(r"gzip(?:\s*;\s*q=(?:1(?:\.0{0,3})?|0\.\d{1,3}))?", tur.strip()):
+            if "=" not in tur or float(tur.split("=")[1]) > 0:
+                return gzip.compress(veri, compresslevel=3), "gzip"
+    return veri, None
 
 
 class Isleyici(BaseHTTPRequestHandler):
@@ -2345,9 +2384,17 @@ class Isleyici(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", onbellek)
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
+        if tur.startswith("text/html"):
+            veri, kod = aktar(veri, self.headers.get("Accept-Encoding", ""))
+            self.send_header("Vary", "Accept-Encoding")
+            if kod:
+                self.send_header("Content-Encoding", kod)
         self.send_header("Content-Length", str(len(veri)))
         self.end_headers()
-        self.wfile.write(veri)
+        try:
+            self.wfile.write(veri)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # The browser closed the page before the response finished.
 
     def _bulunamadi(self):
         veri = "Sayfa bulunamadı.".encode("utf-8")
@@ -2376,7 +2423,7 @@ class Isleyici(BaseHTTPRequestHandler):
         simdi = datetime.now(TR)
         try:
             if os.environ.get("TQ_KUYRUKLAR"):
-                govde = plane_govdesi(simdi)
+                govde = _SAYFA.al() if os.environ.get("TQ_HIZ_DB") else plane_govdesi(simdi)
             else:
                 d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
                 govde = sayfa(d, _basliklar(), _github_oku(), simdi, sureler=_sureleri_oku())
@@ -2390,6 +2437,8 @@ class Isleyici(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get("TQ_TASKX_PORT", "8080"))
+    if all(os.environ.get(k) for k in ("TQ_KUYRUKLAR", "TQ_HIZ_DB", "TQ_SURELER")):
+        threading.Thread(target=_SAYFA.izle, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", port), Isleyici).serve_forever()
 
 
