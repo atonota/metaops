@@ -75,7 +75,7 @@ def proje(ad, kuyruklar, veri, uygula):
     for k, t in aktif.items():
         isler[k] = izle.olc(None, t, now)
     p = None
-    onceki = veri.setdefault("acik", {}).get(ad, {})
+    onceki = dict(veri.setdefault("acik", {}).get(ad, {}))
     acik = {}
     for pr in liste(depo):
         k = izle.kimlik(pr, depo)
@@ -106,6 +106,16 @@ def proje(ad, kuyruklar, veri, uygula):
         if uid and izle.geri_ver(p, uid, pr, oku, veri["deneme"], lambda: yaz(DOSYA, veri)):
             print("duzeltme", k, pr["number"], flush=True)
     if uygula:
+        # A PR might open and close entirely between two scans.
+        sonlar = veri.setdefault("sonlar", {})
+        for k, kayit in biten.items():
+            url = kayit.get("ayrinti", "")
+            if (kayit["bitti"] > sonlar.get(k, "") and isinstance(url, str)
+                    and url.startswith(f"https://github.com/{depo}/pull/")
+                    and url.split("/")[-1].isdigit()):
+                if ad in veri.get("ilk", {}) or izle.zaman(kayit["bitti"]) > now - 600:
+                    onceki[k] = url
+                sonlar[k] = kayit["bitti"]
         for k, url in onceki.items():
             if k in acik:
                 continue
@@ -116,6 +126,7 @@ def proje(ad, kuyruklar, veri, uygula):
             # Wake each workflow after the one minute worker cache has expired.
             veri.setdefault("uyandir", {}).setdefault(ad, int(time.time()) + 65)
         veri["acik"][ad] = acik
+        veri.setdefault("ilk", {})[ad] = True
     return isler
 
 

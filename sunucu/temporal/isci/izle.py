@@ -73,6 +73,17 @@ def geri_ver(p, uid, pr, oku, denemeler, kaydet):
     d = p.durumlar()
     yol = f"{p.yol}/issues/{uid}/"
     is_ = p.istek("GET", yol)
+    pending = url + "/pending"
+    item = denemeler.get(pending)
+    if item:
+        if (item["uid"] != uid or item["rev"] != is_["updated_at"]
+                or is_["state"] != d[plane.BIRLESECEK]):
+            once = [*once, item["sha"]]
+            denemeler[url] = once
+        del denemeler[pending]
+        kaydet()
+        if not duzelt(pr, once):
+            return False
     if (is_["state"] != d[plane.BIRLESECEK] or is_["id"] != uid
             or is_.get("archived_at") or is_.get("deleted_at") or is_.get("is_draft")
             or (is_.get("external_id") or f"{k.split('-')[0]}-P{is_['sequence_id']}") != k):
@@ -86,16 +97,12 @@ def geri_ver(p, uid, pr, oku, denemeler, kaydet):
         return False
     # Reserve the exact revision before the write. A lost response cannot
     # cause a second repair. Retry only after checking the original revision.
-    denemeler[url] = [*once, pr["headRefOid"]]
+    denemeler[pending] = dict(uid=uid, rev=is_["updated_at"], sha=pr["headRefOid"])
     kaydet()
-    try:
-        p.durum_yap(uid, plane.ALINACAK)
-    except Exception:
-        check = p.istek("GET", yol)
-        if check["state"] == is_["state"] and check["updated_at"] == is_["updated_at"]:
-            denemeler[url] = once
-            kaydet()
-        raise
+    p.durum_yap(uid, plane.ALINACAK)
+    denemeler[url] = [*once, pr["headRefOid"]]
+    del denemeler[pending]
+    kaydet()
     p.yorum(uid, plane.aciklama_html(f"PR {pr['number']} için aynı dalda düzeltme gerekiyor. Deneme {len(once)+1}."))
     return True
 
@@ -116,16 +123,24 @@ def etiket(pr, kayit, depo, gonder, yapilan, kaydet):
             yapilan[url] = sha
             kaydet()
         return
-    if not oto or not (kayit.get("gec_etiket") or yapilan.get(url) == sha):
+    if not oto:
         return
-    # The Corecore aggregate only reads the previous gate results. Never rerun a suite.
+    late = kayit.get("gec_etiket") or yapilan.get(url) == sha
+    job = "build-and-test"
+    if depo == "atonota/idpass":
+        # IDPass has no aggregate. Its metadata job does not run product tests.
+        job = "tur-denetimi / tur-denetimi"
+        checks = pr["statusCheckRollup"]
+        late = late or (checks and kayit.get("bitti") and all(
+            c.get("completedAt") and zaman(c["completedAt"]) < zaman(kayit["bitti"]) for c in checks))
     key = url + "/aggregate"
-    if depo != "atonota/corecore" or yapilan.get(key) == sha:
+    if not late or yapilan.get(key) == sha:
         return
     for c in pr["statusCheckRollup"]:
-        if c.get("name") != "build-and-test" or c.get("conclusion") != "SUCCESS":
+        if c.get("name") != job or c.get("conclusion") != "SUCCESS":
             continue
-        m = re.fullmatch(r"https://github\.com/atonota/corecore/actions/runs/\d+/job/(\d+)", c.get("detailsUrl", ""))
+        m = re.fullmatch(r"https://github\.com/" + re.escape(depo) + r"/actions/runs/\d+/job/(\d+)",
+                         c.get("detailsUrl", ""))
         if m:
             gonder("api", "--method", "POST", f"repos/{depo}/actions/jobs/{m[1]}/rerun")
             yapilan[key] = sha
