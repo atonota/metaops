@@ -37,6 +37,14 @@ Konuk ile ana makine arasındaki güvenlik sınırı sanal makinedir.
 GitHub’daki test yetkilerini salt okunur tutun.
 Çalışma dosyalarını veya anahtarları depoya eklemeyin.
 
+## Yeni test görüntüsü
+
+Hüseyin Cengiz önce yeni görüntüyü hazırlayıp ağ sınırlarını doğrular.
+`base-v3.qcow2` dosyası Docker ve Compose paketlerini içerir.
+Docker yalnız dağıtım testi kendi sanal makinesinde başladığında açılır.
+Önceki görüntüyü kullanan işler bitene kadar o dosyayı koruyun.
+Yeni görüntü başarısızsa önceki başlatma betiğine dönün.
+
 ## Kurulum
 
 Sunucu yöneticisi kurulumu ve geri dönüşü yürütür.

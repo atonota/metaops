@@ -13,9 +13,9 @@ if ! test -e "$image"; then
     done
 fi
 gpg --batch --status-fd=1 --verify SHA256SUMS.gpg SHA256SUMS | grep -F "VALIDSIG $pin "
-test ! -e /var/lib/b3d-ci/base.qcow2 || { echo 'Önce çalışan makineleri boşaltın.'; exit 1; }
+test ! -e /var/lib/b3d-ci/base-v3.qcow2 || { echo 'Önce çalışan makineleri boşaltın.'; exit 1; }
 grep -E '[ *]noble-server-cloudimg-amd64.img$' SHA256SUMS | sha256sum -c -
-base=/var/lib/b3d-ci/prepare
+base=/var/lib/b3d-ci/prepare-v3
 install -d -m 0755 "$base"
 install -d -m 0700 iso
 install -m 0644 /opt/b3d-ci/allow.py iso/allow.py
@@ -48,4 +48,4 @@ systemd-run --unit=b3d-ci-build --wait --pipe --collect -p User=b3d-ci -p Supple
 grep -q '^PREPARE_OK' /var/lib/b3d-ci/build/setup.log
 chown root:root disk.qcow2
 chmod 0444 disk.qcow2
-mv disk.qcow2 /var/lib/b3d-ci/base.qcow2
+mv disk.qcow2 /var/lib/b3d-ci/base-v3.qcow2

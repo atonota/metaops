@@ -14,6 +14,13 @@ class Policy(unittest.TestCase):
         self.assertIn("-smp 3 ", (ROOT / "vm.sh").read_text())
         self.assertIn("CPUQuota=300%", (ROOT / "b3d-ci@.service").read_text())
 
+    def test_compose_is_part_of_the_immutable_guest(self):
+        prepare = (ROOT / "prepare.sh").read_text()
+        self.assertIn("docker.io docker-compose-v2 wget acl", prepare)
+        self.assertIn("systemctl disable --now docker.socket docker.service containerd.service", prepare)
+        for script in ("build.sh", "slot.py"):
+            self.assertIn("base-v3.qcow2", (ROOT / script).read_text())
+
     def accepted(
         self,
         repo="atonota/corecore",
