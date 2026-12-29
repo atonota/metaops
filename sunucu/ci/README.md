@@ -85,7 +85,7 @@ Yeni sürüme geçerken önce GitHub’ın yayımladığı özeti doğrulayın.
 
 ## Kabul ve geri dönüş
 
-Web makinelerine ayrılan ek gücü geri almak için önce etkin işlerin bitmesini bekleyin.
+Web makinelerinde eski sınırlara dönmek için işlerin bitmesini bekleyin.
 Yalnız bu beş hizmetin `web.conf` dosyasını kaldırın.
 `systemctl daemon-reload` komutunu çalıştırın. Yeni makineler ilk sınırlarla açılır.
 
