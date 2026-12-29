@@ -1,12 +1,40 @@
 """Store TaskX counts only. No issue text, credentials or PR data."""
 
+import ctypes
 import os
 import sqlite3
+import struct
 from collections import Counter
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 SAAT = timedelta(hours=1)
+
+
+def degisimler(yol):
+    """Refresh at startup and when the existing observer publishes its file on Linux."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_CLOEXEC)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    try:
+        klasor, ad = os.path.split(os.fsencode(yol))
+        # IN_CLOSE_WRITE | IN_MOVED_TO covers both direct and atomic writes.
+        if libc.inotify_add_watch(fd, klasor or b".", 0x08 | 0x80) < 0:
+            raise OSError(ctypes.get_errno(), "inotify_add_watch")
+        yield
+        olay = struct.Struct("iIII")
+        while veri := os.read(fd, 65536):
+            i = 0
+            while i < len(veri):
+                _, maske, _, boy = olay.unpack_from(veri, i)
+                i += olay.size
+                if maske & 0x4000 or veri[i : i + boy].rstrip(b"\0") == ad:
+                    yield
+                    break
+                i += boy
+    finally:
+        os.close(fd)
 
 
 def olc(yol, an, olaylar, ana_dal):

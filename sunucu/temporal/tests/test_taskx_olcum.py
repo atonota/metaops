@@ -1,9 +1,12 @@
+import gzip
 import sqlite3
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "taskx"))
@@ -91,17 +94,77 @@ class OlcumTest(unittest.TestCase):
         db.close()
 
     def test_eksik_plane_sayfasi(self):
-        with patch.object(taskx, "_plane_istek", return_value={}):
-            with self.assertRaises(ValueError):
-                taskx._plane_hepsi("/")
+        with (
+            patch.object(taskx, "_plane_istek", return_value={}),
+            self.assertRaises(ValueError),
+        ):
+            taskx._plane_hepsi("/")
         satir = {"state": "yeni", "external_id": "CC-1"}
-        with patch.object(taskx, "_plane_hepsi", side_effect=[[], [], [satir]]):
-            with self.assertRaises(ValueError):
-                taskx._plane_proje("x", "corecore", "CC", "p")
+        with (
+            patch.object(taskx, "_plane_hepsi", side_effect=[[], [], [satir]]),
+            self.assertRaises(ValueError),
+        ):
+            taskx._plane_proje("x", "corecore", "CC", "p")
 
     def test_arsivden_acilan_web_gorevi(self):
-        arsiv = [{"proje": "corecore web", "kimlik": "CW-P7", "bitti": self.an.isoformat()}]
+        arsiv = [
+            {"proje": "corecore web", "kimlik": "CW-P7", "bitti": self.an.isoformat()}
+        ]
         olaylar = taskx.bitis_olaylari({}, arsiv)
         self.assertEqual(hiz.olc(self.db, self.an, olaylar, 652)["son_saat"], 1)
         acik = {"corecore-web": {"CW-P7": {"durum": "Todo"}}}
         self.assertEqual(taskx.bitis_olaylari(acik, arsiv), [])
+
+    def test_ortak_okuma_ve_yenileme(self):
+        with patch.object(taskx, "plane_govdesi", side_effect=["a", "b"]) as oku:
+            sayfa = taskx.Sayfa()
+            self.assertEqual(sayfa.al(), "a")
+            self.assertEqual(sayfa.al(), "a")
+            self.assertEqual(sayfa.al(yenile=True), "b")
+            self.assertEqual(oku.call_count, 2)
+
+    def test_okuma_sirasinda_bildirim(self):
+        sayfa = taskx.Sayfa()
+        basladi, devam, bekliyor = Event(), Event(), Event()
+        kilit = sayfa.kilit
+
+        class Izle:
+            def __enter__(self):
+                if kilit.locked():
+                    bekliyor.set()
+                kilit.acquire()
+
+            def __exit__(self, *exc):
+                kilit.release()
+
+        sayfa.kilit = Izle()
+
+        def oku(an):
+            if basladi.is_set():
+                return "yeni"
+            basladi.set()
+            self.assertTrue(devam.wait(3))
+            return "eski"
+
+        with (
+            patch.object(taskx, "plane_govdesi", side_effect=oku),
+            ThreadPoolExecutor(2) as havuz,
+        ):
+            ilk = havuz.submit(sayfa.al)
+            self.assertTrue(basladi.wait(3))
+            ikinci = havuz.submit(sayfa.al, True)
+            self.assertTrue(bekliyor.wait(2))
+            devam.set()
+            self.assertEqual(ilk.result(), "eski")
+            self.assertEqual(ikinci.result(), "yeni")
+            self.assertEqual(sayfa.al(), "yeni")
+
+    def test_gzip_uzlasma(self):
+        html = b"TaskX" * 10000
+        for kabul in ("gzip", "deflate, gzip, br", "GZip; q=0.5"):
+            veri, kod = taskx.aktar(html, kabul)
+            self.assertEqual(kod, "gzip")
+            self.assertEqual(gzip.decompress(veri), html)
+            self.assertLess(len(veri), len(html))
+        for kabul in ("", "br", "xgzip", "gzip;q=0.00", "gzip; q=0, br"):
+            self.assertEqual(taskx.aktar(html, kabul), (html, None))

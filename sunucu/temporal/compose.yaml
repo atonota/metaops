@@ -39,7 +39,7 @@ services:
   # Bu dosyalar depoya girmez. TQ_KUYRUKLAR boş kalırsa TaskX eski tek kuyruğu (TQ_KUYRUK) okur.
   taskx:
     build: ./taskx
-    image: taskx:3
+    image: taskx:4
     environment:
       TQ_TEMPORAL: temporal:7233
       TQ_KUYRUK: ${TQ_KUYRUK:-agentix-urun-v1}
@@ -51,15 +51,18 @@ services:
       TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
       TQ_PLANE_ANAHTAR: /veri/plane.anahtar
       TQ_GOREVLER: /veri/gorevler.json
-      TQ_ARSIV: /veri/arsiv.json
+      TQ_ARSIV: /veri/arsiv/arsiv.json
       TQ_SURELER: /veri/akis/sureler.json
+      TQ_HIZ_DB: /olcum/hiz.db
+      TQ_HIZ_BASLANGIC: "652"
       TQ_PR_VERI: /veri/akis/pr.json
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
       - ./gorevler.json:/veri/gorevler.json:ro
       - ./gizli/plane.anahtar:/veri/plane.anahtar:ro
-      - ./arsiv.json:/veri/arsiv.json:ro
+      - ./arsiv:/veri/arsiv:ro
       - /srv/kuyruk-isci/sure:/veri/akis:ro
+      - ./olcum:/olcum:rw
     ports:
       - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TASKX_PORT:-8234}:8080"
     read_only: true
