@@ -80,7 +80,7 @@ CSS = """
   --bosluk-1: min(0.5rem, 2.5vw); --bosluk-2: min(1rem, 5vw); --bosluk-3: min(1.5rem, 7.5vw); --bosluk-4: min(2.5rem, 12.5vw);
   --yaricap: 16px; --yaricap-hap: 999px;
   --golge: 0 1px 2px rgba(29, 36, 51, 0.06), 0 6px 20px rgba(29, 36, 51, 0.06);
-  --sure-sutun: 11rem;
+  --sure-sutun: 11rem; --hiz-sutun: 13rem; --hiz-gun: 18rem;
   --boy-ikon: 1.5rem; --boy-grafik: 260px; --boy-grafik-ilerleme: 220px;
   --boy-grafik-yazi: 14px; --boy-grafik-buyuk: 32px; --kalinlik-halka: 18px; --yaricap-cubuk: 8px;
   --zemin-ikon: rgba(255, 255, 255, 0.7); --bosluk-hap: 0.125rem 0.75rem;
@@ -1787,13 +1787,60 @@ def _github_notu(neden):
             'yanlış olabilir. Neden: %s</p>' % _e(neden))
 
 
+def _saatlik_gecmis(saatler):
+    """Each row is a full clock hour. The rolling totals can include a partial hour."""
+    gunler = {}
+    for saat in saatler:
+        an = _zaman_oku(saat["an"])
+        if an is None:
+            continue
+        an = an.astimezone(TR)
+        gunler.setdefault(an.date(), []).append(
+            '<div><dt><time datetime="%s">%s</time> ile %s arası</dt><dd>%d görev</dd></div>'
+            % (an.isoformat(), an.strftime("%H:%M"), (an + timedelta(hours=1)).strftime("%H:%M"), saat["adet"]))
+    if not gunler:
+        return '<p class="soluk">Saatlik geçmiş yok.</p>'
+    return (
+        '<details class="hiz-gecmisi"><summary><span class="odak-ad">Saatlik geçmiş</span>'
+        '<span class="ok">%s</span></summary>'
+        '<p class="soluk">Liste yalnızca tamamlanan saatleri gösterir.</p>'
+        '<div class="hiz-gunler">%s</div></details>'
+        % (ikon("caret-down"), "".join(
+            '<div><h4>%s</h4><dl>%s</dl></div>' % (gun_yaz(gun), "".join(satirlar))
+            for gun, satirlar in gunler.items())))
+
+
+def _hiz_ozeti(hiz):
+    """Use the measured main count and Plane windows, never PR or hourly row totals."""
+    an = _zaman_oku(hiz.get("an")) if hiz else None
+    if an is None:
+        return '<p class="soluk" role="status">Henüz ölçüm yok.</p>'
+    fark = hiz["ana_dal"] - hiz["baslangic"]
+    degisim = "Bu sayı değişmedi."
+    if fark:
+        degisim = "Bu sayı %d %s %d oldu." % (abs(fark), "artarak" if fark > 0 else "azalarak", hiz["ana_dal"])
+    ortalama = ("%.2f" % (hiz["son_gun"] / 24)).rstrip("0").rstrip(".").replace(".", ",")
+    return (
+        '<div class="hiz">'
+        '<p>Başlangıçta %d görevin kodu ana daldaydı. %s</p>'
+        '<h3>Plane’de biten görevler</h3>'
+        '<dl class="sureler">'
+        '<div><dt>Son 60 dakika</dt><dd>%d görev</dd></div>'
+        '<div><dt>Son 24 saat</dt><dd>%d görev</dd></div>'
+        '<div><dt>Son 24 saatte saatlik ortalama</dt><dd>%s görev</dd></div></dl>'
+        '<p class="soluk">Türkiye saatiyle ölçüm zamanı <time datetime="%s">%s</time></p>%s</div>'
+        % (hiz["baslangic"], degisim, hiz["son_saat"], hiz["son_gun"], ortalama,
+           an.isoformat(), tarih_yaz(an), _saatlik_gecmis(hiz["saatler"])))
+
+
 def _toplam_karti(ozet):
     p = ['<section class="ilerleme toplam" aria-labelledby="toplam-baslik">'
          '<h2 id="toplam-baslik">%sToplam ilerleme</h2><div>' % ikon("chart-donut")]
     notlar = _okunamayan_notu(ozet["projeler"]) + _github_notu(ozet.get("github_hatasi"))
     okundu = all(pr["plane_okundu"] for pr in ozet["projeler"])
+    hiz = _hiz_ozeti(ozet["hiz"]) if "hiz" in ozet else ""
     if not ozet["toplam"]:
-        p.append("<p><b>%s</b></p>%s</div></section>" % (_toplam_yok(okundu, "Henüz görev yok."), notlar))
+        p.append("<p><b>%s</b></p>%s</div></section>" % (_toplam_yok(okundu, "Henüz görev yok."), notlar + hiz))
         return "".join(p)
     p.append(
         "<p><b>%s</b></p>"
@@ -1801,7 +1848,8 @@ def _toplam_karti(ozet):
         "PR birleşince kod ana dala girer.</p>%s%s</div>%s"
         '<p class="soluk">Bu toplam %s görevlerini sayar. idpass için yayına hazırlık maddeleri bu toplama girmez.</p>'
         "</section>"
-        % (_e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"], okundu)), notlar, _serit(ozet["sayilar"]),
+        % (_e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"], okundu)),
+           notlar + hiz, _serit(ozet["sayilar"]),
            _durum_listesi(ozet["sayilar"], 3, notlu=True, eksik=not okundu or bool(ozet.get("github_hatasi"))), _e(_urun_adlari())))
     return "".join(p)
 
@@ -1877,6 +1925,23 @@ CSS += """
 .ilerleme.toplam { grid-template-columns: minmax(0, 1fr); }
 .toplam > p { margin: 0; }
 .toplam .grup-serit { margin-bottom: 0; }
+.hiz h3 { font-size: var(--boy-alt); }
+.hiz .sureler { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hiz-sutun)), 1fr)); }
+.hiz .sureler dd { font-size: var(--boy-alt); color: var(--koyu-nane); }
+.hiz .soluk { margin: var(--bosluk-1) 0 0; }
+.hiz-gecmisi { box-shadow: none; }
+.hiz-gecmisi > summary { color: var(--koyu-gok); font-weight: 600; align-items: center;
+  min-height: var(--boy-dokunma); padding: var(--bosluk-1) 0;
+  transition: color var(--sure-cekme) var(--egri); }
+@media (hover: hover) { .hiz-gecmisi > summary:hover { color: var(--murekkep); } }
+.hiz-gecmisi > summary:active { color: var(--koyu-lavanta); }
+.hiz-gunler { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hiz-gun)), 1fr));
+  gap: var(--bosluk-2) var(--bosluk-4); margin-top: var(--bosluk-2); }
+.hiz-gunler h4 { margin: 0 0 var(--bosluk-1); }
+.hiz-gunler dl { margin: 0; font-variant-numeric: tabular-nums; }
+.hiz-gunler dl > div { display: flex; flex-wrap: wrap; justify-content: space-between;
+  gap: 0 var(--bosluk-1); padding-block: var(--bosluk-1); }
+.hiz-gunler dd { margin: 0; font-weight: 600; }
 .grup-serit { display: flex; gap: var(--bosluk-serit-grup); height: var(--boy-serit); margin: var(--bosluk-2) 0 var(--bosluk-3); }
 .grup-serit.ince { height: var(--boy-serit-ince); margin: var(--bosluk-1) 0; }
 .serit-grup { display: flex; gap: var(--bosluk-serit); flex-basis: 0; min-width: min-content;
@@ -1954,7 +2019,7 @@ button.gun:focus { outline: none; }
 .pencere-govde h3:first-child { margin-top: var(--bosluk-1); }
 @media (prefers-reduced-motion: reduce) {
   .logo-cizgi { animation-duration: 1ms; animation-delay: 0ms; }
-  .logo-isaret, button.gun { transition-duration: 1ms; }
+  .logo-isaret, button.gun, .hiz-gecmisi > summary { transition-duration: 1ms; }
 }
 """
 
