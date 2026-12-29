@@ -24,6 +24,7 @@ DURUMLAR = [
     {"id": "s-todo", "name": "Todo", "group": "unstarted"},
     {"id": "s-calisiyor", "name": "In Progress", "group": "started"},
     {"id": "s-engel", "name": "Engelli", "group": "started"},
+    {"id": "s-bekliyor", "name": "Birleşme bekliyor", "group": "started"},
     {"id": "s-bitti", "name": "Done", "group": "completed"},
     {"id": "s-iptal", "name": "Cancelled", "group": "cancelled"},
 ]
@@ -147,7 +148,7 @@ class EslemeTest(unittest.TestCase):
         self.assertIsNone(plane.gorev_yap(is_, "idpass", {}, BOT))
 
     def test_sonuc_durumu(self):
-        self.assertEqual(plane.sonuc_durumu("pr"), "Done")
+        self.assertEqual(plane.sonuc_durumu("pr"), "Birleşme bekliyor")
         self.assertEqual(plane.sonuc_durumu("gereksiz"), "Done")
         for tur in ("engel", "hata", "yerel", "kapsam_disi"):
             self.assertEqual(plane.sonuc_durumu(tur), "Engelli")
@@ -262,6 +263,48 @@ class OnSartTest(unittest.TestCase):
         self.assertEqual(self.al(isler, {dal: ["MERGED"]}, TQ_PLANE_DOSYA="1")[0], "i2")
 
 
+class BirlesmeBekleyenTest(unittest.TestCase):
+    """"Done" is written only after the PR is merged."""
+
+    DAL = ("atonota/corecore", "task/cc-p1")
+
+    def al(self, durum, prlar, **ortam):
+        sahte = SahtePlane([yeni_is(1, durum, "Referans: apps/a/y.py"), yeni_is(2, metin="Referans: apps/a/y.py")])
+        p = plane.Proje(sahte, "agentix", "p-corecore", "corecore", prlar={self.DAL: prlar}.get)
+        with mock.patch.dict(os.environ, {"TQ_PLANE_DOSYA": "1", **ortam}):
+            alinan = p.gorev_al("03")
+        return alinan and alinan["plane_id"], sahte
+
+    def test_birlesen_is_bitti_olur_ve_dosyayi_birakir(self):
+        alinan, sahte = self.al("s-bekliyor", ["CLOSED", "MERGED"])
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
+        self.assertEqual(alinan, "i2")
+
+    def test_acik_pr_bekler_ve_dosyayi_tutar(self):
+        alinan, sahte = self.al("s-bekliyor", ["OPEN"])
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bekliyor")
+        self.assertIsNone(alinan)
+
+    def test_birlesmeden_kapanan_pr_engelli_olur_ve_nedeni_yazilir(self):
+        _, sahte = self.al("s-bekliyor", ["CLOSED"])
+        self.assertEqual(sahte.isler["i1"]["state"], "s-engel")
+        self.assertIn("birleşmeden kapandı", dict(sahte.yorumlar)["i1"])
+
+    def test_github_yanit_vermezse_ya_da_pr_yoksa_durum_degismez(self):
+        for prlar in (None, []):
+            _, sahte = self.al("s-bekliyor", prlar)
+            self.assertEqual(sahte.isler["i1"]["state"], "s-bekliyor")
+
+    def test_baska_payin_isine_dokunulmaz(self):
+        _, sahte = self.al("s-bekliyor", ["MERGED"], TQ_PLANE_PAY="0/2")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bekliyor")
+
+    def test_birlesme_bekleyen_is_pr_olmadan_sarti_saglamaz(self):
+        sahte = SahtePlane([yeni_is(1, "s-bekliyor"), yeni_is(2, metin=OnSartTest.SART)])
+        p = plane.Proje(sahte, "agentix", "p-corecore", "corecore", prlar={self.DAL: []}.get)
+        self.assertIsNone(p.gorev_al("03"))
+
+
 class PrDurumlariTest(unittest.TestCase):
     def test_acik_liste_bir_kez_okunur_ve_birlesen_saklanir(self):
         cagrilar, an = [], [0]
@@ -284,11 +327,11 @@ class PrDurumlariTest(unittest.TestCase):
 
 
 class SonucYazTest(unittest.TestCase):
-    def test_pr_bitti_olur_ve_baglanti_eklenir(self):
+    def test_pr_birlesmeyi_bekler_ve_baglanti_eklenir(self):
         sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
         url = "https://github.com/atonota/idpass/pull/9"
         proje(sahte).sonuc_yaz("i1", {"tur": "pr", "ayrinti": url, "sure_dk": 12.5}, "03")
-        self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bekliyor")
         self.assertEqual(sahte.baglantilar, [("i1", url)])
         self.assertIn(url, sahte.yorumlar[-1][1])
 
@@ -297,7 +340,7 @@ class SonucYazTest(unittest.TestCase):
         url = "https://github.com/atonota/idpass/pull/9"
         sahte.baglantilar.append(("i1", url))
         proje(sahte).sonuc_yaz("i1", {"tur": "pr", "ayrinti": url}, "03")
-        self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bekliyor")
         self.assertEqual(sahte.baglantilar, [("i1", url)])
 
     def test_engel_engelli_olur(self):

@@ -42,10 +42,12 @@ def projeyi_hazirla(istek, alan, ad):
         kisa, aciklama = TANIMLAR[ad]
         p = istek("POST", kok, {"name": ad, "identifier": kisa, "description": aciklama, "network": 2})
     proje = plane.Proje(istek, alan, p["id"], ad)
-    if plane.ENGELLI not in proje.durumlar():
-        istek("POST", proje.yol + "/states/", {"name": plane.ENGELLI, "group": "started", "color": "#dc2626",
-                                               "description": "Ajan işi bitiremedi. Yorumu okuyun."})
-        proje._durumlar = None
+    for durum, renk, aciklama in ((plane.ENGELLI, "#dc2626", "Ajan işi bitiremedi. Yorumu okuyun."),
+                                  (plane.BIRLESECEK, "#0284c7", "PR açık. Kod henüz ana dalda değil.")):
+        if durum not in proje.durumlar():
+            istek("POST", proje.yol + "/states/", {"name": durum, "group": "started", "color": renk,
+                                                   "description": aciklama})
+            proje._durumlar = None
     var = set(proje.etiketler().values())
     for asama in urun.ASAMALAR:
         if asama not in var:
