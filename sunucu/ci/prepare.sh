@@ -38,10 +38,11 @@ if grep -qx probe "$path"; then
     systemctl start docker
     setfacl -m u:ubuntu:rw /var/run/docker.sock
     runuser -u ubuntu -- docker info >/dev/null
-    mkdir -p /run/probetest
+    install -d -m 0755 /run/probetest
     cd /run/probetest
     tar -chf - /bin/true $(ldd /bin/true | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}') | docker import - test:local
     printf '%s\n' 'services:' '  demo:' '    image: test:local' '    network_mode: none' '    command: ["/bin/true"]' >compose.yaml
+    chmod 0644 compose.yaml
     runuser -u ubuntu -- docker compose up --pull never --exit-code-from demo
     echo B3D_COMPOSE_OK
     curl -fsS --max-time 12 --retry 2 https://github.com/robots.txt >/dev/null
