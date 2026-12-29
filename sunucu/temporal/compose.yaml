@@ -53,6 +53,7 @@ services:
       TQ_GOREVLER: /veri/gorevler.json
       TQ_ARSIV: /veri/arsiv.json
       TQ_SURELER: /veri/akis/sureler.json
+      TQ_PR_VERI: /veri/akis/pr.json
     volumes:
       - ./basliklar.json:/veri/basliklar.json:ro
       - ./gorevler.json:/veri/gorevler.json:ro
@@ -62,7 +63,7 @@ services:
     ports:
       - "${TEMPORAL_IP:?TEMPORAL_IP gerekli}:${TASKX_PORT:-8234}:8080"
     read_only: true
-    mem_limit: 128m
+    mem_limit: 384m
     depends_on:
       - temporal
     restart: unless-stopped

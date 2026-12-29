@@ -22,6 +22,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -2008,6 +2009,9 @@ _PLANE = {"zaman": 0.0, "veri": None, "hatalar": [], "kimlikler": {}}
 _PULL = {"zaman": 0.0, "pulls": {}, "son": {}}
 _PLANE_KILIT = threading.Lock()
 _PULL_KILIT = threading.Lock()
+# Separate pools keep requests waiting on the cache locks out of project reads.
+_KAYNAK = ThreadPoolExecutor(max_workers=2)
+_PROJE = ThreadPoolExecutor(max_workers=3)
 
 
 def _plane_istek(yol):
@@ -2079,13 +2083,17 @@ def _plane_oku():
                 _PLANE["kimlikler"] = plane_kimlikleri(_plane_hepsi("/api/v1/workspaces/%s/projects/" % alan))
         except Exception as e:
             hatalar.append("Plane okunamadı. Neden: %s" % hata_metni(e))
-        for ad, onek, _ in PROJELER:
-            if ad not in _PLANE["kimlikler"]:
+        okumalar = {
+            ad: _PROJE.submit(_plane_proje, alan, ad, onek, _PLANE["kimlikler"][ad])
+            for ad, onek, _ in PROJELER if ad in _PLANE["kimlikler"]
+        }
+        for ad, _, _ in PROJELER:
+            if ad not in okumalar:
                 veri[ad] = None
                 continue
             son_iyi = _PLANE.setdefault("son_iyi", {})
             try:
-                veri[ad] = _plane_proje(alan, ad, onek, _PLANE["kimlikler"][ad])
+                veri[ad] = okumalar[ad].result()
                 son_iyi[ad] = (veri[ad], datetime.now(TR))
             except Exception as e:
                 # Plane limits each key per minute. A bulk change can use up the limit.
@@ -2104,6 +2112,17 @@ def _plane_oku():
 def _pull_oku():
     """Task PRs of both repositories. The first read takes every page; later reads stop at known PRs."""
     with _PULL_KILIT:
+        yol = os.environ.get("TQ_PR_VERI")
+        if yol:
+            try:
+                with open(yol, encoding="utf-8") as f:
+                    kayit = os.fstat(f.fileno())
+                    if kayit.st_size < 16 * 1024 * 1024 and 0 <= time.time() - kayit.st_mtime < 600:
+                        veri = json.load(f)
+                        if veri.get("surum") == 1 and isinstance(veri.get("pulls"), dict):
+                            return pull_haritasi(veri["pulls"].values()), None
+            except (OSError, ValueError, AttributeError, TypeError):
+                pass
         if _PULL["zaman"] and time.time() - _PULL["zaman"] < GITHUB_SURE:
             return pull_haritasi(_PULL["pulls"].values()), _PULL.get("hata")
         hata = None
@@ -2205,9 +2224,11 @@ def _arsiv():
 
 def plane_govdesi(simdi):
     ayar = json.loads(os.environ["TQ_KUYRUKLAR"])
+    p = _KAYNAK.submit(_plane_oku)
+    gh = _KAYNAK.submit(_pull_oku)
     kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
-    plane, hatalar = _plane_oku()
-    prler, gh_hata = _pull_oku()
+    plane, hatalar = p.result()
+    prler, gh_hata = gh.result()
     ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler, sureler=_sureleri_oku())
     ozet["hatalar"] = list(hatalar)
     ozet["github_hatasi"] = gh_hata
