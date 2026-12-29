@@ -37,3 +37,21 @@ Bu kural kullanıcının 27 Aralık 2026 Pazar günkü kararıdır. Kural bütü
 
 Görev, sürüm işi istemiyorsa sürüm numarasına ve etikete dokunmayın. O görevde yalnız commit türünü bu kurala göre seçin.
 <!-- surumleme:bitir -->
+
+<!-- eposta:basla -->
+## Kalıcı e-posta kuralı: test edilmiş standart
+
+Bu kural kullanıcının 29 Aralık 2026 Salı günkü kararıdır. Kural e-posta ile ilgili bütün geliştirmelerde ve bütün projelerde geçerlidir. Kuralı yalnız kullanıcının açık yeni kararı değiştirir.
+
+- E-posta işine başlamadan önce `/ev/.config/claude-denetim/beceri/eposta-gelistirme/SKILL.md` dosyasını okuyun ve uygulayın.
+- Şablon, imza, otomasyon, bildirim ve gönderim kodu bu kurala girer. Liste bunlarla sınırlı değildir.
+- Dosyadaki kurallar denendi ve karara bağlandı. Onları baştan tartışmayın.
+- Yeni bir yöntemi önce gerçek posta programında deneyin. Sonra kararı kullanıcıya sorun.
+- Logoyu beyaz zeminli PNG yapın ve e-postaya CID ile ekleyin. SVG, `data:image` ve dış resim kullanmayın.
+- Logo eklenirken hata çıkarsa e-posta yine gitsin.
+- E-posta 320 pikselde taşmasın ve koyu modda okunsun. Yazı en az 14 piksel olsun.
+- Ham iletiyi denetleyin. Komut: `python3 /ev/.config/claude-denetim/beceri/eposta-gelistirme/scripts/eposta_denetle.py ileti.eml`
+- Betik hata verirse e-postayı yayına almayın.
+- Denenmeyen posta programlarını teslim notuna yazın.
+- Deneme e-postasını müşteriye göndermeyin.
+<!-- eposta:bitir -->
