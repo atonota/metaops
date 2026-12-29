@@ -10,6 +10,10 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Policy(unittest.TestCase):
+    def test_guest_cpu_count_matches_limit(self):
+        self.assertIn("-smp 3 ", (ROOT / "vm.sh").read_text())
+        self.assertIn("CPUQuota=300%", (ROOT / "b3d-ci@.service").read_text())
+
     def accepted(
         self,
         repo="atonota/corecore",
