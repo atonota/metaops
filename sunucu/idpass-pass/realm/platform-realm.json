@@ -25,7 +25,7 @@
   "webAuthnPolicyPasswordlessResidentKey": "required",
   "webAuthnPolicyPasswordlessPasskeysEnabled": true,
   "eventsEnabled": true,
-  "eventsExpiration": 604800,
+  "eventsExpiration": 65836800,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
   "enabledEventTypes": [
@@ -63,6 +63,7 @@
   },
   "ssoSessionIdleTimeout": 300,
   "attributes": {
+    "adminEventsExpiration": "65836800",
     "acr.loa.map": "{\"1\":1,\"2\":2}"
   },
   "requiredActions": [
