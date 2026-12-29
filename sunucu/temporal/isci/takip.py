@@ -1,4 +1,4 @@
-"""One observer on b3d. Only timing data may reach TaskX."""
+"""One observer on b3d. Only timing and PR metadata may reach TaskX."""
 import asyncio
 import fcntl
 import json
@@ -13,6 +13,7 @@ from temporalio.client import Client
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import izle
 import plane
+import pr_veri
 
 ALAN = ("number,url,state,headRefName,headRefOid,baseRefName,author,isCrossRepository,"
         "isDraft,labels,mergeable,statusCheckRollup,createdAt,commits")
@@ -174,6 +175,10 @@ async def main():
             await tur(veri, "--once" not in sys.argv)
             if "--once" in sys.argv:
                 return
+            try:
+                await asyncio.to_thread(pr_veri.guncelle, yaz)
+            except Exception as exc:
+                print("pr_veri", type(exc).__name__, flush=True)
             await asyncio.sleep(60)
 
 
