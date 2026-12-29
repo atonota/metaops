@@ -15,3 +15,46 @@ def kilit(ad):
     with (Path(kok) / (ad + ".lock")).open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
+
+
+def paylar():
+    import json
+    import time
+
+    if not os.environ.get("TQ_KILIT") or not os.environ.get("TQ_PAYLAR"):
+        return set()
+    try:
+        yol = Path(os.environ["TQ_PAYLAR"])
+        with yol.open() as f:
+            if not 0 <= time.time() - os.fstat(f.fileno()).st_mtime < 150:
+                return set()
+            ids = json.load(f)
+        if isinstance(ids, list) and all(type(x) is int and 0 <= x <= 5 for x in ids):
+            return set(ids)
+    except (OSError, ValueError):
+        pass
+    return set()
+
+
+@contextmanager
+def ayir(kimlik, dosyalar, baslangic):
+    """Only the claim itself needs serialization. Reject stale overlapping file snapshots."""
+    import hashlib
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        stack.enter_context(kilit("gorev-" + kimlik))
+        yollar = []
+        for yol in sorted(dosyalar):
+            ad = "yol-" + hashlib.sha256(yol.encode()).hexdigest()
+            stack.enter_context(kilit(ad))
+            tarih = Path(os.environ["TQ_KILIT"]) / ad
+            if tarih.exists() and tarih.stat().st_mtime_ns >= baslangic:
+                yield False
+                return
+            yollar.append(tarih)
+        try:
+            yield True
+        finally:
+            for tarih in yollar:
+                tarih.touch()

@@ -439,6 +439,26 @@ class EtiketTest(unittest.TestCase):
     PR = {"headRefName": "task/cc-07", "baseRefName": "main", "isCrossRepository": False, "state": "OPEN",
           "files": [{"path": "apps/x.py", "additions": 3}, {"path": "apps/tests/test_x.py", "additions": 3}]}
 
+    def test_kota_dolarsa_sabit_ve_eksiksiz_pr_dogrulanir(self):
+        url = "https://github.com/atonota/corecore/pull/9"
+        h = {"ref": "task/cc-07", "repo": {"full_name": "atonota/corecore"}, "sha": "a"*40}
+        pr = {"head": h, "base": {"ref": "main", "sha": "b"*40}, "html_url": url, "changed_files": 2,
+              "state": "open", "draft": False, "user": {"login": "karacaismail"}, "labels": []}
+        files = [{**x, "filename": x["path"]} for x in self.PR["files"]]
+        hata = subprocess.CalledProcessError(1, ["gh"])
+        for son, liste, tur in [(pr, files, "pr"), (pr, files[:1], "hata"),
+                                ({**pr, "head": {**h, "sha": "c"*40}}, files, "hata"),
+                                ({**pr, "state": "closed"}, files, "hata")]:
+            veri = [subprocess.CompletedProcess([], 0, json.dumps(x)) for x in (pr, liste, son)]
+            with mock.patch.object(etkinlik.subprocess, "run", side_effect=[hata, *veri, hata]) as run:
+                sonuc = etkinlik.urun_dogrula("CC-07", url)
+            self.assertEqual(sonuc["tur"], tur)
+            if tur == "pr":
+                self.assertFalse(sonuc["etiket"])
+                self.assertEqual(sonuc["surum"], h["sha"])
+            else:
+                self.assertFalse(any("edit" in c.args[0] for c in run.call_args_list))
+
     def calistir(self, kimlik, url, pr):
         cagrilar = []
 
