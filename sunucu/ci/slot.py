@@ -126,7 +126,7 @@ def prepare(slot: str, directory: Path) -> None:
             "-F",
             "qcow2",
             "-b",
-            str(BASE / "base.qcow2"),
+            str(BASE / "base-v4.qcow2"),
             str(disk),
         ],
         check=True,
