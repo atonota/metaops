@@ -1,9 +1,7 @@
 """TaskX: read-only Turkish progress app for the Agentix task queue.
 
-Every page load reads the queue state from Temporal and the PR states from
-GitHub. Nothing runs on a timer on the server: a GitHub answer is reused for
-five minutes so the public search limit is not hit. The page cannot change
-the queue.
+Metrics are optional and use the same data as the calendar.
+Only local aggregate counts are persisted. The page cannot change the queue.
 
 The page works without JavaScript. With JavaScript, ECharts draws the charts.
 ECharts and the Phosphor icons are served from this container; the page makes
@@ -17,6 +15,7 @@ import html
 import json
 import os
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -25,6 +24,10 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I
+import hiz
 
 TR = timezone(timedelta(hours=3))  # Türkiye has no daylight saving time.
 AYLAR = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
@@ -1599,7 +1602,7 @@ def bitis_olaylari(plane, arsiv):
     bitisler = {}
     for a in arsiv or []:
         kimlik = a.get("kimlik")
-        proje = a.get("proje") or _proje_adi(kimlik)
+        proje = _proje_adi(kimlik) or a.get("proje")
         if kimlik and a.get("bitti") and proje in (p[0] for p in PROJELER):
             bitisler[proje, kimlik] = a["bitti"]
     for ad, isler in (plane or {}).items():
@@ -2094,10 +2097,16 @@ def _plane_hepsi(yol):
         cevap = _plane_istek(yol + ("&" if "?" in yol else "?") + "per_page=100" + ("&cursor=" + imlec if imlec else ""))
         if isinstance(cevap, list):
             return cevap
-        sonuc.extend(cevap.get("results") or [])
-        if not cevap.get("next_page_results") or not cevap.get("next_cursor"):
+        if not isinstance(cevap, dict) or not isinstance(cevap.get("results"), list):
+            raise ValueError("Plane görev listesi eksik.")
+        sonuc.extend(cevap["results"])
+        if not cevap.get("next_page_results"):
             break
+        if not cevap.get("next_cursor"):
+            raise ValueError("Plane sayfası eksik.")
         imlec = cevap["next_cursor"]
+    else:
+        raise ValueError("Plane sayfa sınırı aşıldı.")
     return sonuc
 
 
@@ -2107,6 +2116,8 @@ def _plane_proje(alan, ad, onek, proje_id):
     etiketler = {e["id"]: e["name"] for e in _plane_hepsi(yol + "/labels/")}
     isler = {}
     for i in _plane_hepsi(yol + "/issues/"):
+        if not durumlar.get(i.get("state")):
+            raise ValueError("Plane görev durumu eksik.")
         kimlik = i.get("external_id") or "%s-P%s" % (onek, i.get("sequence_id"))
         if (ad == "idpass" and i.get("external_source") == "idpass-release"
                 and re.fullmatch(r"IP-[BUPSEF]\d+", kimlik) and i.get("sequence_id")):
@@ -2282,9 +2293,22 @@ def _arsiv():
     try:
         with open(os.environ.get("TQ_ARSIV", "/veri/arsiv.json"), encoding="utf-8") as f:
             veri = json.load(f)
-        return veri if isinstance(veri, list) else []
+        return veri if isinstance(veri, list) else None
     except (OSError, ValueError):
-        return []
+        return None
+
+
+def olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar, gh_hata):
+    ozet["hiz"] = None
+    if (hatalar or gh_hata or arsiv is None or not ozet["toplam"]
+            or not all(plane.get(ad) for ad, _, _ in PROJELER)
+            or any(not i.get("durum") or (i["durum"] == "Done" and not i.get("bitti"))
+                   for grup in plane.values() for i in grup.values())):
+        return
+    try:
+        ozet["hiz"] = hiz.olc(yol, simdi, olaylar, ozet["sayilar"].get("ana_dal", 0))
+    except (OSError, TypeError, ValueError, OverflowError, sqlite3.Error) as exc:
+        print("TaskX ölçümü kaydedilemedi", type(exc).__name__, flush=True)
 
 
 def plane_govdesi(simdi):
@@ -2294,10 +2318,15 @@ def plane_govdesi(simdi):
     kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
     plane, hatalar = p.result()
     prler, gh_hata = gh.result()
-    ozet = ilerleme_topla(_onayli(), plane, kuyruklar, prler, sureler=_sureleri_oku())
+    onayli = _onayli()
+    ozet = ilerleme_topla(onayli, plane, kuyruklar, prler, sureler=_sureleri_oku())
     ozet["hatalar"] = list(hatalar)
     ozet["github_hatasi"] = gh_hata
-    ozet["takvim"] = takvim_verisi(bitis_olaylari(plane, _arsiv()), simdi)
+    arsiv = _arsiv()
+    olaylar = bitis_olaylari(plane, arsiv)
+    ozet["takvim"] = takvim_verisi(olaylar, simdi)
+    if yol := os.environ.get("TQ_HIZ_DB"):
+        olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar or not onayli, gh_hata)
     return plane_sayfa(ozet, simdi)
 
 
