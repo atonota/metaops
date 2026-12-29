@@ -72,6 +72,8 @@ class IzleTest(unittest.TestCase):
         p.durum_yap.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
             izle.geri_ver(p, "u", self.pr, lambda _: self.pr, seen, lambda: saved.update(seen))
+        self.assertFalse(izle.geri_ver(p, "u", self.pr, lambda _: self.pr, saved, Mock()))
+        p.durum_yap.assert_called_once()
         self.assertFalse(izle.duzelt(self.pr, saved[self.pr["url"]]))
 
     def test_gec_etiket_yalniz_ozeti_bir_kere_uyandirir(self):
@@ -85,3 +87,37 @@ class IzleTest(unittest.TestCase):
         for r in (dict(kayit, surum="wrong"), kayit, kayit):
             izle.etiket(pr, r, "atonota/corecore", send, done, Mock())
         send.assert_called_once_with("api", "--method", "POST", "repos/atonota/corecore/actions/jobs/34/rerun")
+
+    def test_yazma_oncesi_kapanma(self):
+        from unittest.mock import Mock
+        import plane
+        p = Mock(ad="corecore", yol="/p")
+        p.durumlar.return_value = {plane.BIRLESECEK: "w"}
+        p.istek.return_value = dict(id="u", state="w", sequence_id=1, updated_at=1)
+        pending = {self.pr["url"]+"/pending": dict(sha="a"*40, uid="u", rev=1)}
+        self.assertTrue(izle.geri_ver(p, "u", self.pr, lambda _: self.pr, pending, Mock()))
+        p.durum_yap.assert_called_once()
+        self.assertEqual(pending, {self.pr["url"]: ["a"*40]})
+
+    def test_idpass_gec_etiket(self):
+        from unittest.mock import Mock
+        send = Mock()
+        url = "https://github.com/atonota/idpass/pull/8"
+        pr = dict(self.pr, headRefName="task/id-p3", url=url, labels=[{"name": "propr"}, {"name": "auto-merge"}],
+                  statusCheckRollup=[dict(name="tur-denetimi / tur-denetimi", conclusion="SUCCESS",
+                       completedAt="2026-12-29T12:01:20Z", detailsUrl="https://github.com/atonota/idpass/actions/runs/12/job/34")])
+        kayit = dict(ayrinti=url, surum=pr["headRefOid"], otomatik=True, bitti="2026-12-29T12:02:20Z")
+        izle.etiket(pr, kayit, "atonota/idpass", send, {}, Mock())
+        send.assert_called_once_with("api", "--method", "POST", "repos/atonota/idpass/actions/jobs/34/rerun")
+
+    def test_iki_okuma_arasinda_birlesen_is(self):
+        from unittest.mock import patch
+        import takip
+        q = {"calisan_ayrinti": [], "sonuclar": {"CC-P1": dict(tur="pr", bitti="2026-12-29T12:02:20Z",
+                                                               ayrinti=self.pr["url"])}}
+        veri = {"ilk": {"corecore": True}}
+        with patch.object(takip, "liste", return_value=[]), patch.object(takip, "oku", return_value=dict(self.pr, state="MERGED")):
+            takip.proje("corecore", [q], veri, True)
+            self.assertIn("corecore", veri.pop("uyandir"))
+            takip.proje("corecore", [q], veri, True)
+            self.assertNotIn("uyandir", veri)
