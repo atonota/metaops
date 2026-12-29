@@ -339,5 +339,47 @@ class Ekran(unittest.TestCase):
             self.assertLessEqual(sonra, once + 1)
 
 
+class OkumaTest(unittest.TestCase):
+    def test_projeler_birlikte_okunur_hata_ayri_kalir(self):
+        import threading
+
+        ids = {ad: ad for ad, _, _ in taskx.PROJELER}
+        gate = threading.Barrier(len(ids), timeout=2)
+
+        def getir(alan, ad, onek, uid):
+            gate.wait()
+            if ad == "idpass":
+                raise OSError("Test")
+            return {ad: uid}
+
+        with patch.object(taskx, "_PLANE", dict(veri=None, kimlikler=ids)), \
+                patch.object(taskx, "_plane_proje", side_effect=getir) as call:
+            veri, hatalar = taskx._plane_oku()
+            self.assertEqual(veri["corecore"], {"corecore": "corecore"})
+            self.assertIsNone(veri["idpass"])
+            self.assertEqual(len(hatalar), 1)
+            self.assertEqual(taskx._plane_oku(), (veri, hatalar))
+            self.assertEqual(call.call_count, len(ids))
+
+    def test_kaynaklar_birbirini_beklemez(self):
+        import threading
+
+        gate = threading.Barrier(3, timeout=2)
+
+        async def kuyruk(_):
+            gate.wait()
+            return []
+
+        def oku():
+            gate.wait()
+            return {}, []
+
+        with patch.dict(os.environ, {"TQ_KUYRUKLAR": "[]"}), patch.object(taskx, "_plane_oku", oku), \
+                patch.object(taskx, "_kuyruklari_oku", kuyruk), patch.object(taskx, "_pull_oku", oku), \
+                patch.object(taskx, "_onayli", return_value=[]), patch.object(taskx, "_arsiv", return_value=[]), \
+                patch.object(taskx, "plane_sayfa", return_value="ok"):
+            self.assertEqual(taskx.plane_govdesi(SIMDI), "ok")
+
+
 if __name__ == "__main__":
     unittest.main()
