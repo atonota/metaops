@@ -6,6 +6,11 @@ set -uo pipefail
 title="${1:?Usage: on-denetim.sh \"<PR title>\"}"
 cd "$(git rev-parse --show-toplevel)" || exit 2
 git fetch -q origin main || exit 2
+changes=$(git diff --numstat origin/main...HEAD) || exit 2
+lines=$(awk '{n += $1 + $2} END {print n+0}' <<< "$changes")
+if (( lines > 250 )); then
+    echo "PR $lines satırı değiştiriyor. Hedef 250 satır. İşi bölün veya aşımın nedenini açıklayın." >&2
+fi
 base="$(git merge-base origin/main HEAD)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT

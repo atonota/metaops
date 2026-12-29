@@ -13,8 +13,8 @@ IDPASS_CODEX = "codex-02"
 IDPASS_AGY = "agy-gemini-2"
 IZINLI_HESAPLAR = ("02", "03", "04", "05", "06", "07") + tuple(AGY_MODELLERI) + (IDPASS_AGY, IDPASS_CODEX)
 IDPASS_HESAPLARI = ("02", "03", "04", "07", "agy-gemini", IDPASS_CODEX)
-SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
-SONUC_TURU = {"YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
+SONUC_RE = re.compile(r"^\s*TQ_SONUC:\s*(BOL|PR|GEREKSIZ|KAPSAM_DISI|YEREL)\s*(.*)$", re.M)
+SONUC_TURU = {"BOL": "bol", "YEREL": "yerel", "PR": "pr", "GEREKSIZ": "gereksiz", "KAPSAM_DISI": "kapsam_disi"}
 ENGEL_RE = re.compile(r"^\s*PROPR_BLOCKED:\s*(.*)$", re.M)
 LIMIT_RE = re.compile(
     r"hit your (?:[\w-]+ ){0,3}limit|usage limit reached|out of (?:extra )?usage|limit reached|"

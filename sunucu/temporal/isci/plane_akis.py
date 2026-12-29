@@ -14,7 +14,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError
 
 # Task results that are not failures.
-ISLENEN = ("pr", "gereksiz", "engel", "kapsam_disi", "yerel")
+ISLENEN = ("bol", "pr", "gereksiz", "engel", "kapsam_disi", "yerel")
 # Account problems: the account is closed, the task goes back to "Todo".
 HESAP_SORUNU = ("kota", "giris")
 PLANE_DENEME = RetryPolicy(maximum_attempts=5, initial_interval=timedelta(seconds=5))

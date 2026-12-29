@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 
 import onayli
+from kilit import kilit
 import urun
 
 KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
@@ -350,6 +351,9 @@ class Proje:
         adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
         etiketler = self.etiketler() if adaylar else {}
         for is_ in adaylar:
+            alt = [i for i in hepsi if i.get("parent") == is_["id"]]
+            if any(i["state"] != self.durumlar()[BITTI] for i in alt):
+                continue
             gorev = gorev_yap(is_, self.ad, etiketler, self.bot())
             if gorev is None:
                 self.durum_yap(is_["id"], ENGELLI)
@@ -359,6 +363,8 @@ class Proje:
                 continue
             if self._bekler(is_, numarali):
                 continue
+            if alt:
+                gorev["baslik"] = ("Alt işler tamamlandı. Bütünlüğü doğrula. " + gorev["baslik"])[:255]
             self.durum_yap(is_["id"], CALISIYOR)
             not_ = "Ajan işe başladı. Hesap: %s" % hesap
             if not onayli_mi(gorev):
@@ -367,8 +373,68 @@ class Proje:
             return {"plane_id": is_["id"], "gorev": gorev}
         return None
 
+    def alt_isler(self, plane_id, veri):
+        """Stage a bounded plan in Backlog before releasing it. Retries reuse existing children."""
+        ana = self.istek("GET", f"{self.yol}/issues/{plane_id}/")
+        d = self.durumlar()
+        if ana["state"] != d[CALISIYOR]:
+            return
+        kimlik = ana.get("external_id") or "%s-P%d" % (URUNLER[self.ad][0], ana["sequence_id"])
+        kaynak = PrDurumlari() if self._prlar is pr_durumlari else self._prlar
+        prlar = kaynak((URUNLER[self.ad][1], "task/" + kimlik.lower()))
+        if prlar is None:
+            raise ConnectionError("PR bilgisi alınamadı.")
+        try:
+            plan = json.loads(veri)
+        except (TypeError, ValueError):
+            plan = None
+        if (not isinstance(veri, str) or len(veri) > 6000 or ana.get("parent") or not isinstance(plan, list) or not 2 <= len(plan) <= 6
+                or any(not isinstance(v, str) or not 10 <= len(v.strip()) <= 800
+                       or len(v.splitlines()) != 1 for v in plan)
+                or len(set(v.strip().casefold() for v in plan)) != len(plan)
+                or prlar):
+            self.yorum(plane_id, aciklama_html("Alt işler doğrulanamadı. Planı ve mevcut PR kaydını kontrol edin."))
+            self.durum_yap(plane_id, ENGELLI)
+            return
+        var = [i for i in self.isler() if i.get("parent") == plane_id]
+        onceki = None
+        sira = []
+        if var and (len(var) > len(plan) or any(not i["name"].startswith(f"{kimlik} (") for i in var)):
+            self.durum_yap(plane_id, ENGELLI)
+            return
+        for n, parca in enumerate(plan, 1):
+            ad = f"{kimlik} ({n}/{len(plan)}) {parca}"[:240]
+            metin = ("BAŞLAMA ŞARTI: " + onceki + "\n" if onceki else "")
+            metin += f"Alt iş {n}. Yalnız şu parçayı tamamla. {parca}\n"
+            metin += "Ana işin kapsamı ve kuralları aşağıdadır.\n" + html_metin(ana.get("description_html"))
+            es = next((i for i in var if i["name"] == ad and html_metin(i.get("description_html")) == metin), None)
+            if es:
+                var.remove(es)
+            elif var or len(metin) > 30000:
+                self.yorum(plane_id, aciklama_html("Mevcut alt işler veya metin uzunluğu planla uyuşmuyor."))
+                self.durum_yap(plane_id, ENGELLI)
+                return
+            else:
+                es = self.istek("POST", self.yol + "/issues/", dict(name=ad, parent=plane_id,
+                    priority=ana["priority"], state=d["Backlog"], description_html=aciklama_html(metin)))
+            if es.get("parent") != plane_id:
+                raise ValueError("Alt işin üst görevi doğrulanamadı.")
+            onceki = "%s-P%d" % (URUNLER[self.ad][0], es["sequence_id"])
+            sira.append(es)
+        if var:
+            self.durum_yap(plane_id, ENGELLI)
+            return
+        for i in sira:
+            if i["state"] == d["Backlog"]:
+                self.durum_yap(i["id"], ALINACAK)
+        self.yorum(plane_id, aciklama_html(f"İş {len(plan)} parçaya ayrıldı. Son kontrolde tüm parçalar birlikte sınanacak."))
+        self.durum_yap(plane_id, ALINACAK)
+
     def sonuc_yaz(self, plane_id, sonuc, hesap):
         tur = sonuc.get("tur", "hata")
+        if tur == "bol":
+            with kilit("plan-" + plane_id):
+                return self.alt_isler(plane_id, sonuc.get("ayrinti"))
         if tur == "pr" and str(sonuc.get("ayrinti", "")).startswith("https://github.com/"):
             self.baglanti(plane_id, sonuc["ayrinti"], "PR")
         self.yorum(plane_id, sonuc_html(sonuc, hesap))
