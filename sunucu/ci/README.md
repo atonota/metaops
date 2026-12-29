@@ -29,8 +29,9 @@ Her makineyi güvenilmeyen kod çalıştıracak şekilde ayırın.
 - Ağ kuralları yalnızca test kullanıcısını kapsar.
 - Konuk özel ağa ve ana makineye bağlanamaz.
 - Dışarıya web erişimi ve belirlenmiş adreslere DNS sorgusu açıktır.
-- Sanal makine başına bellek sınırı 6 GiB olur.
-- Hizmet her makineye en fazla üç işlemci gücü verir.
+- Corecore için her makine en fazla üç işlemci ve 6 GiB bellek kullanır.
+- Web testlerinde her makine en fazla beş işlemci ve 8 GiB bellek kullanır.
+- Sunucu bu sınırların içinde sanal makinenin kendi yüküne de yer ayırır.
 
 Yalıtım için KVM, QEMU, systemd ve nftables birlikte çalışır.
 Konuk ile ana makine arasındaki güvenlik sınırı sanal makinedir.
@@ -63,8 +64,11 @@ apt-get install --no-install-recommends qemu-system-x86 qemu-utils cloud-image-u
 id -u b3d-ci >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin b3d-ci
 install -d -m 0755 /opt/b3d-ci /var/lib/b3d-ci
 install -d -m 0700 /var/lib/b3d-ci/build
-install -m 0644 *.py *.sh *.service /opt/b3d-ci/
+install -m 0644 *.py *.sh *.service web.conf /opt/b3d-ci/
 install -m 0644 *.service /etc/systemd/system/
+for n in 1 2 3 4 5; do
+    install -D -m 0644 web.conf "/etc/systemd/system/b3d-ci@web-$n.service.d/web.conf"
+done
 python3 -IB -m unittest discover -s /opt/b3d-ci
 systemd-analyze verify /etc/systemd/system/b3d-ci*.service
 systemctl daemon-reload
@@ -80,6 +84,10 @@ Yeni sürüme geçerken önce GitHub’ın yayımladığı özeti doğrulayın.
 Önce yeni yönlendirmeyi kapatın ve etkin işleri tamamlayın.
 
 ## Kabul ve geri dönüş
+
+Web makinelerine ayrılan ek gücü geri almak için önce etkin işlerin bitmesini bekleyin.
+Yalnız bu beş hizmetin `web.conf` dosyasını kaldırın.
+`systemctl daemon-reload` komutunu çalıştırın. Yeni makineler ilk sınırlarla açılır.
 
 1. Hizmetleri `systemctl list-units 'b3d-ci@*'` ile kontrol edin.
 2. İki depoda çevrimiçi makineleri kontrol edin.

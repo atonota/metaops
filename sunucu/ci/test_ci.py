@@ -14,6 +14,19 @@ class Policy(unittest.TestCase):
         self.assertIn("-smp 3 ", (ROOT / "vm.sh").read_text())
         self.assertIn("CPUQuota=300%", (ROOT / "b3d-ci@.service").read_text())
 
+    def test_browser_budget_is_opt_in(self):
+        dropin = (ROOT / "web.conf").read_text()
+        self.assertIn("Environment=B3D_WEB=1", dropin)
+        self.assertIn("CPUQuota=500%", dropin)
+        self.assertIn("MemoryMax=8G", dropin)
+        self.assertNotIn("B3D_WEB", (ROOT / "b3d-ci@.service").read_text())
+        script = (ROOT / "vm.sh").read_text().split("exec /usr/bin/qemu-")[0]
+        for env, expected in [({}, "-smp 3 -m 5120"), ({"B3D_WEB": "1"}, "-smp 5 -m 6144")]:
+            args = subprocess.check_output(
+                ["bash", "-c", script + 'echo "${guest[*]}"'], env=env, text=True
+            )
+            self.assertEqual(args.strip(), expected)
+
     def test_compose_is_part_of_the_immutable_guest(self):
         prepare = (ROOT / "prepare.sh").read_text()
         self.assertIn("docker.io docker-compose-v2 wget acl", prepare)
