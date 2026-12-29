@@ -1,0 +1,30 @@
+name: mo-kuyruk-isci
+services:
+  takip:
+    image: mo-kuyruk-isci:${ISCI_SURUM:?}
+    user: "10011:10011"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    entrypoint: ["/opt/venv/bin/python", "-I", "-B", "/kod/takip.py"]
+    networks: [isci]
+    environment:
+      TQ_ONAR: "${TQ_ONAR:-0}"
+      TQ_IP: ${B3D_IP:?}
+      TQ_PLANE_URL: http://${B3D_IP}:8791
+      TQ_PLANE_ANAHTAR: /anahtar
+      GH_CONFIG_DIR: /gh
+      GH_NO_UPDATE_NOTIFIER: "1"
+    volumes:
+      - ./isci:/kod:ro
+      - ${KOK:-/srv/kuyruk-isci}/hazir:/hazir:ro
+      - ${KOK:-/srv/kuyruk-isci}/ev/.config/gh:/gh:ro
+      - ${KOK:-/srv/kuyruk-isci}/gizli/plane.anahtar:/anahtar:ro
+      - ${KOK:-/srv/kuyruk-isci}/izle:/durum
+      - ${KOK:-/srv/kuyruk-isci}/sure:/sure
+    logging: {driver: json-file, options: {max-size: 5m, max-file: "2"}}
+networks:
+  isci: {}

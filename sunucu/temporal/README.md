@@ -321,3 +321,29 @@ python -I -m unittest discover -s tests
 ```
 
 Testler Temporal'ın yerel deneme sunucusunu kullanır. Bu sunucu ilk koşuda indirilir.
+
+### Testleri sunucuda izleme
+
+Hüseyin Cengiz işçi geçişini ve geri dönüşü yönetir.
+İzleyici her işçinin kullandığı GitHub ve Plane bağlantısını kullanır.
+Sunucuda `takip.yaml` ile `compose.yaml` aynı dizinde bulunur.
+`KOK` altında `izle`, `kilit`, `hazir` ve `sure` dizinleri bulunur.
+İşçi 10011, `izle`, `kilit` ve `sure` dizinlerine yazabilmelidir.
+TaskX yalnız `sure` dizinini okur.
+
+1. Önce `python -I -B -m unittest discover -s tests` komutunu çalıştırın.
+2. `docker compose -f compose.yaml -f takip.yaml run --rm takip --once` komutunu çalıştırın.
+3. Ölçümleri ve önerilen düzeltmeleri karşılaştırın.
+4. `docker compose -f compose.yaml -f takip.yaml up -d --no-deps takip` komutunu çalıştırın.
+5. Düzeltmeler için sunucuda `TQ_ONAR=1` değerini ayarlayın.
+6. Aynı başlatma komutunu tekrar çalıştırın.
+
+İzleyici yalnız birleşmeyi bekleyen doğrulanmış görevi geri verir.
+Aynı kod sürümü için bir kez düzeltme ister.
+Bir değişiklik isteği için en çok üç farklı sürümü geri gönderir.
+Eksik kuyruk bilgisi varsa ilgili ürün için yazmayı bırakır.
+Kabul için aynı görevin tekrar açılmadığını doğrulayın.
+Geri dönüşte `TQ_ONAR=0` değerini ayarlayın. İzleyiciyi yeniden başlatın.
+Kodlama sürerken işçileri durdurmayın.
+Önce yeni iş alımını duraklatın.
+Etkin görevler ve bekleyen işlemler bitince önceki sürüme dönün.
