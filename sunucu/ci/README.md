@@ -12,8 +12,13 @@ GitHub, `B3D_CI` değeri `1` ise uygun işleri sunucuya gönderir.
 Gönderen ve isteği açan hesap `karacaismail` olmalıdır.
 Dış katkılar ve ana dal çalışmaları GitHub’da kalır.
 
-- Corecore iş akışı dokuz işi sunucuya gönderir.
-- Corecore Web, derleme ve tarayıcı testlerini sunucuya gönderir.
+- Corecore 11 test işini ve son kontrolü sunucuya gönderir.
+- GitHub dört tema ve giriş ekranı işini çalıştırır.
+- Corecore Web derleme ve tarayıcı testlerini sunucuya gönderir.
+- Web, b3d üzerinde birim testlerini dört parçaya ayırır.
+- Tarayıcı testleri b3d üzerinde 42 parçaya ayrılır.
+- Chromium 24 parça, WebKit 18 parça kullanır.
+- GitHub kendi makinelerinde 14 parçayı korur.
 - GitHub iş sırasını, sonuçları ve zorunlu denetimleri yönetir.
 
 ## Güvenlik
@@ -42,7 +47,7 @@ GitHub’daki test yetkilerini salt okunur tutun.
 
 Hüseyin Cengiz önce yeni görüntüyü hazırlayıp ağ sınırlarını doğrular.
 `base-v3.qcow2` dosyası Docker ve Compose paketlerini içerir.
-Docker yalnız dağıtım testi kendi sanal makinesinde başladığında açılır.
+Docker yalnız ihtiyaç duyulan testin sanal makinesinde açılır.
 Önceki görüntüyü kullanan işler bitene kadar o dosyayı koruyun.
 Yeni görüntü başarısızsa önceki başlatma betiğine dönün.
 
