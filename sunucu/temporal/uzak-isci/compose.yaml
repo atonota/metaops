@@ -1,0 +1,85 @@
+# Queue workers on b3d. Ayrıntı README.md dosyasındadır.
+# No published port, no Docker socket, no ProPR, Plane or customer folder.
+name: mo-kuyruk-isci
+
+x-isci: &isci
+  image: mo-kuyruk-isci:${ISCI_SURUM:?ISCI_SURUM gerekli}
+  init: false
+  restart: unless-stopped
+  user: "10011:10011"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 16384
+  cpus: 8
+  # Half the default weight: live services and ProPR go first when the server is busy.
+  cpu_shares: 512
+  mem_limit: 16g
+  shm_size: 1g
+  stop_grace_period: 30s
+  networks: [isci]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+# Codex builds its own sandbox, which needs user namespaces. The profile is Docker 29.8.2's
+# default plus clone, unshare, mount, umount2 and pivot_root. Owner approval: 28 Aralık 2026.
+x-koruma: &koruma
+  security_opt: ["no-new-privileges:true", "seccomp=./uzak-isci/codex-seccomp.json"]
+
+x-ortam: &ortam
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+  TQ_CALISMA_KOK: /is
+  TQ_PLANE_URL: http://${B3D_IP:?B3D_IP gerekli}:8791
+  TQ_PLANE_ANAHTAR: /gizli/plane.anahtar
+  TQ_OTOMATIK_BIRLESTIRME: atonota/idpass,atonota/corecore
+
+services:
+  giris:
+    <<: *isci
+    command: ["sleep", "infinity"]
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev"]
+  t1-idpass:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7233", TQ_PLANE_PROJE: idpass}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t1-idpass:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t1-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7233", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "1/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t1-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t1-corecore-web:
+    <<: [*koruma, *isci]
+    # Browser tests of the panel overload eight cores.
+    cpus: 24
+    mem_limit: 40g
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7233", TQ_PLANE_PROJE: corecore-web}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t1-corecore-web:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t2-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7234", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "2/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t2-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t3-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7235", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "3/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t3-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t4-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7236", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "4/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t4-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t5-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7237", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "5/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t5-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+  t6-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7238", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "0/6", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t6-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro"]
+
+networks:
+  isci: {}

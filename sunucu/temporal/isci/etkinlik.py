@@ -206,6 +206,13 @@ def _canli_pid_mi(pid):
     return True
 
 
+def browser_test_port(task_id):
+    """One fixed port per task. Agents in one container would otherwise test each other's build."""
+    product, _, number = task_id.partition("-")
+    base = {"CW": 20000, "CC": 24000, "ID": 28000}.get(product, 16000)
+    return base + int(re.sub(r"\D", "", number) or 0) % 4000
+
+
 def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_kok):
     release = os.environ.get("TQ_PLANE_PROJE") == "idpass" and os.environ.get("TQ_IDPASS_LISTE")
     if release:
@@ -252,6 +259,7 @@ def _baslat(gorev, hesap, klasor, log_yolu, pid_yolu, baslangic, claude, hesap_k
         ortam = {k: v for k, v in ortam.items() if not k.startswith("TQ_")}
     for ad in ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"):
         ortam.pop(ad, None)
+    ortam["E2E_PORT"] = str(browser_test_port(gorev["kimlik"]))
     # Codex repeats the prompt and tool output on stderr. Neither is a result.
     codex = hesap == kuyruk.IDPASS_CODEX
     errors = tempfile.TemporaryFile() if codex else contextlib.nullcontext(subprocess.STDOUT)

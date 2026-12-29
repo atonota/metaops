@@ -12,6 +12,7 @@ import html
 import json
 import os
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -145,6 +146,62 @@ def ortamdan(proje_adi, istek=None):
     raise ValueError("Plane'de proje yok: " + proje_adi)
 
 
+def _gh_json(*args):
+    try:
+        cikti = subprocess.run(["gh", *args], capture_output=True, text=True, check=True, timeout=30).stdout
+        return json.loads(cikti)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+class PrDurumlari:
+    """States of all PRs of one branch, or None when GitHub gives no answer.
+
+    One list of open PRs answers most questions. A merged branch stays merged, so
+    that answer is kept. This saves the hourly GitHub limit of the account.
+    """
+
+    def __init__(self, oku=_gh_json, saat=time.monotonic):
+        self.oku, self.saat, self.acik, self.biten = oku, saat, {}, {}
+
+    def __call__(self, depo_dal):
+        depo, dal = depo_dal
+        durumlar, son = self.biten.get(depo_dal, (None, 0))
+        if durumlar is not None and self.saat() < son:
+            return durumlar
+        an, acik = self.acik.get(depo, (None, None))
+        if an is None or self.saat() - an > 60:
+            liste = self.oku("pr", "list", "-R", depo, "--state", "open", "--limit", "500", "--json", "headRefName")
+            if liste is None:
+                return None
+            acik = {p["headRefName"] for p in liste}
+            self.acik[depo] = (self.saat(), acik)
+        if dal in acik:
+            return ["OPEN"]
+        liste = self.oku("pr", "list", "-R", depo, "--head", dal, "--state", "all", "--json", "state")
+        if liste is None:
+            return None
+        durumlar = [p["state"] for p in liste]
+        # "No PR" can change when the task starts, so it is kept only for ten minutes.
+        if durumlar != ["CLOSED"]:
+            self.biten[depo_dal] = durumlar, float("inf") if "MERGED" in durumlar else self.saat() + 600
+        return durumlar
+
+
+pr_durumlari = PrDurumlari()
+
+
+def on_sartlar(metin):
+    """Task ids that must be merged before this task starts."""
+    satir = re.search(r"^BAŞLAMA ŞARTI:.*$", metin, re.M)
+    return re.findall(r"\b(?:ID|CC|CW)-P\d+\b", satir[0]) if satir else []
+
+
+def dosyalar(metin):
+    satir = re.search(r"^Referans:(.*)$", metin, re.M)
+    return {d.strip().rstrip(".") for d in satir[1].split(",") if "/" in d} if satir else set()
+
+
 def _hepsi(istek, yol):
     sonuc, imlec = [], None
     while True:
@@ -173,8 +230,10 @@ def plane_payi():
     return int(eslesme[1]), int(eslesme[2])
 
 class Proje:
-    def __init__(self, istek, alan, proje_id, proje_adi):
+    def __init__(self, istek, alan, proje_id, proje_adi, prlar=pr_durumlari):
         self.istek = istek
+        self._prlar = prlar
+        self._pr_bellek = {}
         self.ad = proje_adi
         self.yol = "/api/v1/workspaces/%s/projects/%s" % (alan, proje_id)
         self._durumlar = None
@@ -203,17 +262,61 @@ class Proje:
         self.istek("POST", "%s/issues/%s/comments/" % (self.yol, plane_id), {"comment_html": icerik_html})
 
     def baglanti(self, plane_id, url, baslik):
-        self.istek("POST", "%s/issues/%s/links/" % (self.yol, plane_id), {"url": url, "title": baslik})
+        # Plane rejects a repeated address, and a task that ran again keeps its PR link.
+        yol = "%s/issues/%s/links/" % (self.yol, plane_id)
+        if url not in [b.get("url") for b in _hepsi(self.istek, yol)]:
+            self.istek("POST", yol, {"url": url, "title": baslik})
+
+    def _pr(self, kimlik):
+        depo = {onek: d for onek, d in URUNLER.values()}[kimlik.split("-")[0]]
+        if kimlik not in self._pr_bellek:
+            self._pr_bellek[kimlik] = self._prlar((depo, "task/" + kimlik.lower()))
+        return self._pr_bellek[kimlik]
+
+    def _birlesti(self, kimlik, isler):
+        """True when the task's PR is merged. "Done" in Plane only says that a PR is open."""
+        onek, no = kimlik.split("-P")
+        bu_proje = onek == URUNLER[self.ad][0]
+        if bu_proje:
+            is_ = isler.get(int(no))
+            if is_ is None or is_.get("state") != self.durumlar()[BITTI]:
+                return False
+        prlar = self._pr(kimlik)
+        # A task that needed no PR ends as "Done" without one.
+        return prlar is not None and ("MERGED" in prlar or (bu_proje and not prlar))
+
+    def _dosya_tutan(self, isler, bakilan):
+        """True when a running task or an open PR of another task names one of these files."""
+        d = self.durumlar()
+        for no, is_ in isler.items():
+            if is_.get("state") not in (d[CALISIYOR], d[BITTI]):
+                continue
+            if not bakilan & dosyalar(html_metin(is_.get("description_html"))):
+                continue
+            if is_["state"] == d[CALISIYOR] or "OPEN" in (self._pr("%s-P%d" % (URUNLER[self.ad][0], no)) or []):
+                return True
+        return False
+
+    def _bekler(self, is_, isler):
+        metin = html_metin(is_.get("description_html"))
+        if not all(self._birlesti(k, isler) for k in on_sartlar(metin)):
+            return True
+        bakilan = dosyalar(metin) if os.environ.get("TQ_PLANE_DOSYA") == "1" else set()
+        return bool(bakilan) and self._dosya_tutan(isler, bakilan)
 
     def gorev_al(self, hesap):
         """Claims the next Todo item: urgent first, then the oldest number.
 
         An item that is not a valid task goes to "Engelli" with a comment, so a
-        person sees why it was skipped.
+        person sees why it was skipped. An item whose start condition is not met
+        stays in "Todo" and the next item is tried.
         """
         pay, bolen = plane_payi()
         todo = self.durumlar()[ALINACAK]
-        adaylar = [i for i in self.isler() if i.get("state") == todo
+        hepsi = self.isler()
+        numarali = {int(i["sequence_id"]): i for i in hepsi}
+        self._pr_bellek = {}
+        adaylar = [i for i in hepsi if i.get("state") == todo
                    and int(i["sequence_id"]) % bolen == pay
                    and not (self.ad == "idpass" and i.get("external_source") == "idpass-release")]
         adaylar.sort(key=lambda i: (ONCELIK_SIRASI.index(i.get("priority") or "none"), int(i["sequence_id"])))
@@ -225,6 +328,8 @@ class Proje:
                 self.yorum(is_["id"], aciklama_html(
                     "Ajan bu işi almadı. İş bu ürünün görevi değil.\n"
                     "Görevi doğru Plane projesinde açın."))
+                continue
+            if self._bekler(is_, numarali):
                 continue
             self.durum_yap(is_["id"], CALISIYOR)
             not_ = "Ajan işe başladı. Hesap: %s" % hesap

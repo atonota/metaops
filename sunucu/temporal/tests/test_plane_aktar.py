@@ -51,6 +51,8 @@ class BosPlane:
             self.yorumlar.append((parca[-2], govde["comment_html"]))
             return {}
         if yol.endswith("/links/"):
+            if yontem == "GET":
+                return {"results": [{"url": u} for i, u in self.baglantilar if i == parca[-2]]}
             self.baglantilar.append((parca[-2], govde["url"]))
             return {}
         if yol.endswith("/issues/"):

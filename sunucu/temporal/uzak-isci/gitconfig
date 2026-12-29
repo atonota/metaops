@@ -1,0 +1,11 @@
+[user]
+	name = karacaismail
+	email = 35493655+karacaismail@users.noreply.github.com
+	useConfigOnly = true
+[core]
+	hooksPath = /opt/yazar-koruma/hooks
+[init]
+	defaultBranch = main
+[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential

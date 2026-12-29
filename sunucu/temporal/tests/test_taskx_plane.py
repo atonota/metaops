@@ -10,6 +10,7 @@ import re
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "taskx"))
 
@@ -339,6 +340,28 @@ class Sayfa(unittest.TestCase):
         renk, _, baslik, metin = taskx.kuyruk_bandi({"durum": {"duraklatma_nedeni": "plane"}})
         self.assertEqual((renk, baslik), ("gul", "Kuyruk durdu."))
         self.assertIn("Kuyruk Plane'e ulaşamadı. Şu an çalışan görev yok.", metin)
+
+    def test_each_queue_shows_its_own_claude_07_quota(self):
+        accounts = ["02", "03", "04", "05", "06", "agy-opus", "agy-gemini", "codex-02", "07"]
+        settings = [
+            {"proje": "corecore", "adres": "first", "akis": "tasks"},
+            {"proje": "corecore", "adres": "second", "akis": "tasks"},
+        ]
+        replies = [
+            {"durum": {"hesaplar": accounts, "dolu_hesaplar": ["02"]}},
+            {"durum": {"hesaplar": accounts, "dolu_hesaplar": ["07"]}},
+        ]
+        with patch.object(taskx, "_bir_kuyruk", side_effect=replies):
+            queues = asyncio.run(taskx._kuyruklari_oku(settings))
+
+        html = taskx.plane_sayfa(topla(kuyruklar=queues), SIMDI)
+        section = html.split("Kuyruk 1", 1)[1].split("</section>", 1)[0]
+        first, second = section.split("Kuyruk 2", 1)
+        for queue in (first, second):
+            self.assertIn("Bu kuyrukta 9 hesap var.", queue)
+            self.assertEqual(queue.count("Claude 07"), 1)
+        self.assertNotIn("Claude 07: kota dolu", first)
+        self.assertIn("Claude 07: kota dolu", second)
 
     def test_percent_counts_only_code_on_main(self):
         self.assertIn("6 görevden 2 görevin kodu ana dalda", self.html)

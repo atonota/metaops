@@ -40,6 +40,10 @@ class SonucOkuTest(unittest.TestCase):
         s = kuyruk.sonuc_oku("You've hit your monthly spend limit · your weekly limit resets Dec 30 at 10am")
         self.assertEqual(s["tur"], "kota")
 
+    def test_unpaid_subscription_is_an_account_problem(self):
+        text = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at"
+        self.assertEqual(kuyruk.sonuc_oku(text)["tur"], "giris")
+
     def test_giris_suresi_dolmus(self):
         s = kuyruk.sonuc_oku("Failed to authenticate: this login reached its time limit and cannot be renewed.")
         self.assertEqual(s["tur"], "giris")
@@ -59,11 +63,11 @@ class HesapTest(unittest.TestCase):
 
     def test_bilinmeyen_hesap_reddedilir(self):
         with self.assertRaises(ValueError):
-            kuyruk.hesaplari_dogrula(["07"])
+            kuyruk.hesaplari_dogrula(["08"])
 
     def test_butun_hesaplar_her_projede_calisir(self):
-        hepsi = ["02", "03", "04", "05", "06", "agy-opus", "agy-gemini", "agy-gemini-2", "codex-02"]
-        for proje in (None, "corecore", "idpass"):
+        hepsi = ["02", "03", "04", "05", "06", "07", "agy-opus", "agy-gemini", "agy-gemini-2", "codex-02"]
+        for proje in (None, "corecore", "corecore-web", "idpass"):
             self.assertEqual(kuyruk.hesaplari_dogrula(hepsi, proje), hepsi)
         for yasak in ("01", "codex-01"):
             with self.assertRaises(ValueError):

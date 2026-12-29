@@ -50,7 +50,12 @@ class SahtePlane:
             self.yorumlar.append((yol.split("/issues/")[1].split("/")[0], govde["comment_html"]))
             return {"id": "c"}
         if "/links/" in yol:
-            self.baglantilar.append((yol.split("/issues/")[1].split("/")[0], govde["url"]))
+            uid = yol.split("/issues/")[1].split("/")[0]
+            if yontem == "GET":
+                return {"results": [{"url": u} for i, u in self.baglantilar if i == uid]}
+            if (uid, govde["url"]) in self.baglantilar:  # Plane answers 400 to a repeated address
+                raise ValueError("HTTP Error 400: Bad Request")
+            self.baglantilar.append((uid, govde["url"]))
             return {"id": "b"}
         if yontem == "PATCH":
             kimlik = yol.rstrip("/").split("/")[-1]
@@ -196,6 +201,88 @@ class GorevAlTest(unittest.TestCase):
         self.assertEqual(sahte.isler["i0"]["state"], "s-engel")
 
 
+def yeni_is(sira, durum="s-todo", metin="Deneme işi."):
+    return {"id": "i%d" % sira, "name": "İş %d" % sira, "description_html": plane.aciklama_html(metin),
+            "priority": "high", "state": durum, "sequence_id": sira, "labels": [], "external_source": None,
+            "external_id": None, "created_by": BOT}
+
+
+class OnSartTest(unittest.TestCase):
+    SART = "BAŞLAMA ŞARTI: Önce şu görevler birleşmeli: CC-P1."
+
+    def al(self, isler, prlar=None, **ortam):
+        sahte = SahtePlane(isler)
+        p = plane.Proje(sahte, "agentix", "p-corecore", "corecore", prlar=(prlar or {}).get)
+        with mock.patch.dict(os.environ, ortam):
+            sonuc = p.gorev_al("03")
+        return sonuc and sonuc["plane_id"], sahte
+
+    def test_on_sarti_birlesen_is_alinir(self):
+        isler = [yeni_is(1, "s-bitti"), yeni_is(2, metin=self.SART)]
+        self.assertEqual(self.al(isler, {("atonota/corecore", "task/cc-p1"): ["MERGED"]})[0], "i2")
+
+    def test_pr_acik_ise_is_sirada_kalir(self):
+        # "Done" in Plane only says that the PR is open.
+        isler = [yeni_is(1, "s-bitti"), yeni_is(2, metin=self.SART), yeni_is(3)]
+        alinan, sahte = self.al(isler, {("atonota/corecore", "task/cc-p1"): ["OPEN"]})
+        self.assertEqual(alinan, "i3")
+        self.assertEqual(sahte.isler["i2"]["state"], "s-todo")
+        self.assertEqual([k for k, _ in sahte.yorumlar], ["i3"])
+
+    def test_birlesmeden_kapanan_pr_sarti_saglamaz(self):
+        isler = [yeni_is(1, "s-bitti"), yeni_is(2, metin=self.SART)]
+        self.assertIsNone(self.al(isler, {("atonota/corecore", "task/cc-p1"): ["CLOSED"]})[0])
+
+    def test_pr_gerektirmeden_biten_is_sarti_saglar(self):
+        isler = [yeni_is(1, "s-bitti"), yeni_is(2, metin=self.SART)]
+        self.assertEqual(self.al(isler, {("atonota/corecore", "task/cc-p1"): []})[0], "i2")
+
+    def test_bitmeyen_is_sarti_saglamaz(self):
+        self.assertIsNone(self.al([yeni_is(1, "s-calisiyor"), yeni_is(2, metin=self.SART)])[0])
+
+    def test_baska_urunun_isi_pr_ile_denetlenir(self):
+        isler = [yeni_is(2, metin="BAŞLAMA ŞARTI: Önce şu görevler birleşmeli: CW-P80.")]
+        self.assertIsNone(self.al(isler, {("atonota/corecore-web", "task/cw-p80"): []})[0])
+        self.assertEqual(self.al(isler, {("atonota/corecore-web", "task/cw-p80"): ["MERGED"]})[0], "i2")
+
+    def test_github_yanit_vermezse_is_bekler(self):
+        # `None` means that GitHub gave no answer.
+        self.assertIsNone(self.al([yeni_is(1, "s-bitti"), yeni_is(2, metin=self.SART)])[0])
+
+    def test_ayni_dosyaya_dokunan_is_bekler(self):
+        isler = [yeni_is(1, "s-calisiyor", "Referans: apps/a/x.py, apps/a/y.py"),
+                 yeni_is(2, metin="Referans: apps/a/y.py"), yeni_is(3, metin="Referans: apps/b/z.py")]
+        self.assertEqual(self.al(isler, TQ_PLANE_DOSYA="1")[0], "i3")
+        self.assertEqual(self.al(isler)[0], "i2")
+
+    def test_acik_pr_da_dosyayi_tutar(self):
+        isler = [yeni_is(1, "s-bitti", "Referans: apps/a/y.py"), yeni_is(2, metin="Referans: apps/a/y.py")]
+        dal = ("atonota/corecore", "task/cc-p1")
+        self.assertIsNone(self.al(isler, {dal: ["OPEN"]}, TQ_PLANE_DOSYA="1")[0])
+        self.assertEqual(self.al(isler, {dal: ["MERGED"]}, TQ_PLANE_DOSYA="1")[0], "i2")
+
+
+class PrDurumlariTest(unittest.TestCase):
+    def test_acik_liste_bir_kez_okunur_ve_birlesen_saklanir(self):
+        cagrilar, an = [], [0]
+
+        def oku(*args):
+            cagrilar.append(args)
+            return [{"headRefName": "task/cc-p2"}] if "open" in args else [{"state": "MERGED"}]
+
+        pr = plane.PrDurumlari(oku, lambda: an[0])
+        self.assertEqual(pr(("d", "task/cc-p2")), ["OPEN"])
+        self.assertEqual(pr(("d", "task/cc-p1")), ["MERGED"])
+        self.assertEqual(pr(("d", "task/cc-p1")), ["MERGED"])
+        self.assertEqual(len(cagrilar), 2)
+        an[0] = 61
+        self.assertEqual(pr(("d", "task/cc-p2")), ["OPEN"])
+        self.assertEqual(len(cagrilar), 3)
+
+    def test_yanit_yoksa_bilinmiyor_doner(self):
+        self.assertIsNone(plane.PrDurumlari(lambda *a: None)(("d", "task/cc-p1")))
+
+
 class SonucYazTest(unittest.TestCase):
     def test_pr_bitti_olur_ve_baglanti_eklenir(self):
         sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
@@ -204,6 +291,14 @@ class SonucYazTest(unittest.TestCase):
         self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
         self.assertEqual(sahte.baglantilar, [("i1", url)])
         self.assertIn(url, sahte.yorumlar[-1][1])
+
+    def test_var_olan_baglanti_ikinci_kez_eklenmez(self):
+        sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
+        url = "https://github.com/atonota/idpass/pull/9"
+        sahte.baglantilar.append(("i1", url))
+        proje(sahte).sonuc_yaz("i1", {"tur": "pr", "ayrinti": url}, "03")
+        self.assertEqual(sahte.isler["i1"]["state"], "s-bitti")
+        self.assertEqual(sahte.baglantilar, [("i1", url)])
 
     def test_engel_engelli_olur(self):
         sahte = SahtePlane([ice_aktarilmis(ORNEK["ID-57"], "i1", durum="s-calisiyor")])
