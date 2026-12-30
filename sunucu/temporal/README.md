@@ -267,14 +267,20 @@ Hüseyin Cengiz iki ayrı ölçümde `olcum` tablosunun büyüdüğünü doğrul
 
 ### Plane görünümü
 
-`TQ_KUYRUKLAR` ayarı doluysa sayfa iki Plane kuyruğunu gösterir. Ayar `compose.yaml` dosyasındadır.
+TaskX açılınca “Takvim” sekmesinde bu ay görünür.
+Aynı sayfada “Kanban”, “Liste”, “Genel bakış” ve “Kuyruklar” sekmeleri bulunur.
 
-- Sayfa corecore, idpass ve corecore-web görevlerini ayrı bölümlerde gösterir.
-- Sayfanın başında toplam ilerleme durur. Sonra ürünler, en sonda takvim gelir.
-- Her ürün bölümünde önce görevlerin durumu yazar. Kuyruk ve hesap bilgisi bölümün sonundadır.
-- Her ürünün görevleri seviyelere ayrılır. Seviyeler PoC, MVP, MVP sonrası, Büyüme ve Kurumsal olur.
-- Kapalı seviye kartı üç grubun sayısını yazar.
-- Bir seviyeye dokunulunca o seviyenin görevleri açılır. Görevler üç gruba ayrılır. Biten görevler kapalı bir listede durur. Her satırda görevin durumu yazar. PR varsa satırda bağlantısı da vardır.
+- “Takvim” sekmesinde günü seçin. “Hafta” düğmesi o haftayı açar.
+- Renkli bir sayıya dokunun. TaskX o günün ilgili görevlerini gösterir.
+- Arama kutusuna görev kodunu veya adını yazın.
+- Ürün, durum, seviye, hesap, kuyruk ve kaynak filtrelerini birlikte kullanabilirsiniz.
+- “Kuyruklar” bölümünde yalnız ürün filtresi geçerlidir.
+- “Liste” sekmesinde sütun başlığına basınca sıralama değişir.
+- “Kanban” sekmesinde görev adı ayrıntıları açar.
+- “Genel bakış” bölümünde kodun ana dala girip girmediğini görebilirsiniz.
+- Tarayıcıdaki geri düğmesi önceki görünüme döner.
+- Sayfa yenilenince görünüm ve geçerli filtreler korunur.
+- Kuyrukları `compose.yaml` dosyasındaki `TQ_KUYRUKLAR` ayarı belirler.
 - Görevin durumu Plane, Temporal ve GitHub bilgisinden bulunur. Çalışan görevi ve hesabı Temporal verir.
 - Görev PR'ı birleşince "Ana dalda" sayılır. Arşivdeki görevler de "Ana dalda" sayılır. Plane'de yalnız kodu ana dalda olan görevler arşivlendi.
 - Sayfa Plane'i dakikada en çok bir kez okur. GitHub'ı 5 dakikada en çok bir kez okur.
@@ -289,6 +295,7 @@ Sayfa her görevi tek bir gruba koyar. Renkli şerit, sayı listesi ve seviyeler
 | Bitti | Ana dalda | Tamamlandı |
 | Sürüyor ya da sırada | Birleşme bekliyor, Başladı, Sırada | Kabul bekliyor, Birleşme bekliyor, Başladı, Sırada |
 | Bakılması gerek | Engelde, PR kapandı, PR bulunamadı, Durum doğrulanamadı | Engelde, Durum doğrulanamadı |
+| İptal edilenler | İptal edildi | İptal edildi |
 
 - "Bitti" grubunun sayısı, kodu ana dalda olan görevlerin sayısıdır.
 - "PR bulunamadı" durumunda görev Plane'de bitmiş görünür. Sayfa bu görevin PR'ını bulamaz. Bu yüzden görev "Bitti" sayılmaz.
@@ -299,7 +306,7 @@ Sayfa her görevi tek bir gruba koyar. Renkli şerit, sayı listesi ve seviyeler
 - Toplam ilerleme, yayına hazırlık maddelerini saymaz.
 - Grup adları kodda `DURUM_GRUPLARI` listesindedir. Her durumun grubu `GOREV_DURUMLARI` ve `YAYIN_DURUMLARI` listelerinde yazar.
 
-Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
+Plane görünümü aşağıdaki dosyaları kullanır. Bu dosyalar depoya girmez.
 
 1. `/opt/mo-temporal/gorevler.json` dosyası onaylı görevlerin listesidir. Her görevde `kimlik`, `baslik` ve `asama` alanı bulunur.
 2. `/opt/mo-temporal/gizli/plane.anahtar` dosyası Plane anahtarıdır. Klasörün izni 700 olur. Dosyanın sahibi 65534 olur. Dosyanın izni 400 olur.
@@ -307,14 +314,39 @@ Plane görünümü üç dosya daha ister. Bu dosyalar depoya girmez.
 
 ### Takvim
 
-TaskX ayın takvimini gösterir. Bir güne dokunulunca o günün listesi açılır.
+Her gün Türkiye saatiyle gece yarısında başlar.
 
-- Liste her ürün için ayrı bölüm gösterir.
-- Her günün sayısı, o gün Plane’de biten görevleri gösterir.
-- Takvim, kodu henüz ana dala girmemiş görevleri ve yayına hazırlık maddelerini de sayar. Bu yüzden takvimin toplamı üstteki toplamdan farklı olabilir.
-- Takvim her görevi bir kez sayar. PR işlemleri sayıyı değiştirmez.
-- Plane bir görevi yeniden açarsa takvim eski bitiş kaydını saymaz.
-- Takvim günleri Türkiye saatine göre ayırır.
+- Mavi “Eklenen” sayısı o gün açılan görevleri gösterir.
+- Yeşil “Biten” sayısı o gün tamamlanan görevleri gösterir.
+- Turuncu “Kalan” sayısı gün sonunda açık olan görevleri gösterir.
+- Bugünün sayısı son kayda kadar geçen süreyi kapsar.
+- Önceki günlerden kalan açık görevler de toplama girer.
+- TaskX iptal edilen görevleri açık görevlerden çıkarır. İptalleri bitenlere eklemez.
+- Görev yeniden açılınca kalan sayı artar. Önceki bitiş günü korunur.
+- TaskX aynı görevi seçili dönemde her ölçü için bir kez sayar.
+- Bu yüzden aylık biten sayısı günlük sayıların toplamından farklı olabilir.
+- Takvim arşivi ve yayın maddelerini de içerir. GitHub işlemleri sayıyı değiştirmez.
+- Saatlik geçmiş yalnız hâlen tamamlanmış görevlerin son kapanışını sayar.
+
+Hüseyin Cengiz önce `taskx` kaynaklarını sunucuya aktarır.
+TaskX, Plane veritabanına bağlanmaz.
+Sunucu, Plane geçmişini yalnız okur. Kayıtlarda görev metni ve kullanıcı bilgisi bulunmaz.
+İzleyici yeni veri yazınca sunucu geçmişi yeniler. Zamanlanmış iş yoktur.
+Eksik veya tutarsız kayıt önceki dosyanın yerini almaz.
+
+```sh
+cd /opt/mo-temporal
+install -m 0644 taskx/taskx-hareket.path taskx/taskx-hareket.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now taskx-hareket.path
+systemctl start taskx-hareket.service
+systemctl is-active taskx-hareket.path
+stat arsiv/hareket.json
+```
+
+Hüseyin Cengiz sonraki olayda dosyanın değiştiğini doğrular.
+`TQ_HAREKET` değişkeni bu dosyanın kapsayıcıdaki yoludur.
+Geçmiş okunamazsa eski takvim yalnız hâlen bitmiş görevleri gösterir.
 
 Plane'in açık API'si arşivdeki görevleri vermez. Bu yüzden arşiv ayrı bir dosyadan okunur. Görev arşivledikten sonra `b3d` üzerinde şu komutu çalıştırın:
 
@@ -322,14 +354,14 @@ Plane'in açık API'si arşivdeki görevleri vermez. Bu yüzden arşiv ayrı bir
 sh /opt/mo-temporal/taskx/arsiv_disa.sh
 ```
 
-Betik zamanlanmaz. Betiği çalıştırmazsanız yeni arşivlenen görevler takvimde görünmez.
+Betik zamanlanmaz. Bu ayrı kayıt, saatlik geçmişi ve eski takvimi besler.
 
 Proje sahibi 25 Aralık 2026 Cuma günü bir karar verdi. Plane'de görev arşivleyen ajan betiği aynı işte çalıştırır. Örneğin ajan 10 görevi arşivler. Ajan sonra betiği çalıştırır ve kayıt sayısını raporuna yazar.
 
 Sayfayı kurmak için `b3d` üzerinde şu komutu çalıştırın:
 
 ```bash
-cd /opt/mo-temporal && docker compose up -d --build taskx
+cd /opt/mo-temporal && docker compose up -d --no-deps --build taskx
 ```
 
 ## Testler
@@ -340,3 +372,16 @@ python -I -m unittest discover -s tests
 ```
 
 Testler Temporal'ın yerel deneme sunucusunu kullanır. Bu sunucu ilk koşuda indirilir.
+
+TaskX tarayıcı testi için Playwright ve tarayıcıları gerekir.
+`TASKX_URL` değişkenine deneme adresini yazın.
+Takvimde bugün için görev kaydı bulunmalıdır.
+Test sayfayı yalnız okur. Test 320 pikselden başlayarak yedi ekran genişliğini dener.
+
+```sh
+cd sunucu/temporal
+for motor in chromium firefox webkit
+do
+    node tests/taskx_tarayici.mjs "$TASKX_URL" "$motor" || exit 1
+done
+```
