@@ -21,14 +21,16 @@ import taskx
 
 class Gorunum(unittest.TestCase):
     def test_motion_tokens_and_keyboard_indicator(self):
-        css = taskx.GORUNUM_CSS
+        css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode()
         self.assertRegex(taskx.CSS, r"--egri:\s*cubic-bezier\(\.65, 0, \.35, 1\)")
         self.assertRegex(taskx.CSS, r"--sure-cekme:\s*[1-9]\d*ms")
         self.assertIn("--gx-hareket: var(--sure-cekme) var(--egri)", css)
         self.assertRegex(
             css, r"prefers-reduced-motion: reduce\)[^{]*\{[^}]*--gx-hareket: 1ms"
         )
-        transitions = re.findall(r"\btransition(?:-[\w-]+)?\s*:\s*([^;}]+)", css)
+        # A feature query is not a declaration. Check the rules inside it too.
+        rules = re.sub(r"@supports[^{]*\{", "{", css)
+        transitions = re.findall(r"\btransition(?:-[\w-]+)?\s*:\s*([^;}]+)", rules)
         self.assertTrue(transitions)
         for transition in transitions:
             for item in transition.split(","):
