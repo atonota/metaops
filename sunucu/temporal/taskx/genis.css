@@ -25,7 +25,7 @@
     #gx [role=tab] { color: var(--gx-acik); }
     #gx [role=tab][aria-selected=true] { background: var(--gx-nane); color: var(--gx-basilan); --gx-odak: var(--gx-marka); }
     #gx [role=tab]:hover:not([aria-selected=true]) { background: var(--gx-marka); color: var(--yuzey-kart); }
-    #gx .gx-arac { padding-top: var(--gx-ic); }
+    #gx .gx-arac { margin-top: var(--gx-ic); }
     #gx #gx-bilgi { margin-top: var(--bosluk-2); }
     #gx [data-bos-gunler]:not(:focus) { display: none; }
     #gx .gx-gun-baslik [data-ilk] { display: inline-flex; }
@@ -55,7 +55,11 @@
     #gx .gx-pano .gx-sutun { display: block; }
     #gx .gx-pano-sec:not(:focus-within) { display: none; }
     #gx .gx-pano .gx-kayit { padding: var(--gx-ic); }
-    #gx .gx-pano .gx-sutun h3 { margin-bottom: var(--bosluk-1); }
+    /* Dar sütunda iki satırlı başlıklar ilk kartları aynı hizada tutar. */
+    #gx .gx-pano .gx-sutun h3 {
+      min-height: calc(2 * var(--gx-sutun-baslik) * var(--gx-satir) + 2 * var(--gx-aralik));
+      margin-bottom: var(--bosluk-1); padding-inline: 0;
+    }
     #gx .gx-pano .gx-sutun h3 ~ p { color: var(--soluk); }
     #gx .gx-sutun .gx-kayit + .gx-kayit { margin-top: var(--bosluk-1); }
 
@@ -81,6 +85,7 @@
 
   /* Üç sayının etiketiyle birlikte sığdığı hücrelerde tek satır yeterli. */
   @container (min-width: 78rem) {
+    #gx .gx-pano .gx-sutun h3 { min-height: var(--boy-dokunma); padding-inline: var(--gx-aralik); }
     #gx .gx-gunler [data-gun] {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start;
       column-gap: calc(var(--gx-aralik) / 2);
@@ -93,13 +98,20 @@
 
   @container (min-width: 65rem) {
     #gx #gx-ac:not(:focus) { display: none; }
-    #gx #gx-filtreler { display: flex; width: auto; order: 0; }
-    #gx-filtreler details, #gx-filtreler details[open] { position: relative; flex: 0 0 auto; }
+    #gx .gx-arac { flex-wrap: nowrap; gap: var(--bosluk-1); }
+    #gx #gx-arama { flex: 1 2 var(--gx-genis-arama); min-width: var(--gx-arama); max-width: var(--gx-genis-arama); }
+    /* Seçim sayıları büyüyünce önce arama alanı daralır. */
+    #gx #gx-filtreler { display: flex; flex-wrap: nowrap; flex: 1 0 auto; width: auto; order: 0; }
+    #gx-filtreler details { position: relative; flex: 1 1 auto; min-width: min-content; }
+    #gx-filtreler details + details { --gx-filtre-ayrac: ""; }
+    #gx-filtreler summary { justify-content: center; gap: var(--bosluk-1); }
+    .gx-tek-filtre #gx-filtreler summary { justify-content: space-between; }
     #gx-filtreler .gx-secimler {
-      position: absolute; inset-inline-start: 0; top: calc(100% + var(--gx-aralik)); z-index: 2;
-      width: var(--gx-secenek); box-shadow: var(--gx-golge); border: var(--gx-cizgi);
+      position: absolute; inset-inline-start: 0; top: 100%; z-index: var(--gx-filtre-kat);
+      margin-inline-start: 0; width: var(--gx-secenek); padding: var(--bosluk-1);
+      background: var(--yuzey-kart); box-shadow: var(--gx-golge);
     }
     #gx-filtreler details:nth-last-child(-n+2) .gx-secimler { inset-inline-start: auto; inset-inline-end: 0; }
-    #gx #gx-arama { max-width: var(--gx-genis-arama); }
+    #gx-adet { flex: none; }
   }
 }
