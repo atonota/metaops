@@ -70,37 +70,28 @@ const options = Object.fromEntries(Object.keys(filters).map(key => [
 const formatFilterCount = new Intl.NumberFormat('tr-TR', {useGrouping: false}).format;
 const queueProducts = new Set(data.urunler || options.proje);
 options.proje = [...new Set([...options.proje, ...queueProducts])].sort(tr.compare);
-let state = {
-  page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
-  pivotRow: 'proje', pivotCol: 'durum', pivotCell: null,
-  lane: null, sorts: {}, offsets: {}, laneLimits: {}, from: 'ay', openMonth: null, fromOverview: false
-};
+function initialState() {
+  return {
+    page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
+    pivotRow: 'proje', pivotCol: 'durum', pivotCell: null,
+    lane: null, sorts: {}, offsets: {}, laneLimits: {}, from: 'ay', openMonth: null,
+    fromOverview: false, ui: {}
+  };
+}
+let state = initialState();
 let visible = tasks;
 
 function save(push = false) {
-  history[push ? 'pushState' : 'replaceState']({gx: state}, '');
+  const params = taskParameters(state);
+  const search = '?' + params;
+  document.title = [params.get('task'), pages[state.page], 'TaskX'].filter(Boolean).join(' | ');
+  const action = push && search !== location.search ? 'pushState' : 'replaceState';
+  history[action]({gx: state}, '', '/' + search);
 }
 function restore() {
-  const last = history.state?.gx;
-  if (last && Object.hasOwn(pages, last.page) && Object.hasOwn(modes, last.mode)) {
-    const {offset = 0, offsets = {[last.page]: offset}, laneLimits = {}, ...saved} = last;
-    const sorts = saved.sorts || (saved.order ? {[saved.page]: {order: saved.order, reverse: saved.reverse}} : {});
-    state = {...state, ...saved, sorts, offsets, laneLimits};
-    if (state.day > today) state.day = today;
-    // Eski seçimlerde aynı kuyruk adı tüm ürünler için geçerliydi.
-    const savedQueues = state.selected.kuyruk || [];
-    if (savedQueues.length) {
-      const queues = new Set(savedQueues);
-      for (const {task, fields} of filterRows.values()) {
-        if (task.kuyruk && savedQueues.includes(task.kuyruk)) queues.add(fields.kuyruk);
-      }
-      state.selected.kuyruk = [...queues];
-    }
-    for (const key of Object.keys(filters)) {
-      state.selected[key] = (state.selected[key] || []).filter(value => options[key].includes(value));
-    }
-  }
+  state = stateFromParameters(new URLSearchParams(location.search), history.state?.gx);
 }
+
 function pageTabs() {
   return `<div role="tablist" aria-label="Görev görünümleri">${Object.entries(pages).map(([key, name]) =>
     `<button id="sekme-${key}" type="button" role="tab" data-sayfa="${key}" aria-controls="gx-${key}" aria-label="${name}" title="${name}">${icon(key)}</button>`

@@ -54,12 +54,12 @@ function prepareTaskDialog() {
   const dialog = el('gx-ayrinti');
   const content = dialog.querySelector('.gx-ayrinti-govde');
   let opener;
-  function closeTask() {
+  function closeTask(restoreFocus = true) {
     if (!dialog.open) return;
     dialog.removeAttribute('data-acik');
     dialog.inert = true;
     dialog.close();
-    if (opener?.isConnected) opener.focus({preventScroll: true});
+    if (restoreFocus && opener?.isConnected) opener.focus({preventScroll: true});
     opener = null;
     // Yalnız görsel içeriği geçiş sonuna kadar tut. Yeni açılan görevi silme.
     const heading = content.firstElementChild;
@@ -69,25 +69,30 @@ function prepareTaskDialog() {
       content.replaceChildren();
     });
   }
-  el('gx-ayrinti-kapat').addEventListener('click', closeTask);
+  function dismiss() {
+    closeTask();
+    changeUI({task: '', taskProduct: ''});
+  }
+  el('gx-ayrinti-kapat').addEventListener('click', dismiss);
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    closeTask();
+    dismiss();
   });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right ||
-        event.clientY < box.top || event.clientY > box.bottom) closeTask();
+        event.clientY < box.top || event.clientY > box.bottom) dismiss();
   });
-  return button => {
-    const task = visible.find(t => String(t.kimlik) === button.dataset.gorev &&
-      String(t.proje ?? '') === button.dataset.gorevUrun);
-    if (!task || dialog.open) return;
+  function openTask(task, button, note = '') {
+    if (dialog.open) return;
     opener = button;
-    opener.focus({preventScroll: true});
+    opener?.focus({preventScroll: true});
     el('gx-ayrinti-kod').textContent = task.kimlik;
-    content.innerHTML = `<h2 id="gx-ayrinti-baslik">${esc(task.baslik || 'Görev adı yok')}</h2>${taskInfo(task)}`;
+    const notice = note ? `<p class="gx-uyari" id="gx-ayrinti-uyari">${esc(note)}</p>` : '';
+    content.innerHTML = `<h2 id="gx-ayrinti-baslik">${esc(task.baslik || 'Görev adı yok')}</h2>${notice}${taskInfo(task)}`;
+    if (note) dialog.setAttribute('aria-describedby', 'gx-ayrinti-uyari');
+    else dialog.removeAttribute('aria-describedby');
     dialog.inert = false;
     dialog.showModal();
     el('gx-ayrinti-kapat').focus({preventScroll: true});
@@ -95,7 +100,8 @@ function prepareTaskDialog() {
     // Geçişin başlangıç konumunu tarayıcıya hesaplat.
     dialog.getBoundingClientRect();
     dialog.setAttribute('data-acik', '');
-  };
+  }
+  return {open: openTask, close: closeTask};
 }
 function sorting() {
   return state.sorts[state.page] || {order: 'kimlik', reverse: false};
@@ -104,7 +110,7 @@ function sorting() {
 function table(rows) {
   const {order, reverse} = sorting();
   const columns = {kimlik: 'Görev', proje: 'Ürün', durum: 'Şu anki durum', seviye: 'Seviye', hesap: 'Hesap', eklenen: 'Eklendi'};
-  const size = 30;
+  const size = taskPageSize;
   const sorted = rows.slice().sort((a, b) => {
     const compare = tr.compare(values(a, order), values(b, order)) || tr.compare(a.kimlik, b.kimlik);
     return reverse ? -compare : compare;
@@ -134,7 +140,7 @@ function table(rows) {
     <button type="button" data-liste="${size}" ${max === rows.length ? 'disabled' : ''}>Sonraki</button></div>`;
   return `<div class="gx-liste-baslik">
     <div class="gx-sira" role="group" aria-label="Sıralama">
-      <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="false">
+      <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="${state.ui.sortMenu === 'open'}">
         Sırala <span>${columns[order]}</span></button>
       <button type="button" data-sira-yon="${order}" title="${flip}" aria-description="${flip}">
         ${icon(direction)}${reverse ? 'Azalan' : 'Artan'}</button>
@@ -178,7 +184,7 @@ function board() {
   const cards = Object.entries(cols).map(([key, label]) => {
     const rows = groups[key];
     const saved = state.laneLimits[key];
-    const limit = Math.min(rows.length, Number.isSafeInteger(saved) && saved > 10 ? saved : 10);
+    const limit = Math.min(rows.length, Number.isSafeInteger(saved) && saved > firstLaneSize ? saved : firstLaneSize);
     state.laneLimits[key] = limit;
     const list = rows.slice(0, limit).map(t => taskCard(t, true)).join('');
     const more = rows.length > limit ? `<button type="button" data-devam="${key}">Daha fazla göster</button>` : '';
@@ -220,7 +226,7 @@ function overview() {
       ${summary ? `<div class="gx-ozet">${summary}</div>` : ''}
     </section>
     ${products ? `<section class="gx-urun-ozeti" aria-labelledby="gx-urun-baslik">
-      <h2 id="gx-urun-baslik">Ürüne göre açık görevler</h2>
+      <h2 id="gx-urun-baslik">Ürünlere göre görevler</h2>
       <div class="gx-urun-listesi">${products}</div>
     </section>` : ''}
     ${filtered ? '<p class="gx-aciklama">Tüm ürün ayrıntılarını görmek için görev filtrelerini temizleyin.</p>' : ''}`;

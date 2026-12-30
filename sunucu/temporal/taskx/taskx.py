@@ -779,19 +779,19 @@ def _gorunum_dosyasi(ad):
 
 # The shared controls and optional view loader use one private scope and CSP hash.
 GORUNUM_JS = "(function () {\n" + "\n".join(
-    _gorunum_dosyasi(ad) for ad in ("gorunum.js", "takvim.js", "gorevler.js", "uyarlama.js", "gezinme.js")
+    _gorunum_dosyasi(ad) for ad in ("gorunum.js", "urls.js", "takvim.js", "gorevler.js", "uyarlama.js", "gezinme.js")
 ) + "\n})();"
 GORUNUM_CSS = _gorunum_dosyasi("gorunum.css") + _gorunum_dosyasi("duzen.css")
 
 
-def _surumlu_dosya(ad):
+def _surumlu_dosya(ad, public_name=None):
     veri = _gorunum_dosyasi(ad).encode("utf-8")
     kok, uzanti = ad.rsplit(".", 1)
     ozet = hashlib.sha256(veri).hexdigest()[:16]
-    return f"/static/{kok}-{ozet}.{uzanti}", veri
+    return f"/static/{public_name or kok}-{ozet}.{uzanti}", veri
 
 
-GENIS_YOL, GENIS_CSS = _surumlu_dosya("genis.css")
+GENIS_YOL, GENIS_CSS = _surumlu_dosya("genis.css", "wide")
 PIVOT_JS_YOL, PIVOT_JS = _surumlu_dosya("pivot.js")
 PIVOT_CSS_YOL, PIVOT_CSS = _surumlu_dosya("pivot.css")
 EK_DOSYALAR = {
@@ -1588,12 +1588,13 @@ def _seviye(s, simdi, duzey, okundu=True):
         liste = '<ul class="liste">%s</ul>' % "".join(
             _gorev_satiri(g, simdi) for d, _ in ic for g in s["gorevler"] if g["durum"] == d[0])
         if grup[0] == "bitti" and toplam < s["toplam"]:
-            icerik.append('<details class="bitenler"><summary>%s<span class="ok">%s</span></summary>%s</details>'
+            icerik.append('<details class="bitenler" data-detail="completed"><summary>%s<span class="ok">%s</span></summary>%s</details>'
                           % (baslik, ikon("caret-down"), liste))
         else:
             icerik.append(baslik + liste)
     baslik = '<span><b class="odak-ad">%s</b> <span class="soluk">%s</span></span>' % (_e(ad), _e(aciklama))
-    return '<details class="seviye">%s<div class="icerik">%s</div></details>' % (
+    return '<details class="seviye" data-detail="level-%s">%s<div class="icerik">%s</div></details>' % (
+        s["ad"] or "none",
         _kapali_kart(baslik, s["sayilar"], s["toplam"], s["yuzde"], okundu), "".join(icerik))
 
 
@@ -1806,6 +1807,12 @@ def _yayin_maddesi(item, active, pull):
             "hesap": (active or {}).get("hesap"), "basladi": (active or {}).get("basladi")}
 
 
+RELEASE_DETAILS = {
+    "kabul": "accepted", "inceleme": "in-review", "bekliyor": "awaiting-merge",
+    "sirada": "queued", "engelli": "blocked", "bilinmiyor": "unverified", "iptal": "cancelled",
+}
+
+
 def _yayin_html(rows, now):
     counts = _sayilar(rows)
     n = counts.get("kabul", 0)
@@ -1819,9 +1826,9 @@ def _yayin_html(rows, now):
             if state[0] == "calisiyor":
                 html.append('<div class="acik-durum">%s<ul class="liste">%s</ul></div>' % (row, tasks))
             else:
-                html.append('<details class="seviye"><summary>%s<span class="ok">%s</span></summary>'
+                html.append('<details class="seviye" data-detail="release-%s"><summary>%s<span class="ok">%s</span></summary>'
                             '<div class="icerik"><ul class="liste">%s</ul></div></details>'
-                            % (row, ikon("caret-down"), tasks))
+                            % (RELEASE_DETAILS[state[0]], row, ikon("caret-down"), tasks))
         html.append("</div>")
     html.append('</div><p class="soluk">Kod ana dala girince kabul testlerini ayrıca doğrularız. '
                 "GitHub verileri beş dakikada bir yenilenir.</p>")
@@ -2014,6 +2021,18 @@ def _takip_basligi(simdi):
     )
 
 
+SECTION_NAMES = {"genel": "overview", "kuyruk": "queues"}
+
+
+def _basic_section(query):
+    params = urllib.parse.parse_qs(query, keep_blank_values=True)
+    if "view" not in params:
+        return next((key for key in SECTION_NAMES if params.get("gorunum") == [key]), None)
+    if params.get("format") == ["basic"]:
+        return next((key for key, name in SECTION_NAMES.items() if params["view"] == [name]), None)
+    return None
+
+
 class Bolumler:
     """Keep optional sections of the same read-only page together during refresh."""
 
@@ -2030,9 +2049,9 @@ class Bolumler:
             ozet.update(ad.encode("ascii"))
             ozet.update(icerik)
         anahtar = ozet.hexdigest()[:32]
-        yollar = {ad: f"/bolum/{anahtar}/{ad}.json" for ad in veri}
+        yollar = {ad: f"/sections/{SECTION_NAMES[ad]}.json?version={anahtar}" for ad in veri}
         with self.kilit:
-            self.kayitlar[anahtar] = {yollar[ad]: icerik for ad, icerik in veri.items()}
+            self.kayitlar[anahtar] = {SECTION_NAMES[ad]: icerik for ad, icerik in veri.items()}
             self.son = bilgi, veri
             self.kayitlar.move_to_end(anahtar)
             while len(self.kayitlar) > self.sinir:
@@ -2046,18 +2065,35 @@ class Bolumler:
             bilgi, veri = self.son
         if ad not in veri:
             return None
-        govde = '<p><a href="/">Takvime dön</a></p>' + bilgi
+        govde = '<p><a href="/?view=calendar">Takvime dön</a></p>' + bilgi
         return _iskelet(govde + "".join(json.loads(veri[ad]).values()))
 
     def oku(self, yol):
-        eslesme = re.fullmatch(r"/bolum/([a-f0-9]{32})/(?:genel|kuyruk)\.json", yol)
-        if not eslesme:
-            return None
+        eslesme = re.fullmatch(r"/sections/(overview|queues)\.json\?version=([a-f0-9]{32})", yol)
+        if eslesme:
+            ad, anahtar = eslesme.groups()
+        else:
+            eski = re.fullmatch(r"/bolum/([a-f0-9]{32})/(genel|kuyruk)\.json", yol)
+            if not eski:
+                return None
+            ad, anahtar = SECTION_NAMES[eski[2]], eski[1]
         with self.kilit:
-            return self.kayitlar.get(eslesme[1], {}).get(yol)
+            return self.kayitlar.get(anahtar, {}).get(ad)
 
 
 BOLUMLER = Bolumler()
+
+
+def _filter_options(projects):
+    """Keep configured account and queue links valid when their last task finishes."""
+    accounts, queues = set(), []
+    for project in projects:
+        queue = project.get("kuyruk") or {}
+        for index, server in enumerate(queue.get("sunucular") or [queue], 1):
+            queues.append(f'{project["ad"]} Kuyruk {index}')
+            status = (server or {}).get("durum") or {}
+            accounts.update(hesap_adi(item) for item in status.get("hesaplar") or [] if item)
+    return {"account": sorted(accounts), "queue": queues}
 
 
 def _takip_verisi(hareket, bolumler):
@@ -2111,7 +2147,7 @@ def plane_sayfa(ozet, simdi):
     ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)
     for sira, pr in enumerate(ozet["projeler"]):
         ad = _e(pr["ad"])
-        p.append('<section class="proje" aria-labelledby="proje-%s">' % ad)
+        p.append(f'<section class="proje" aria-labelledby="proje-{ad}" data-urun="{ad}">')
         if takip:
             if not pr["plane_okundu"]:
                 durum = "Plane verisi eksik."
@@ -2165,12 +2201,14 @@ def plane_sayfa(ozet, simdi):
             "genel": {"gx-toplam": toplam, "gx-urunler": "".join(p)},
             "kuyruk": {"gx-kuyruk": kuyruk_html},
         }, bilgi)
+        projects = ozet["projeler"]
+        tracking = dict(hareket, urunler=[pr["ad"] for pr in projects], filterOptions=_filter_options(projects))
         p = ana_sayfa
         p.append(
-            '<noscript><ul><li><a href="/?gorunum=genel">Genel bakış</a></li>'
-            '<li><a href="/?gorunum=kuyruk">Kuyruklar</a></li></ul></noscript>'
+            '<noscript><ul><li><a href="/?view=overview&amp;format=basic">Genel bakış</a></li>'
+            '<li><a href="/?view=queues&amp;format=basic">Kuyruklar</a></li></ul></noscript>'
             '<script type="application/json" id="gx-veri">%s</script></div>'
-            % _takip_verisi(dict(hareket, urunler=[pr["ad"] for pr in ozet["projeler"]]), bolumler)
+            % _takip_verisi(tracking, bolumler)
         )
     return _iskelet("".join(p), takip=takip)
 
@@ -2704,6 +2742,8 @@ class Isleyici(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tur)
         self.send_header("Cache-Control", onbellek)
         self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         if tur.startswith(("text/html", "text/css", "text/javascript", "application/json")):
             veri, kod = aktar(veri, self.headers.get("Accept-Encoding", ""))
@@ -2733,8 +2773,8 @@ class Isleyici(BaseHTTPRequestHandler):
             veri, tur = EK_DOSYALAR[istek.path]
             self._gonder(veri, tur + "; charset=utf-8", "public, max-age=31536000, immutable")
             return
-        if istek.path.startswith("/bolum/"):
-            veri = BOLUMLER.oku(istek.path)
+        if istek.path.startswith(("/sections/", "/bolum/")):
+            veri = BOLUMLER.oku(self.path)
             if veri is None:
                 self._bulunamadi()
             else:
@@ -2757,8 +2797,9 @@ class Isleyici(BaseHTTPRequestHandler):
         try:
             if os.environ.get("TQ_KUYRUKLAR"):
                 govde = _SAYFA.al() if os.environ.get("TQ_HIZ_DB") else plane_govdesi(simdi)
-                if istek.query in ("gorunum=genel", "gorunum=kuyruk") and 'id="gx-veri"' in govde:
-                    govde = BOLUMLER.yalin(istek.query.split("=")[1]) or govde
+                section = _basic_section(istek.query)
+                if section and 'id="gx-veri"' in govde:
+                    govde = BOLUMLER.yalin(section) or govde
             else:
                 d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
                 govde = sayfa(d, _basliklar(), _github_oku(), simdi, sureler=_sureleri_oku())

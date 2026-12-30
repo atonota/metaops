@@ -23,15 +23,21 @@ export function pivotData(tasks, row, col, values, compare) {
   return {rows: labels(cells), cols: labels(cells.get('')), cells, total: seen.size};
 }
 
-function preparePanel(panel, filters, icon) {
+function setAxis(group, open, changeUI) {
+  group.open = open;
+  changeUI({pivotMenu: open ? group.dataset.axis : ''});
+}
+
+function preparePanel(panel, filters, icon, changeUI) {
   const closeOthers = event => {
+    if (panel.hidden) return;
     for (const group of panel.querySelectorAll('details[open]')) {
-      if (!group.contains(event.target)) group.open = false;
+      if (!group.contains(event.target)) setAxis(group, false, changeUI);
     }
   };
   document.addEventListener('click', closeOthers, true);
   document.addEventListener('focusin', closeOthers);
-  const axis = (name, label) => `<details>
+  const axis = (name, label) => `<details data-axis="${name === 'row' ? 'row' : 'column'}">
     <summary id="gx-pivot-${name}" aria-keyshortcuts="ArrowDown"><span>${label}<b></b></span>${icon('asagi')}</summary>
     <div class="gx-secimler" role="radiogroup" aria-label="${label}">
       ${Object.entries(filters).map(([key, title]) => `<label>
@@ -58,17 +64,25 @@ function preparePanel(panel, filters, icon) {
     </div>
     <section id="gx-pivot-detail" aria-labelledby="gx-pivot-heading" hidden></section>`;
 
-  panel.querySelector('.gx-pivot-axes').addEventListener('keydown', event => {
+  const controls = panel.querySelector('.gx-pivot-axes');
+  controls.addEventListener('click', event => {
+    const summary = event.target.closest('summary');
+    if (!summary) return;
+    event.preventDefault();
+    const group = summary.closest('details');
+    setAxis(group, !group.open, changeUI);
+  });
+  controls.addEventListener('keydown', event => {
     const group = event.target.closest('details');
     if (!group) return;
     if (event.key === 'ArrowDown' && event.target.matches('summary')) {
       event.preventDefault();
       closeOthers(event);
-      group.open = true;
+      setAxis(group, true, changeUI);
       group.querySelector('input:checked').focus();
     } else if (group.open && (event.key === 'Escape' || (event.key === 'Enter' && event.target.matches('input')))) {
       event.preventDefault();
-      closeAxis(group);
+      closeAxis(group, changeUI);
     }
   });
 
@@ -177,7 +191,7 @@ function showDetail(context, matrix, origin, moveFocus) {
   more.onclick = () => {
     selected.limit = list.childElementCount + batch;
     append(selected.limit);
-    save();
+    save(true);
   };
   if (moveFocus) {
     const heading = detail.querySelector('h3');
@@ -186,18 +200,21 @@ function showDetail(context, matrix, origin, moveFocus) {
   }
 }
 
-function closeAxis(group) {
-  group.open = false;
+function closeAxis(group, changeUI) {
+  setAxis(group, false, changeUI);
   group.querySelector('summary').focus();
 }
 
 export function renderPivot(context) {
-  const {panel, visible, filters, values, state, update, save, tr, esc, icon} = context;
-  if (!panel.querySelector('#gx-pivot-table')) preparePanel(panel, filters, icon);
+  const {panel, visible, filters, values, state, update, save, changeUI, tr, esc, icon} = context;
+  if (!panel.querySelector('#gx-pivot-table')) preparePanel(panel, filters, icon, changeUI);
   const row = state.pivotRow;
   const col = state.pivotCol;
   const matrix = pivotData(visible, row, col, values, tr.compare);
   const controls = panel.querySelector('.gx-pivot-axes');
+  for (const group of controls.querySelectorAll('[data-axis]')) {
+    group.open = state.ui.pivotMenu === group.dataset.axis;
+  }
   for (const [name, key, other] of [['row', row, col], ['col', col, row]]) {
     controls.querySelector(`#gx-pivot-${name} b`).textContent = filters[key];
     for (const option of controls.querySelectorAll(`[name="pivot-${name}"]`)) {
@@ -214,21 +231,27 @@ export function renderPivot(context) {
   else table.replaceChildren();
   showDetail(context, matrix, null, false);
 
-  const swap = () => update({pivotRow: col, pivotCol: row, pivotCell: null}, null, false);
+  const swap = () => update({pivotRow: col, pivotCol: row, pivotCell: null});
+  let clickedLabel;
   controls.onchange = event => {
     const {name, value} = event.target;
     if (event.target.disabled || value === row || value === col) return;
     const field = name === 'pivot-row' ? 'pivotRow' : 'pivotCol';
-    update({[field]: value, pivotCell: null}, null, false);
+    // Seçim değiştiğinde menünün kapanışını aynı geçmiş kaydına yaz.
+    const group = clickedLabel?.control === event.target ? clickedLabel.closest('details') : null;
+    if (group) delete state.ui.pivotMenu;
+    clickedLabel = null;
+    update({[field]: value, pivotCell: null});
+    group?.querySelector('summary').focus();
   };
   // Etikete dokununca tarayıcı, bağlı girişe de bir tıklama gönderir.
   // Ok tuşlarıyla gezerken seçenekler açık kalır.
-  let clickedLabel;
   controls.onclick = event => {
     if (event.target.closest('#gx-pivot-swap')) return swap();
     if (event.detail) clickedLabel = event.target.closest('label');
-    if (clickedLabel?.control === event.target) {
-      closeAxis(clickedLabel.closest('details'));
+    // Aynı seçenek ikinci kez seçilirse tarayıcı change olayı göndermez.
+    if (clickedLabel?.control === event.target && (event.target.value === row || event.target.value === col)) {
+      closeAxis(clickedLabel.closest('details'), changeUI);
       clickedLabel = null;
     }
   };
@@ -238,7 +261,7 @@ export function renderPivot(context) {
     const opening = origin && origin.getAttribute('aria-expanded') === 'false';
     state.pivotCell = opening ? {row: origin.dataset.pivotRow, col: origin.dataset.pivotCol} : null;
     showDetail(context, matrix, origin, true);
-    save();
+    save(true);
   };
   return matrix.total;
 }

@@ -192,7 +192,7 @@ export async function yenileme(page, url) {
 export async function dagitim(page, url) {
   const traffic = [];
   page.on('request', req => traffic.push(new URL(req.url()).pathname));
-  const wide = () => traffic.filter(u => u.startsWith('/static/genis-')).length;
+  const wide = () => traffic.filter(u => u.startsWith('/static/wide-')).length;
   const sections = name => traffic.filter(u => u.endsWith('/' + name + '.json')).length;
   const el = s => page.locator(s);
   const resize = async (width, height) => {
@@ -205,7 +205,7 @@ export async function dagitim(page, url) {
   await page.evaluate(() => document.fonts.ready);
   const stamp = await el('#gx-veri').evaluate(e => JSON.parse(e.textContent));
   assert.equal(wide(), 0);
-  assert.equal(traffic.filter(u => u.startsWith('/bolum/')).length, 0);
+  assert.equal(traffic.filter(u => u.startsWith('/sections/')).length, 0);
   assert.equal(traffic.some(u => u.includes('echarts')), false);
   assert.ok(stamp.pivotJs && stamp.pivotCss);
   assert.ok(!traffic.includes(stamp.pivotJs) && !traffic.includes(stamp.pivotCss));
@@ -221,7 +221,7 @@ export async function dagitim(page, url) {
   const sheet = await loaded;
   assert.ok(sheet.ok());
   assert.match(sheet.headers()['content-type'], /text\/css/);
-  await page.waitForFunction(() => [...document.styleSheets].some(s => s.href?.includes('/static/genis-')));
+  await page.waitForFunction(() => [...document.styleSheets].some(s => s.href?.includes('/static/wide-')));
   for (const size of [[1025,545], [390,844], [1366,850], [320,760]]) {
     await resize(...size);
     assert.equal(await input.inputValue(), query);
@@ -242,17 +242,21 @@ export async function dagitim(page, url) {
   await option.uncheck();
   await option.press('Escape');
   await page.keyboard.press('Escape');
+  assert.equal(await el('#gx-ac').getAttribute('aria-expanded'), 'false');
+  assert.equal(new URL(page.url()).searchParams.has('panel'), false);
+  assert.equal(new URL(page.url()).searchParams.has('filter'), false);
+  await group.waitFor({state: 'hidden'});
   assert.ok(await group.isHidden());
   await resize(320, 760);
   await el('#sekme-genel').click();
-  assert.equal(sections('genel'), 0);
+  assert.equal(sections('overview'), 0);
   await el('#sekme-takvim').click();
   await input.fill('');
-  const blocked = '**/bolum/*/genel.json';
+  const blocked = '**/sections/overview.json?version=*';
   await page.route(blocked, route => route.fulfill({status:503, body:''}), {times:1});
   await el('#sekme-genel').click();
   await el('[data-yeniden=genel]').waitFor();
-  assert.equal(sections('kuyruk'), 0);
+  assert.equal(sections('queues'), 0);
   const product = el('[data-urun-listesi]').first();
   let releaseOverview;
   const ready = new Promise(resolve => {releaseOverview = resolve;});
@@ -267,10 +271,10 @@ export async function dagitim(page, url) {
   await el('#gx-genel[data-yuklendi]').waitFor();
   assert.ok(await product.evaluate(e => document.activeElement === e));
   assert.ok(await el('#gx-urunler section.proje').count());
-  assert.equal(sections('genel'), 2);
+  assert.equal(sections('overview'), 2);
   let release;
   const gate = new Promise(resolve => {release = resolve;});
-  await page.route('**/bolum/*/kuyruk.json', async route => {
+  await page.route('**/sections/queues.json?version=*', async route => {
     await gate;
     await route.continue();
   });
@@ -286,8 +290,8 @@ export async function dagitim(page, url) {
   await el('#sekme-genel').click();
   await el('#sekme-kuyruk').click();
   assert.ok(await el('#gx-kuyruk [data-urun]').count());
-  assert.equal(sections('kuyruk'), 1);
-  assert.equal(sections('genel'), 2);
+  assert.equal(sections('queues'), 1);
+  assert.equal(sections('overview'), 2);
   await resize(1366, 850);
   await el('#sekme-kanban').click();
   const card = el('#gx-kanban [data-grup]:has(.gx-kayit)').last().locator('.gx-kayit').first();
@@ -1078,6 +1082,194 @@ export async function filtre(page, url, save = async () => {}) {
   await activate(loc('#gx-temizle'));
 }
 
+// Serve two snapshots in the test tab only. The second one has no active work.
+export async function changedTasks(page, url, save = async () => {}) {
+  const el = selector => page.locator(selector);
+  const query = () => new URL(page.url()).searchParams;
+  const original = await page.request.get(url);
+  const html = await original.text();
+  const marker = /(<script type="application\/json" id="gx-veri">)(.+?)(<\/script>)/s;
+  const data = JSON.parse(html.match(marker)[2]);
+  const task = data.gorevler[0];
+  const other = data.gorevler.find(t => t.kimlik !== task.kimlik);
+  assert.ok(other);
+  task.durum = 'engelli';
+  task.plane_durum = 'Engelli';
+  task.hesap = 'Claude 01';
+  task.kuyruk = 'Kuyruk 1';
+  const queue = task.proje + ' Queue 1';
+  data.filterOptions = {account:[task.hesap], queue:[task.proje + ' ' + task.kuyruk]};
+  data.gorevler = [task, {...other, durum:'sirada', hesap:'', kuyruk:''}];
+  const root = new URL('/', url);
+  const matches = u => u.origin === root.origin && u.pathname === root.pathname;
+  const fixture = route => route.fulfill({
+    status:200, contentType:'text/html; charset=utf-8',
+    body:html.replace(marker, (_, start, json, end) =>
+      start + JSON.stringify(data).replaceAll('<', '\\u003c') + end),
+  });
+  await page.route(matches, fixture);
+  try {
+    const links = [];
+    for (const [key, value] of [['account',task.hesap], ['queue',queue], ['status','blocked']]) {
+      await page.goto(root.href + '?' + new URLSearchParams({view:'list', [key]:value}));
+      assert.equal(await el('#gx-liste [data-gorev]').count(), 1);
+      links.push([key, value, page.url()]);
+    }
+    await el('#gx-liste [data-gorev]').click();
+    const href = page.url();
+    Object.assign(task, {durum:'sirada', plane_durum:'Todo', hesap:'', kuyruk:''});
+    await page.goto(href);
+    await el('#gx-ayrinti[open]').waitFor();
+    assert.equal(await el('#gx-ayrinti-kod').textContent(), task.kimlik);
+    assert.match(await el('#gx-ayrinti').innerText(), /Bu görev seçili filtrelere uymuyor\./);
+    await save('changed');
+    await el('#gx-ayrinti-kapat').click();
+    assert.equal(query().get('status'), 'blocked');
+    for (const [key, value, link] of links) {
+      await page.goto(link);
+      assert.equal(query().get(key), value);
+      assert.equal(await el('#gx-liste [data-gorev]').count(), 0);
+      await save('empty-' + key);
+      await el('#gx-etiketler [data-kaldir]').click();
+      assert.equal(query().get(key), null);
+      assert.equal(await el('#gx-liste [data-gorev]').count(), 2);
+    }
+  } finally {
+    await page.unroute(matches, fixture);
+  }
+}
+
+export async function pivotHistory(page, url) {
+  const el = selector => page.locator(selector);
+  const menu = () => new URL(page.url()).searchParams.get('pivotMenu');
+  await page.goto(new URL('/?view=pivot&row=product&column=status', url).href);
+  for (const [axis, id] of [['row','row'], ['column','col']]) {
+    await el('#gx-pivot-' + id).click();
+    assert.equal(menu(), axis);
+    await el('[name="pivot-' + id + '"]:checked + span').click();
+    assert.equal(menu(), null);
+    await page.goBack();
+    const open = el('[data-axis=' + axis + '][open]');
+    await open.waitFor();
+    assert.equal(menu(), axis);
+    await page.goForward();
+    await open.waitFor({state:'detached'});
+    assert.equal(menu(), null);
+  }
+}
+
+// Open the copied address without relying on the original history entry.
+export async function addresses(page, url, save = async () => {}) {
+  const el = selector => page.locator(selector);
+  const params = () => new URL(page.url()).searchParams;
+  const check = expected => {
+    for (const [key, value] of Object.entries(expected)) {
+      assert.equal(params().get(key), value, key + ' ' + page.url());
+    }
+  };
+  const copy = async () => {
+    const href = page.url();
+    await page.goto('about:blank');
+    await page.goto(href);
+  };
+  await page.goto(url);
+  check({view:'calendar', period:'month'});
+  await el('[data-mod=hafta]').click();
+  check({period:'week'});
+  await el('[data-mod=gun]').click();
+  check({period:'day', returnPeriod:'week', metric:'completed'});
+  const date = params().get('date');
+  assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  await copy();
+  check({date, period:'day'});
+  assert.equal(await el('[data-mod=gun]').getAttribute('aria-pressed'), 'true');
+  await el('#sekme-liste').click();
+  check({view:'list', period:null, date:null});
+  const productFilter = el('[data-filtre=proje]');
+  if (await productFilter.isVisible()) {
+    await productFilter.locator('summary').click();
+    check({filter:'product'});
+    await el('#gx-liste h2').click({position:{x:15, y:10}});
+    check({filter:null});
+    await page.goBack();
+    await productFilter.locator('[data-filtre-panel][open]').waitFor();
+    check({filter:'product'});
+    await page.goForward();
+    await productFilter.locator('[data-filtre-panel]').waitFor({state:'hidden'});
+    check({filter:null});
+  }
+  const menu = el('#gx-liste .gx-sira-ac');
+  if (await menu.isVisible()) {
+    await menu.click();
+    check({sortMenu:'open'});
+  }
+  await el('#gx-liste [data-sirala=proje]').click();
+  check({sort:'product', direction:'asc', sortMenu:null});
+  const next = el('#gx-liste [data-liste="30"]');
+  if (await next.isVisible() && await next.isEnabled()) {
+    await next.click();
+    check({page:'2'});
+  }
+  const card = el('#gx-liste [data-gorev]:visible').first();
+  const task = await card.getAttribute('data-gorev');
+  const taskProduct = await card.getAttribute('data-gorev-urun');
+  await card.click();
+  check({task, taskProduct});
+  await page.goBack();
+  await el('#gx-ayrinti').waitFor({state:'hidden'});
+  check({task:null, taskProduct:null, view:'list'});
+  await page.goForward();
+  await el('#gx-ayrinti[open]').waitFor();
+  check({task, taskProduct});
+  await copy();
+  await el('#gx-ayrinti[open]').waitFor();
+  assert.equal(await el('#gx-ayrinti-kod').textContent(), task);
+  await save('task');
+  await el('#gx-ayrinti-kapat').click();
+  await el('#gx-ayrinti').waitFor({state:'hidden'});
+  check({task:null, taskProduct:null});
+  const query = 'İş & plan + #1';
+  await el('#gorev-ara').fill(query);
+  await page.waitForFunction(term => new URL(location.href).searchParams.get('search') === term, query);
+  await copy();
+  assert.equal(await el('#gorev-ara').inputValue(), query);
+  await page.goto(new URL('/?view=list&status=blocked&status=queued&status=blocked&bad=value', url).href);
+  assert.deepEqual(params().getAll('status'), ['blocked','queued']);
+  check({bad:null});
+  await el('#sekme-kanban').click();
+  check({view:'kanban'});
+  const lane = el('button[data-pano=engel]');
+  if (await lane.isVisible()) {
+    await lane.click();
+    check({lane:'blocked'});
+  }
+  await save('kanban');
+  await page.goto(new URL('/?view=pivot&row=product&column=status', url).href);
+  await el('#gx-pivot-table [data-pivot-row=""][data-pivot-col=""]').click();
+  check({row:'product', column:'status', rowValue:'all', columnValue:'all'});
+  await copy();
+  await el('#gx-pivot-detail [data-gorev]').first().waitFor();
+  await el('#sekme-genel').click();
+  check({view:'overview', row:null, column:null, rowValue:null, columnValue:null});
+  await el('#gx-toplam .hiz-gecmisi > summary').click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('details') === 'hours');
+  await copy();
+  await el('#gx-toplam .hiz-gecmisi[open]').waitFor();
+  await save('overview');
+  await el('#sekme-kuyruk').click();
+  check({view:'queues', details:null});
+  await el('#gx-kuyruk[data-yuklendi]').waitFor();
+  await el('#yenileme').click();
+  check({refresh:'paused'});
+  await page.reload();
+  assert.equal(await el('#yenileme').getAttribute('aria-pressed'), 'true');
+  await el('#yenileme').click();
+  check({refresh:null});
+  await page.goto(new URL('/?view=calendar&date=2026-02-31&task=invalid&filter=invalid&page=-2', url).href);
+  assert.notEqual(params().get('date'), '2026-02-31');
+  check({task:null, filter:null, page:null});
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [url, motor = 'chromium'] = process.argv.slice(2);
   assert.ok(url && ['chromium', 'firefox', 'webkit'].includes(motor));
@@ -1093,10 +1285,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await denetle(page);
       await pivot(page, url);
       await filtre(page, url);
+      await addresses(page, url);
       console.log(motor, width, 'pass');
       await page.close();
     }
     const hybrid = await browser.newPage({hasTouch: true});
+    await changedTasks(hybrid, url);
+    await pivotHistory(hybrid, url);
     await dagitim(hybrid, url);
     await hybrid.close();
     const mouse = await browser.newPage();

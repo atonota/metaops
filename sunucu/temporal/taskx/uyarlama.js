@@ -23,7 +23,7 @@ let pivotView;
 let pivotAttempt = 0;
 function renderPivotPanel(panel) {
   if (pivotView) {
-    const total = pivotView.renderPivot({panel, visible, filters, values, state, update, save, tr, esc, icon, taskCard});
+    const total = pivotView.renderPivot({panel, visible, filters, values, state, update, save, changeUI, tr, esc, icon, taskCard});
     const count = el('gx-adet');
     count.textContent = `${total} görev`;
     count.hidden = false;
@@ -38,7 +38,7 @@ async function loadPivot(panel) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   // Başarısız modül isteği tarayıcının önbelleğinde kalabilir.
-  const suffix = pivotAttempt ? '?yeniden=' + pivotAttempt : '';
+  const suffix = pivotAttempt ? '?retry=' + pivotAttempt : '';
   link.href = data.pivotCss + suffix;
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -72,7 +72,11 @@ async function loadPivot(panel) {
     clearTimeout(timer);
     panel.setAttribute('aria-busy', 'false');
   }
-  if (pivotView && state.page === 'pivot') renderPivotPanel(panel);
+  if (pivotView && state.page === 'pivot') {
+    renderPivotPanel(panel);
+    restoreTask(panel);
+    save();
+  }
 }
 
 // Section URLs point to the same snapshot as the calendar. An expired page
@@ -85,6 +89,37 @@ function applyProducts(name) {
     block.hidden = !included('proje', product);
   }
 }
+// Aynı seviyeyi farklı ürünlerde ayrı tut. Adresi yalnız bu sayfadaki alanlarla eşleştir.
+function syncDetails(panel, fromAddress) {
+  if (state.page !== 'genel' && state.page !== 'takvim') return;
+  if (state.page === 'genel' && !panel.dataset.yuklendi && !el('gx-urunler').hidden) return;
+  const requested = new Set(state.ui.details?.split(','));
+  const names = new Map();
+  const open = [];
+  for (const group of panel.querySelectorAll('details')) {
+    let name = group.dataset.detail;
+    if (group.matches('.gx-yardim, .gx-kod-notlari')) name = 'counts';
+    if (group.matches('.hiz-gecmisi')) name = 'hours';
+    if (group.matches('.gx-urun-detay')) name = 'product-' + group.closest('.proje').dataset.urun;
+    if (group.matches('.onceki')) name = 'previous';
+    if (!name) continue;
+    const parent = group.parentElement.closest('details');
+    if (names.has(parent)) name = names.get(parent) + '-' + name;
+    names.set(group, name);
+    const shown = !group.closest('[hidden]') && (!parent || parent.open);
+    const expanded = shown && (fromAddress ? requested.has(name) : group.open);
+    if (group.open !== expanded) group.open = expanded;
+    if (expanded) open.push(name);
+  }
+  const details = open.join(',');
+  if (fromAddress) {
+    if (details) state.ui.details = details;
+    else delete state.ui.details;
+  } else {
+    changeUI({details});
+  }
+}
+
 function watchHourScroll(panel) {
   const hint = panel.querySelector('.gx-saat-yon');
   if (!hint) return;
@@ -147,5 +182,9 @@ async function loadSection(name) {
   if (panel.dataset.yuklendi) {
     applyProducts(name);
     if (name === 'genel') watchHourScroll(panel);
+    if (state.page === name) {
+      syncDetails(panel, true);
+      save();
+    }
   }
 }

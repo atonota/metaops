@@ -108,6 +108,7 @@ class Dagitim(unittest.TestCase):
             patch.object(taskx._SAYFA, "al") as current,
         ):
             css, content = read(taskx.GENIS_YOL)
+            self.assertRegex(taskx.GENIS_YOL, r"^/static/wide-[0-9a-f]{16}\.css$")
             self.assertEqual(css.getheader("Content-Type"), "text/css; charset=utf-8")
             self.assertIn("immutable", css.getheader("Cache-Control"))
             self.assertEqual(content.encode(), taskx.GENIS_CSS)
@@ -135,15 +136,41 @@ class Dagitim(unittest.TestCase):
                     current.return_value = taskx.plane_sayfa(summary, now)
                 page, html = read("/")
                 self.assertIn("no-store", page.getheader("Cache-Control"))
-                self.assertIn('href="/?gorunum=genel"', html)
+                self.assertEqual(page.getheader("Referrer-Policy"), "no-referrer")
+                self.assertIn("noindex", page.getheader("X-Robots-Tag"))
+                self.assertIn('href="/?view=overview&amp;format=basic"', html)
+                self.assertIn('href="/?view=queues&amp;format=basic"', html)
+                self.assertNotIn('href="/?gorunum=', html)
+                self.assertEqual(read("/?view=list&status=blocked")[1], html)
+                self.assertEqual(read("/?view=overview")[1], html)
                 url = json.loads(
                     re.search(r'id="gx-veri">(.+?)</script>', html, re.DOTALL)[1]
                 )["bolumler"]["genel"]
                 api, body = read(url)
+                self.assertRegex(
+                    url, r"^/sections/overview\.json\?version=[a-f0-9]{32}$"
+                )
+                version = url.split("=")[1]
+                self.assertEqual(read(f"/bolum/{version}/genel.json")[1], body)
+                read(url + "&extra=1", 404)
+                read(url.replace("overview", "other"), 404)
                 self.assertIn("application/json", api.getheader("Content-Type"))
                 self.assertEqual(api.getheader("Cache-Control"), "no-store")
                 self.assertIn(name, json.loads(body)["gx-toplam"])
-                basic, content = read("/?gorunum=genel")
+                basic, content = read("/?view=overview&format=basic")
+                self.assertEqual(read("/?format=basic&view=overview")[1], content)
+                self.assertEqual(
+                    read("/?view=overview&format=basic&product=example")[1], content
+                )
+                self.assertEqual(read("/?gorunum=genel")[1], content)
+                self.assertEqual(
+                    read("/?product=example&format=basic&view=queues")[1],
+                    read("/?gorunum=kuyruk")[1],
+                )
+                self.assertEqual(read("/?view=list&format=basic")[1], html)
+                self.assertEqual(
+                    read("/?view=queues&format=basic")[1], read("/?gorunum=kuyruk")[1]
+                )
                 self.assertIn("text/html", basic.getheader("Content-Type"))
                 self.assertIn(name, content)
                 self.assertIn("Kayıt eski", content)
@@ -170,7 +197,7 @@ class Dagitim(unittest.TestCase):
         self.assertNotIn("Yalnız toplam", page)
         self.assertNotIn("Yalnız kuyruk", page)
         self.assertNotIn(taskx.LISTE_JS, page)
-        self.assertNotIn('<link rel="stylesheet" href="/static/genis', page)
+        self.assertNotIn('<link rel="stylesheet" href="/static/wide', page)
         self.assertIn("connect-src 'self'", taskx.CSP)
         data = json.loads(re.search(r'id="gx-veri">(.+?)</script>', page, re.DOTALL)[1])
         urls = data["bolumler"]
@@ -180,6 +207,9 @@ class Dagitim(unittest.TestCase):
         self.assertNotIn('<script src="/static/pivot-', page)
         self.assertNotIn('<link rel="stylesheet" href="/static/pivot-', page)
         self.assertEqual(set(urls), {"genel", "kuyruk"})
+        self.assertRegex(
+            urls["kuyruk"], r"^/sections/queues\.json\?version=[a-f0-9]{32}$"
+        )
         info = json.loads(taskx.BOLUMLER.oku(urls["genel"]))
         self.assertEqual(set(info), {"gx-toplam", "gx-urunler"})
         self.assertIn("Yalnız toplam", info["gx-toplam"])
@@ -188,6 +218,25 @@ class Dagitim(unittest.TestCase):
         self.assertNotIn("Yalnız toplam", other["gx-kuyruk"])
         self.assertIsNone(taskx.BOLUMLER.oku(urls["genel"] + "/extra"))
         self.assertIsNone(taskx.BOLUMLER.oku("/bolum/../taskx.py"))
+
+    def test_idle_accounts_and_queues_remain_valid_link_targets(self):
+        now = datetime.fromisoformat("2026-12-30T14:00:00+03:00")
+        summary = taskx.ilerleme_topla([], {}, {}, {})
+        summary["hareket"] = {"bugun": "2026-12-30", "gorevler": []}
+        project = summary["projeler"][0]
+        project["kuyruk"] = {
+            "sunucular": [
+                {"durum": {"hesaplar": ["01", "codex-02"]}},
+                {"durum": {"hesaplar": ["01"]}},
+            ]
+        }
+        with patch.object(taskx, "_kuyruk_bolumu", return_value=""):
+            page = taskx.plane_sayfa(summary, now)
+        data = json.loads(re.search(r'id="gx-veri">(.+?)</script>', page, re.DOTALL)[1])
+        options = data["filterOptions"]
+        self.assertEqual(options["account"], ["Claude 01", "Codex 02"])
+        for number in [1, 2]:
+            self.assertIn(f"{project['ad']} Kuyruk {number}", options["queue"])
 
     def test_sections_are_pinned_to_their_page_and_bounded(self):
         parts = taskx.Bolumler(sinir=2)

@@ -113,6 +113,14 @@ class Ekran(unittest.TestCase):
         yayin = next(p for p in self.ozet["projeler"] if p["ad"] == "idpass")["yayin"]
         self.assertEqual({g["durum"] for g in yayin}, {d[0] for d in taskx.YAYIN_DURUMLARI})
 
+    def test_cancelled_release_has_a_linkable_section(self):
+        product = next(p for p in self.ozet["projeler"] if p["ad"] == "idpass")
+        product["yayin"].append(taskx._yayin_maddesi(
+            {"yayin": "ID-TEST", "baslik": "Deneme", "durum": "Cancelled"}, None, {}))
+        section = bolum(taskx.plane_sayfa(self.ozet, SIMDI), "idpass")
+        self.assertIn('data-detail="release-cancelled"', section)
+        self.assertIn("ID-TEST", section)
+
     def test_overall_groups_add_up_to_the_total(self):
         gruplar = grup_sayilari(self.genel, "grup-baslik")
         self.assertEqual(gruplar, beklenen(self.ozet["sayilar"], GOREV_GRUBU))
@@ -131,15 +139,16 @@ class Ekran(unittest.TestCase):
     def test_closed_level_card_says_the_group_counts_in_text(self):
         for p in self.ozet["projeler"]:
             b = bolum(self.sayfa, p["ad"])
-            kartlar = b[b.index("Seviyelere göre görevler"):].split('<details class="seviye">')[1:]
+            kartlar = b[b.index("Seviyelere göre görevler"):].split('<details class="seviye" data-detail="level-')[1:]
             self.assertEqual(len(kartlar), len(p["seviyeler"]))
             for kart, s in zip(kartlar, p["seviyeler"]):
+                self.assertTrue(kart.startswith((s["ad"] or "none") + '">'))
                 gruplar = grup_sayilari(kart[:kart.index("</summary>")], "grup-kisa")
                 self.assertEqual(gruplar, beklenen(s["sayilar"], GOREV_GRUBU))
                 self.assertEqual(sum(gruplar.values()), s["toplam"])
 
     def test_open_level_lists_tasks_in_group_and_state_order(self):
-        kart = bolum(self.sayfa, "corecore").split('<details class="seviye">')[2]
+        kart = bolum(self.sayfa, "corecore").split('<details class="seviye" data-detail="level-')[2]
         self.assertEqual(re.findall(r'class="kimlik">([\w-]+)<', kart),
                          ["CC-07", "CC-08", "CC-06", "CC-05", "CC-02", "CC-01", "CC-04", "CC-03"])
         self.assertEqual(grup_sayilari(kart, "grup-baslik"), {"bitti": 2, "suruyor": 3, "bakilacak": 3})
@@ -210,10 +219,10 @@ class Ekran(unittest.TestCase):
             self.assertIn("[data-klavye] " + hedef, taskx.CSS)
 
     def test_finished_tasks_are_folded_when_the_level_has_other_groups(self):
-        kartlar = bolum(self.sayfa, "corecore").split('<details class="seviye">')
-        self.assertEqual(kartlar[2].count('<details class="bitenler">'), 1)
+        kartlar = bolum(self.sayfa, "corecore").split('<details class="seviye" data-detail="level-')
+        self.assertEqual(kartlar[2].count('<details class="bitenler" data-detail="completed">'), 1)
         self.assertNotRegex(self.sayfa, r"<details[^>]*\bopen\b")
-        biten = bolum(self.sayfa, "idpass").split('<details class="seviye">')[-1]
+        biten = bolum(self.sayfa, "idpass").split('<details class="seviye" data-detail="level-')[-1]
         self.assertIn("ID-1", biten)
         self.assertNotIn("bitenler", biten)
 
