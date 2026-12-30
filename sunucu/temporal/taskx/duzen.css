@@ -286,6 +286,18 @@
 #gx #gx-genel .grup > .durumlar { margin-top: var(--gx-aralik); gap: var(--gx-aralik); }
 #gx .gx-kod-notlari { box-shadow: none; }
 #gx .hiz-gunler { max-height: var(--gx-secim-boy); overflow: auto; padding: var(--bosluk-1); }
+#gx .gx-saat-yon {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--gx-aralik);
+  margin: var(--bosluk-1) 0 0; padding: var(--gx-aralik); border-radius: var(--gx-ic-kose);
+  font-size: var(--gx-yazi); color: var(--gx-marka); text-align: center; background: var(--gx-ikincil);
+}
+.gx-saat-yon :is(.gx-yukari,.gx-asagi) {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: var(--gx-aralik);
+}
+.gx-saat-yon .ikon { width: var(--gx-filtre-ok); height: var(--gx-filtre-ok); }
+.gx-saat-yon .gx-yukari .ikon { transform: rotate(180deg); }
+.gx-saat-yon:not([data-ust]) .gx-yukari, .gx-saat-yon:not([data-alt]) .gx-asagi { visibility: hidden; }
+#gx .gx-saat-yon:not([hidden]) + .hiz-gunler { margin-top: 0; }
 #gx :is(.hiz-gecmisi,.gx-kod-notlari) > summary {
   align-items: center; color: var(--gx-aktif); font-weight: var(--gx-vurgu);
   padding: var(--bosluk-1); background-color: var(--gx-bos);

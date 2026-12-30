@@ -85,6 +85,22 @@ function applyProducts(name) {
     block.hidden = !included('proje', product);
   }
 }
+function watchHourScroll(panel) {
+  const hint = panel.querySelector('.gx-saat-yon');
+  if (!hint) return;
+  const list = panel.querySelector('.hiz-gunler');
+  function sync() {
+    const end = list.scrollHeight - list.clientHeight;
+    hint.hidden = !list.clientHeight || end <= 1;
+    hint.toggleAttribute('data-ust', list.scrollTop > 1);
+    hint.toggleAttribute('data-alt', end - list.scrollTop > 1);
+  }
+  list.addEventListener('scroll', sync, {passive: true});
+  const observer = new ResizeObserver(sync);
+  observer.observe(list);
+  for (const day of list.children) observer.observe(day);
+}
+
 async function loadSection(name) {
   if (!Object.hasOwn(sectionTargets, name)) return;
   const panel = el('gx-' + name);
@@ -128,5 +144,8 @@ async function loadSection(name) {
     clearTimeout(timeout);
     panel.setAttribute('aria-busy', 'false');
   }
-  if (panel.dataset.yuklendi) applyProducts(name);
+  if (panel.dataset.yuklendi) {
+    applyProducts(name);
+    if (name === 'genel') watchHourScroll(panel);
+  }
 }

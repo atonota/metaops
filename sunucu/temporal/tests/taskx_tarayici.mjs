@@ -660,6 +660,27 @@ export async function denetle(page, kaydet = async () => {}) {
   await tap('#sekme-genel');
   await loc('#gx-genel[data-yuklendi="true"]').waitFor();
   await gorunum('genel');
+  const historyToggle = loc('#gx-toplam .hiz-gecmisi > summary');
+  if (await historyToggle.count()) {
+    await historyToggle.focus();
+    await page.keyboard.press('Enter');
+    const hours = loc('#gx-toplam .hiz-gunler');
+    await hours.waitFor();
+    assert.ok(await hours.locator('h3').count());
+    for (const part of [0, .5, 1]) {
+      const scroll = await hours.evaluate(async (list, ratio) => {
+        list.scrollTop = ratio * (list.scrollHeight - list.clientHeight);
+        for (let i = 0; i < 3; i++) await new Promise(done => requestAnimationFrame(done));
+        return {top:list.scrollTop, remaining:list.scrollHeight - list.clientHeight - list.scrollTop};
+      }, part);
+      const cue = loc('#gx-toplam .gx-saat-yon');
+      assert.equal(await cue.locator('.gx-yukari').isVisible(), scroll.top > 1);
+      assert.equal(await cue.locator('.gx-asagi').isVisible(), scroll.remaining > 1);
+    }
+    await historyToggle.focus();
+    await page.keyboard.press('Enter');
+    await hours.waitFor({state:'hidden'});
+  }
   for (const part of ['.gx-gunluk-ozeti', '.gx-urun-ozeti']) {
     const section = loc('#gx-dagilim ' + part);
     assert.ok(await section.isVisible(), part);

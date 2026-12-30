@@ -1867,6 +1867,14 @@ def _saatlik_gecmis(saatler, takip=False):
     if not gunler:
         return '<p class="soluk">Saatlik geçmiş yok.</p>' + aciklama
     kaydirma = ' tabindex="0" role="region" aria-label="Saatlik geçmiş"' if takip else ""
+    yon = ""
+    if takip:
+        adet = sum(len(satirlar) for satirlar in gunler.values())
+        ok = ikon("caret-down")
+        yon = ('<p class="gx-saat-yon" hidden>'
+               f'<span class="gx-yukari" aria-hidden="true">{ok}Yukarı</span>'
+               f'<span>{adet} saatlik kayıt</span>'
+               f'<span class="gx-asagi" aria-hidden="true">Aşağı{ok}</span></p>')
     duzey = 3 if takip else 4
     gecmis = "".join(
         f'<div><h{duzey}>{gun_yaz(gun)}</h{duzey}><dl>{"".join(satirlar)}</dl></div>'
@@ -1875,7 +1883,7 @@ def _saatlik_gecmis(saatler, takip=False):
         '<details class="hiz-gecmisi"><summary><span class="odak-ad">Saatlik geçmiş</span>'
         f'<span class="ok">{ikon("caret-down")}</span></summary>'
         f'<p class="soluk">Liste yalnızca tamamlanan saatleri gösterir.</p>{aciklama}'
-        f'<div class="hiz-gunler"{kaydirma}>{gecmis}</div></details>')
+        f'{yon}<div class="hiz-gunler"{kaydirma}>{gecmis}</div></details>')
 
 
 def _hiz_ozeti(hiz, takip=False):
@@ -1929,17 +1937,22 @@ def _toplam_karti(ozet):
     eksik = not okundu or bool(ozet.get("github_hatasi"))
     ana_dal = _ana_dal_cumlesi(sayilar, ozet["toplam"], ozet["yuzde"], okundu)
     p.append(f'<p><b>{_e(ana_dal)}</b></p>{notlar}</div>')
-    tanim = ('<p class="soluk">Ana dal, ürünün asıl kodunun durduğu yerdir. '
-             'PR, kodu ana dala ekleme isteğidir. PR birleşince kod ana dala girer.</p>')
-    kapsam = (f'<p class="soluk">Bu toplam {_e(_urun_adlari())} görevlerini sayar. '
-              'idpass için yayına hazırlık maddeleri bu toplama girmez.</p>')
-    p.append(kapsam if takip else tanim)
+    pr = "PR, kodu ana dala ekleme isteğidir."
+    tanim = "Ana dal, ürünün asıl kodunun durduğu yerdir."
+    kapsam = (f"Bu toplam {_e(_urun_adlari())} görevlerini sayar. "
+              "idpass için yayına hazırlık maddeleri bu toplama girmez.")
+    if takip:
+        kapsam += f" {pr}"
+    else:
+        tanim += f" {pr}"
+    tanim += " PR birleşince kod ana dala girer."
+    p.append(f'<p class="soluk">{kapsam if takip else tanim}</p>')
     p.append(_serit(sayilar))
     p.append(_durum_listesi(sayilar, 3, notlu=not takip, eksik=eksik))
     if takip:
         p.append('<details class="gx-kod-notlari"><summary><span class="odak-ad">Görevler nasıl sayılıyor?</span>'
                  f'<span class="ok">{ikon("caret-down")}</span></summary>')
-    p.append(tanim if takip else kapsam)
+    p.append(f'<p class="soluk">{tanim if takip else kapsam}</p>')
     if takip:
         p.append('<dl>')
         for durum in (*GOREV_DURUMLARI, IPTAL_DURUMU):

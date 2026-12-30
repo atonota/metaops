@@ -44,6 +44,9 @@ class Dagitim(unittest.TestCase):
         self.assertNotIn("Başlangıçta", speed)
         self.assertIn("Başlangıçta 4 görevin kodu ana daldaydı.", code)
         self.assertNotIn("Son 60 dakika", code)
+        before_groups = code.split('class="gruplar"', 1)[0]
+        self.assertIn("PR, kodu ana dala ekleme isteğidir.", before_groups)
+        self.assertIn("idpass için yayına hazırlık", before_groups)
         self.assertEqual(code.count('class="grup"'), 4)
         self.assertIn('data-grup="iptal"', code)
         del summary["hiz"]
