@@ -2438,37 +2438,64 @@ def olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar, gh_hata):
         ozet["hiz"] = hiz.son(yol, simdi.tzinfo)
 
 
+def _plane_kaynagi(yerel, taze):
+    # One snapshot keeps the board and calendar in sync without paging the API.
+    if yerel and taze:
+        return yerel, []
+    plane, hatalar = _plane_oku()
+    if yerel and hatalar:
+        # Keep one consistent timestamp. The errors disqualify this hourly sample.
+        return yerel, hatalar
+    return plane, hatalar
+
+
+def _kaynak_uyarilari(yerel, hatalar):
+    # A complete but stale snapshot already has its own dated warning.
+    if not yerel:
+        return list(hatalar)
+    return [hata for hata in hatalar if "HTTP Error 429:" not in hata]
+
+
 def plane_govdesi(simdi):
     ayar = json.loads(os.environ["TQ_KUYRUKLAR"])
-    p = _KAYNAK.submit(_plane_oku)
+    kaynak = os.environ.get("TQ_HAREKET")
+    veri = takvim_hareketi.oku(kaynak, simdi) if kaynak else None
+    yerel = takvim_hareketi.ayrintilar(veri)
+    taze = yerel and not takvim_hareketi.eski_mi(veri, simdi)
+    p = _KAYNAK.submit(_plane_kaynagi, yerel, taze)
     gh = _KAYNAK.submit(_pull_oku)
     kuyruklar = asyncio.run(_kuyruklari_oku(ayar))
     plane, hatalar = p.result()
     prler, gh_hata = gh.result()
     onayli = _onayli()
-    ozet = ilerleme_topla(onayli, plane, kuyruklar, prler, sureler=_sureleri_oku())
-    ozet["hatalar"] = list(hatalar)
+    sureler = _sureleri_oku()
+    ozet = ilerleme_topla(onayli, plane, kuyruklar, prler, sureler=sureler)
+    ozet["hatalar"] = _kaynak_uyarilari(yerel, hatalar)
     ozet["github_hatasi"] = gh_hata
     arsiv = _arsiv()
     olaylar = bitis_olaylari(plane, arsiv)
     ozet["takvim"] = takvim_verisi(olaylar, simdi)
-    if kaynak := os.environ.get("TQ_HAREKET"):
-        veri = takvim_hareketi.oku(kaynak, simdi)
+    if kaynak:
         if veri:
-            ozet["hareket"] = takvim_hareketi.birlestir(ozet, veri, simdi, SEVIYE_ADI)
+            kayit = ozet
+            if yerel and plane is not yerel:
+                # Later API results cannot change the state of a historical snapshot.
+                kayit = ilerleme_topla(onayli, yerel, kuyruklar, prler, sureler=sureler)
+            ozet["hareket"] = takvim_hareketi.birlestir(kayit, veri, simdi, SEVIYE_ADI)
         if not ozet.get("hareket"):
             ozet["hatalar"].append(
                 "Görev geçmişi okunamadı. Takvim yalnız hâlen bitmiş görevleri gösteriyor."
             )
     if yol := os.environ.get("TQ_HIZ_DB"):
-        olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar or not onayli, gh_hata)
+        an = datetime.fromisoformat(veri["an"]).astimezone(TR) if taze else simdi
+        olcum_ekle(ozet, yol, an, plane, arsiv, olaylar, hatalar or not onayli, gh_hata)
     return plane_sayfa(ozet, simdi)
 
 
 def _takvim_kaydi():
     try:
         kayit = os.stat(os.environ["TQ_HAREKET"])
-        return kayit.st_ino, kayit.st_mtime_ns
+        return kayit.st_ino, kayit.st_mtime_ns, datetime.now(TR).date()
     except (KeyError, OSError):
         return None
 

@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 KAPALI = {"Done", "Cancelled"}
+URUNLER = {"CC": "corecore", "ID": "idpass", "CW": "corecore-web"}
 
 
 def donemler(eklenen, ilk, gecis, bitti=None):
@@ -59,6 +60,13 @@ def oku(yol, simdi):
                 return None
             if not isinstance(i["ilk"], str) or not isinstance(i["gecis"], list):
                 return None
+            if "baslik" in i:
+                if not isinstance(i["baslik"], str) or not isinstance(i["asama"], str):
+                    return None
+                if i["bitis_ani"] is not None:
+                    bitis = datetime.fromisoformat(i["bitis_ani"])
+                    if bitis.tzinfo is None or bitis.date().isoformat() != i["bitti"]:
+                        return None
             gorulen.add(kod)
             once = date.fromisoformat(i["eklenen"])
             son_gun = an.astimezone(simdi.tzinfo).date()
@@ -72,9 +80,39 @@ def oku(yol, simdi):
                 once = tarih
             if once > son_gun or i["durum"] != durum:
                 return None
+        if any("baslik" in i for i in veri["isler"]) and not ayrintilar(veri):
+            return None
         return veri
     except (OSError, TypeError, ValueError, KeyError, AttributeError):
         return None
+
+
+def ayrintilar(veri):
+    """Match the non-archived Plane API rows. Never treat a missing project as empty."""
+    if not veri:
+        return None
+    sonuc = {ad: {} for ad in URUNLER.values()}
+    bulunan = set()
+    for i in veri["isler"]:
+        kod = i["kimlik"]
+        ad = URUNLER.get(kod.partition("-")[0])
+        if not ad or "baslik" not in i:
+            return None
+        bulunan.add(ad)
+        if i["arsiv"]:
+            continue
+        islem = {"baslik": i["baslik"], "durum": i["durum"], "bitti": i["bitis_ani"]}
+        if ad == "idpass" and i["yayin"]:
+            islem["yayin"] = i["yayin"]
+        else:
+            islem["asama"] = i["asama"]
+        sonuc[ad][kod] = islem
+    return sonuc if bulunan == sonuc.keys() else None
+
+
+def eski_mi(veri, simdi):
+    an = datetime.fromisoformat(veri["an"]).astimezone(simdi.tzinfo)
+    return simdi - an > timedelta(minutes=4) or an.date() < simdi.date()
 
 
 def _kuyruklar(proje):
@@ -118,24 +156,29 @@ def birlestir(ozet, veri, simdi, seviyeler):
         gorevler.update((g["kimlik"], g) for g in p["gorevler"])
         gorevler.update((g["plane_kimlik"], g) for g in p.get("yayin", []))
     satirlar = []
-    adlar = {"CC": "corecore", "ID": "idpass", "CW": "corecore-web"}
     for i in veri["isler"]:
         kod = i["kimlik"]
-        ad = adlar.get(kod.partition("-")[0])
+        ad = URUNLER.get(kod.partition("-")[0])
         if ad not in projeler:
             continue
         g = gorevler.get(kod, {})
         seviye = g.get("asama") or ""
+        baslik = g.get("baslik") or i.get("baslik") or kod
+        if i["arsiv"]:
+            baslik = i.get("baslik") or baslik
+            seviye = i.get("asama") or seviye
         durum = g.get("durum") or "bilinmiyor"
         if i["durum"] == "Cancelled" and durum != "ana_dal":
             durum = "iptal"
+        elif i["arsiv"] and i.get("yayin") and i["durum"] == "Done":
+            durum = "kabul"
         elif i["arsiv"] and not i.get("yayin"):
             durum = "ana_dal"
         satirlar.append(
             dict(
                 kimlik=kod,
                 proje=ad,
-                baslik=g.get("baslik") or kod,
+                baslik=baslik,
                 asama=seviye,
                 seviye=seviyeler.get(seviye, seviyeler[""])[0],
                 durum=durum,
@@ -155,7 +198,7 @@ def birlestir(ozet, veri, simdi, seviyeler):
     if not satirlar:
         return None
     uyari = ""
-    eski = simdi - an > timedelta(minutes=4) or an.date() < simdi.date()
+    eski = eski_mi(veri, simdi)
     if eski:
         uyari = f"Takvim güncellenemedi. Son kayıt saat {an:%H:%M} itibarıyla geçerli."
     elif any(not p.get("plane_okundu") for p in projeler.values()):

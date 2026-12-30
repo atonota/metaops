@@ -330,7 +330,11 @@ Her gün Türkiye saatiyle gece yarısında başlar.
 
 Hüseyin Cengiz önce `taskx` kaynaklarını sunucuya aktarır.
 TaskX, Plane veritabanına bağlanmaz.
-Sunucu, Plane geçmişini yalnız okur. Kayıtlarda görev metni ve kullanıcı bilgisi bulunmaz.
+Sunucu, Plane geçmişini yalnız okur. Kayıt, görev başlıklarını ve durumlarını içerir.
+Görev açıklamaları, yorumlar ve kullanıcı alanları bu kayda girmez.
+Takvim, liste ve Kanban aynı kaydı kullanır.
+Kayıt dört dakikadan eskiyse TaskX görevleri yeniden Plane'den ister.
+Plane yanıt vermezse TaskX son kaydı gösterir. Yeni saatlik ölçüm yazmaz.
 İzleyici yeni veri yazınca sunucu geçmişi yeniler. Zamanlanmış iş yoktur.
 Eksik veya tutarsız kayıt önceki dosyanın yerini almaz.
 

@@ -127,7 +127,9 @@ function applyFilters() {
   const alerts = [];
   if (!queue) {
     if (data.eski) alerts.push(observed ? 'Son görev kaydı ' + esc(observed) + '. Daha yeni veri yok.' : 'Görev kaydı güncel değil.');
-    if (data.uyari || data.eksik) alerts.push(esc(data.uyari || 'TaskX bazı kayıtları okuyamadı. Sayılar eksik olabilir.'));
+    const staleNotice = /^Takvim güncellenemedi\. Son kayıt saat \d{2}:\d{2} itibarıyla geçerli\.$/;
+    if (data.uyari && !(data.eski && staleNotice.test(data.uyari))) alerts.push(esc(data.uyari));
+    if (!data.eski && data.eksik && !data.uyari) alerts.push('TaskX bazı kayıtları okuyamadı. Sayılar eksik olabilir.');
     const unknown = visible.filter(t => !t.eklenen).length;
     if (unknown) alerts.push(`${unknown} görevin eklenme tarihi yok. Eklenen ve kalan sayıları yalnız bilinen kayıtları gösterir.`);
     if (!visible.length) {

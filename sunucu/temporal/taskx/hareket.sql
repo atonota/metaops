@@ -1,6 +1,14 @@
--- Only identifiers, state transitions and dates leave Plane. No user data or issue bodies.
+-- TaskX already displays these titles. Exclude issue bodies, comments and user fields.
 WITH tasks AS (
     SELECT i.id,
+        i.name AS title, i.completed_at AS completed,
+        coalesce((
+            SELECT l.name FROM issue_labels il
+            JOIN labels l ON l.id = il.label_id AND l.project_id = i.project_id
+            WHERE il.issue_id = i.id AND il.deleted_at IS NULL AND l.deleted_at IS NULL
+              AND l.name IN ('poc','mvp','post-mvp','scale','enterprise')
+            ORDER BY il.created_at DESC, il.id DESC LIMIT 1
+        ), '') AS stage,
         CASE p.identifier WHEN 'IDP' THEN 'ID' ELSE p.identifier END AS prefix,
         i.external_id, i.external_source, i.sequence_id, i.archived_at IS NOT NULL AS archived,
         s.name AS status, i.created_at::date AS created, i.completed_at::date AS finished
@@ -19,6 +27,7 @@ WITH tasks AS (
         OR (prefix = 'ID' AND external_source = 'idpass-release' AND external_id ~ '^IP-[BUPSEF][0-9]+$')
 )
 SELECT json_build_object('an', statement_timestamp(), 'isler', json_agg(json_build_object(
+    'baslik', title, 'asama', stage, 'bitis_ani', completed,
     'kimlik', code, 'eklenen', created, 'bitti', finished, 'arsiv', archived,
     'ilk', coalesce(first_state, status), 'durum', status, 'gecis', coalesce(transitions, '[]'),
     'yayin', CASE WHEN external_source = 'idpass-release' THEN external_id ELSE '' END
