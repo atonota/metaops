@@ -1,0 +1,66 @@
+# TaskX'te günlük kontrol
+
+TaskX görevleri ve kuyrukları gösterir. Buradan görev durumunu değiştiremezsiniz.
+Üstteki beş simge soldan sağa şu bölümleri açar.
+
+| Simge | Bölüm | Burada ne bulursunuz? |
+| --- | --- | --- |
+| Takvim | Takvim | Seçtiğiniz gün eklenen, biten ve kalan görevler |
+| Sütunlar | Kanban | Durumlarına göre ayrılan görevler |
+| Üç satır | Liste | Görevler, hesaplar ve tarihler |
+| Grafik | Genel bakış | İlgi bekleyen işler ve ürünlerin ilerlemesi |
+| Sunucu | Kuyruklar | İşleri dağıtan kuyruklar ve kullandıkları hesaplar |
+
+## 1. Bugün ne değişti?
+
+1. “Takvim” sekmesinde “Bugün” satırına bakın.
+2. “Kalan” sayısına dokunun.
+3. Bir görev seçin. Ayrıntı penceresi açılır.
+4. “Kapat” düğmesine dokunun. Aynı göreve dönersiniz.
+5. “Aya dön” düğmesine dokunun.
+
+“Kalan” önceki günlerden gelen açık görevleri de içerir.
+Örneğin dün 30 görev açıktı. Bugün 5 görev eklendi. 3 görev bitti.
+Başka değişiklik yoksa 32 görev kalır.
+Yeniden açılan görevler sayıyı artırır. İptal edilen görevler sayıyı azaltır.
+TaskX her Plane görevini aynı grupta bir kez sayar.
+
+Telefonda ayın başındaki boş günler birlikte görünebilir.
+Bu günleri açmak için boş gün sayısına dokunun.
+Haftayı incelemek için “Hafta” düğmesini seçin.
+
+## 2. Önce hangi işe bakmalıyım?
+
+1. “Genel bakış” sekmesini açın.
+2. Bir ürün seçmek için ürün filtresini kullanın.
+3. Görev varsa “İlgi bekliyor” bölümünü açın.
+4. “Kanban” seçtiğiniz üründe ilgi bekleyen görevleri gösterir.
+5. Görevi açın. “Şu anki durum” alanını inceleyin.
+6. Pencereyi kapatın. “Genel bakışa dön” düğmesine dokunun.
+
+“İlgi bekliyor” sayısı seçili filtrelere göre değişir.
+Ana dala giren kodların sayısı ayrı bir ölçümdür.
+
+## 3. Aradığım görevi nasıl bulurum?
+
+1. “Liste” sekmesinde görev kodunu veya adını yazın.
+2. Sonuç çıkmazsa aramayı ve seçili filtreleri kontrol edin.
+3. Görevi açın. Hesabı ve son durumu inceleyin.
+4. Pencereyi kapatın.
+
+“Gün” bölümündeki sıralama “Liste” bölümünü değiştirmez.
+Sekmeler arasında geçiş yapınca listedeki sayfanız korunur.
+“Kanban” bölümünde açtığınız ek kartlar da korunur.
+Aramayı veya filtreleri değiştirirseniz sayfa ve kart sayısı başa döner.
+
+## 4. Kuyruk çalışıyor mu?
+
+1. “Kuyruklar” sekmesini açın.
+2. Ürün filtresinden bir ürün seçin.
+3. Kuyruğun durumunu ve çalışan ajan sayısını okuyun.
+4. Hesapların kota bilgisini kontrol edin.
+
+Bu bölümde yalnız ürün filtresi geçerlidir.
+Sunucu yanıt vermezse ekrandaki uyarıyı okuyun.
+Bağlantı geri gelince “Tekrar dene” düğmesini kullanın.
+Kayıt artık yoksa “Sayfayı yenile” düğmesi güncel verileri getirir.

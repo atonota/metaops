@@ -22,7 +22,16 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Tek grupta yalnız simgeleri gösterin. Erişilebilir sekme adlarını koruyun.
 - Takvim satırlarını eşit yükseklikte tutun.
 - Dar ekranda günleri alt alta gösterin. Sayı sütunlarını hizalayın.
-- Kartın üzerine gelince zemini ve sol kenarı vurgulayın.
+- Kartın üzerine gelince zemini ve açma işaretini vurgulayın.
+- Kartın soluna renkli çizgi veya iç gölge eklemeyin.
+- Dar ekranda ayın başındaki boş günlere erişimi koruyun.
+- Yedi sütunlu takvimde boş günün bilgisini ekran okuyucuya verin.
+- Ayrıntı penceresini fareyle kapatınca otomatik yenilemeyi sürdürün.
+- Kullanıcı arama yaparken veya menü açıkken sayfayı yenilemeyin.
+- “Gün” ve “Liste” sıralamasını ayrı saklayın.
+- Sonuç çıkmazsa görünümün başlığını koruyun.
+- “İlgi bekliyor” sayısını iki yerde aynı kuralla hesaplayın.
+- [Dört kullanım senaryosunu](KULLANIM.md) görev verisiyle doğrulayın.
 - Görevi ortak ayrıntı penceresinde açın. Kart boyunu koruyun.
 - Pencere kapanınca odağı göreve döndürün. Escape tuşunu da deneyin.
 - Geniş ekran stilini genişlik 64rem ve yükseklik 34rem olunca indirin.

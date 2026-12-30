@@ -241,7 +241,9 @@ TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klas�
 - Sayfa Outfit yazı tipini de kendisi sunar. ECharts Apache-2.0, Phosphor MIT, Outfit OFL-1.1 lisanslıdır.
 - Üç paket derleme sırasında npm'den indirilir. Derleme, paketin SHA-256 özeti tutmazsa durur.
 - iPhone ana ekranına eklenen sayfada aşağı çekince sayfa yenilenir. Safari'nin kendi hareketi orada çalışmaz. Bu yüzden sayfa bu hareketi kendisi sağlar.
-- Görev penceresi açıkken veya klavyeyle gezinirken sayfa kendini yenilemez.
+- Görev penceresi, filtre veya sıralama menüsü açıkken sayfa bekler.
+- Arama kutusuna yazarken veya klavyeyle gezinirken sayfa kendini yenilemez.
+- Görev penceresini fareyle kapatınca sayfa sonraki dakikada yenilenir.
 - “Yenilemeyi durdur” düğmesi otomatik yenilemeyi kapatır.
 - Sayfa başka bir siteye istek göndermez. Grafik kitaplığı ve ikonlar aynı kapsayıcıdan gelir.
 
@@ -267,6 +269,8 @@ Tarayıcı kapalıyken de aynı kayıt sürer. Linux bu değişikliği bildireme
 Hüseyin Cengiz iki ayrı ölçümde `olcum` tablosunun büyüdüğünü doğrular.
 
 ### Plane görünümü
+
+[Dört kullanım senaryosu](taskx/KULLANIM.md) günlük kontrolü ve görev bulmayı anlatır.
 
 TaskX açılınca “Takvim” sekmesinde bu ay görünür.
 Aynı sayfada “Kanban”, “Liste”, “Genel bakış” ve “Kuyruklar” sekmeleri bulunur.
