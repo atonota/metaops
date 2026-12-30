@@ -30,9 +30,24 @@
 #gx .gx-pivot-axes .gx-secimler {
   position: absolute; inset-block-start: 100%; inset-inline-start: 0; z-index: var(--gx-filtre-kat);
   width: min(100%, var(--gx-secenek)); margin-inline: 0; box-shadow: var(--gx-golge);
-  background-color: var(--yuzey-kart);
+  background-color: var(--yuzey-kart); opacity: 0; pointer-events: none;
+  transition: opacity var(--gx-hareket);
+}
+#gx .gx-pivot-axes details[open] .gx-secimler { opacity: 1; pointer-events: auto; }
+@supports selector(details::details-content) and (transition-behavior: allow-discrete) {
+  /* Açılışta seçili alana hemen odaklan. Yalnız kapanışta içeriği görünür tut. */
+  #gx .gx-pivot-axes details:not([open])::details-content {
+    transition: content-visibility allow-discrete var(--gx-hareket);
+  }
+}
+@starting-style {
+  #gx .gx-pivot-axes details[open] .gx-secimler { opacity: 0; }
 }
 #gx .gx-pivot-axes details:last-child .gx-secimler { inset-inline: auto 0; }
+#gx .gx-pivot-axes label:has(:disabled) {
+  color: var(--soluk); cursor: default; flex-wrap: wrap;
+}
+#gx .gx-pivot-axes small { margin-inline-start: auto; font-size: var(--gx-yazi); }
 #gx #gx-pivot-swap {
   min-width: var(--boy-dokunma); color: var(--gx-aktif); padding-inline: var(--bosluk-1);
 }
@@ -66,6 +81,15 @@
 #gx-pivot-table thead th { background-color: var(--gx-kume); }
 #gx-pivot-table td { color: var(--soluk); }
 #gx-pivot-table td:has(button) { padding-inline: 0; }
+.gx-pivot-row-name { display: none; }
+/* Satır başlığı sabitlenemiyorsa adı her sayının yanında göster. */
+#gx-pivot-scroll:not([data-sticky]) .gx-pivot-row-name {
+  display: block; padding-block-start: var(--bosluk-1); font-weight: var(--gx-kalin);
+}
+#gx-pivot-table td:has(button) .gx-pivot-row-name { padding-inline: var(--gx-ic); }
+#gx-pivot-scroll:not([data-sticky]) .gx-pivot-zero {
+  display: grid; min-height: var(--boy-dokunma); align-items: center;
+}
 #gx-pivot-table :is(tfoot th,tfoot td,tbody td:last-child) { background-color: var(--pastel-gok); }
 #gx-pivot-scroll[data-sticky] th:first-child { position: sticky; inset-inline-start: 0; }
 #gx #gx-pivot-table button {
@@ -97,10 +121,12 @@
   [data-klavye] #gx .gx-pivot-axes input:focus-visible { background-image: none; }
 }
 @media (any-hover: hover) {
-  #gx .gx-pivot-axes :is(summary,label):hover, #gx #gx-pivot-table button:hover {
+  #gx .gx-pivot-axes details:not([open]) summary:hover,
+  #gx .gx-pivot-axes label:not(:has(:disabled)):hover,
+  #gx #gx-pivot-table button[aria-expanded=false]:hover {
     background-color: var(--gx-kume); color: var(--gx-marka);
   }
-  #gx #gx-pivot-table button:hover { text-decoration: underline; }
+  #gx #gx-pivot-table button[aria-expanded=false]:hover { text-decoration: underline; }
   #gx .gx-pivot-tasks .gx-kayit:hover {
     --gx-kart-ad: var(--yuzey-kart); --gx-kart-kod: var(--gx-nane); --gx-kart-bilgi: var(--gx-acik);
     --gx-odak: var(--gx-nane); background-color: var(--gx-kart-vurgu);

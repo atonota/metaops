@@ -56,9 +56,15 @@ async function loadPivot(panel) {
   } catch {
     link.remove();
     pivotAttempt++;
+    const reload = pivotAttempt >= 2;
     panel.innerHTML = `<h2>Pivot</h2><p class="gx-uyari" role="alert">Tablo yüklenemedi.
-      <button type="button" id="gx-pivot-retry">Tekrar dene</button></p>`;
+      <button type="button" id="gx-pivot-retry">${reload ? 'Sayfayı yenile' : 'Tekrar dene'}</button></p>`;
     el('gx-pivot-retry').onclick = () => {
+      if (reload) {
+        save();
+        location.reload();
+        return;
+      }
       el('sekme-pivot').focus({preventScroll: true});
       loadPivot(panel);
     };

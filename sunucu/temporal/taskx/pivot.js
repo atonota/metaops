@@ -36,6 +36,7 @@ function preparePanel(panel, filters, icon) {
     <div class="gx-secimler" role="radiogroup" aria-label="${label}">
       ${Object.entries(filters).map(([key, title]) => `<label>
         <input type="radio" name="pivot-${name}" value="${key}"><span>${title}</span>
+        <small hidden>${name === 'row' ? 'Sütunda' : 'Satırda'}</small>
       </label>`).join('')}
     </div>
   </details>`;
@@ -52,7 +53,7 @@ function preparePanel(panel, filters, icon) {
     </div></div>
     <p class="gx-pivot-tip" id="gx-pivot-tip">Görevleri görmek için bir sayı seçin.
       <span hidden>Diğer sütunlar için tabloyu yana kaydırın.</span></p>
-    <div id="gx-pivot-scroll" tabindex="0" role="region" aria-label="Görev sayıları" aria-describedby="gx-pivot-tip">
+    <div id="gx-pivot-scroll" data-sticky tabindex="0" role="region" aria-label="Görev sayıları" aria-describedby="gx-pivot-tip">
       <table id="gx-pivot-table"></table>
     </div>
     <section id="gx-pivot-detail" aria-labelledby="gx-pivot-heading" hidden></section>`;
@@ -82,28 +83,50 @@ function preparePanel(panel, filters, icon) {
     const step = Math.ceil(scroll.clientWidth / 3);
     scroll.scrollLeft += event.key === 'ArrowRight' ? step : -step;
   });
-  const observer = new ResizeObserver(() => {
+  // Satır adlarını gösterince tablo boyu değişir. Gözlem sırasında düzeni değiştirme.
+  const hint = panel.querySelector('#gx-pivot-tip span');
+  let frame = null;
+  function syncScroll() {
+    frame = null;
     const first = table.tHead?.querySelector('th');
-    if (!first || !scroll.clientWidth) return;
-    panel.querySelector('#gx-pivot-tip span').hidden = scroll.scrollWidth <= scroll.clientWidth;
-    const stick = first.offsetWidth <= scroll.clientWidth / 2;
-    scroll.toggleAttribute('data-sticky', stick);
-    scroll.style.setProperty('--gx-pivot-left', stick ? first.offsetWidth + 'px' : '0px');
-    scroll.style.setProperty('--gx-pivot-top', table.tHead.offsetHeight + 'px');
+    const width = scroll.clientWidth;
+    if (!first || !width) return;
+    const fits = scroll.scrollWidth <= width;
+    const stick = fits || first.offsetWidth <= width / 2;
+    const left = stick ? first.offsetWidth + 'px' : '0px';
+    const top = table.tHead.offsetHeight + 'px';
+
+    if (hint.hidden !== fits) hint.hidden = fits;
+    if (scroll.hasAttribute('data-sticky') !== stick) scroll.toggleAttribute('data-sticky', stick);
+    if (scroll.style.getPropertyValue('--gx-pivot-left') !== left) scroll.style.setProperty('--gx-pivot-left', left);
+    if (scroll.style.getPropertyValue('--gx-pivot-top') !== top) scroll.style.setProperty('--gx-pivot-top', top);
+  }
+  const observer = new ResizeObserver(() => {
+    if (frame === null) frame = requestAnimationFrame(syncScroll);
   });
   observer.observe(table);
   observer.observe(scroll);
 }
 
+function pivotLabel(rowLabel, colLabel, row, col) {
+  if (!row && !col) return 'Genel toplam';
+  const field = (name, value) => {
+    if (value === 'Belirtilmedi') return `${name} belirtilmedi`;
+    if (!row || !col) return `${name} toplamı (${value})`;
+    return row === col ? `${name} (${value})` : value;
+  };
+  return [row && field(rowLabel, row), col && field(colLabel, col)].filter(Boolean).join(', ');
+}
+
 function renderTable(table, matrix, rowLabel, colLabel, esc) {
   const {rows, cols, cells} = matrix;
-  const label = (r, c) => [r, c].filter(Boolean).join(', ') || 'Genel toplam';
   function cell(r, c) {
     const n = cells.get(r).get(c)?.length || 0;
-    if (!n) return '<td>0</td>';
-    return `<td><button type="button" data-pivot-row="${esc(r)}" data-pivot-col="${esc(c)}"
+    const context = `<span class="gx-pivot-row-name" aria-hidden="true">${esc(r || 'Toplam')}</span>`;
+    if (!n) return `<td>${context}<span class="gx-pivot-zero">0</span></td>`;
+    return `<td>${context}<button type="button" data-pivot-row="${esc(r)}" data-pivot-col="${esc(c)}"
       aria-controls="gx-pivot-detail" aria-expanded="false"
-      aria-label="${esc(label(r, c))}, ${n} görev">${n}</button></td>`;
+      aria-label="${esc(pivotLabel(rowLabel, colLabel, r, c))}, ${n} görev">${n}</button></td>`;
   }
   function line(r) {
     return `<tr><th scope="row">${esc(r || 'Toplam')}</th>${cols.map(c => cell(r, c)).join('')}${cell(r, '')}</tr>`;
@@ -134,7 +157,7 @@ function showDetail(context, matrix, origin, moveFocus) {
       button.dataset.pivotRow === selected.row && button.dataset.pivotCol === selected.col);
   }
   origin.setAttribute('aria-expanded', 'true');
-  const title = [selected.row, selected.col].filter(Boolean).join(', ') || 'Genel toplam';
+  const title = pivotLabel(context.filters[state.pivotRow], context.filters[state.pivotCol], selected.row, selected.col);
   detail.innerHTML = `<div class="gx-pano-baslik">
     <h3 id="gx-pivot-heading" tabindex="-1">${esc(title)} <span>${tasks.length} görev</span></h3>
     <button id="gx-pivot-back" type="button">${icon('once')}Tabloya dön</button></div>
@@ -175,9 +198,13 @@ export function renderPivot(context) {
   const col = state.pivotCol;
   const matrix = pivotData(visible, row, col, values, tr.compare);
   const controls = panel.querySelector('.gx-pivot-axes');
-  for (const [name, key] of [['row', row], ['col', col]]) {
+  for (const [name, key, other] of [['row', row, col], ['col', col, row]]) {
     controls.querySelector(`#gx-pivot-${name} b`).textContent = filters[key];
-    controls.querySelector(`[name="pivot-${name}"][value="${key}"]`).checked = true;
+    for (const option of controls.querySelectorAll(`[name="pivot-${name}"]`)) {
+      option.disabled = option.value === other;
+      option.checked = option.value === key;
+      option.labels[0].querySelector('small').hidden = !option.disabled;
+    }
   }
   const scroll = panel.querySelector('#gx-pivot-scroll');
   scroll.hidden = !matrix.total;
@@ -190,7 +217,7 @@ export function renderPivot(context) {
   const swap = () => update({pivotRow: col, pivotCol: row, pivotCell: null}, null, false);
   controls.onchange = event => {
     const {name, value} = event.target;
-    if (value === row || value === col) return swap();
+    if (event.target.disabled || value === row || value === col) return;
     const field = name === 'pivot-row' ? 'pivotRow' : 'pivotCol';
     update({[field]: value, pivotCell: null}, null, false);
   };

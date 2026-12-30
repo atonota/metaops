@@ -17,7 +17,9 @@ const icons = {
   kuyruk: 'M4 6h16v5H4zM4 14h16v5H4zM7 8.5h1m-1 8h1',
   pivot: 'M4 4h16v16H4zM4 10h16M10 4v16M14 14h3m-3 3h3',
   ara: 'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2 5.5 5 5',
-  sirala: 'M4 6h12M4 12h8M4 18h4M17 11v9m-3-3 3 3 3-3',
+  sirala: 'M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4',
+  artan: 'M12 20V4m-7 7 7-7 7 7',
+  azalan: 'M12 4v16m-7-7 7 7 7-7',
   filtre: 'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
   asagi: 'M6 9l6 6 6-6',
   once: 'M15 6l-6 6 6 6',
@@ -49,6 +51,7 @@ const filters = {proje: 'Ürün', durum: 'Durum', seviye: 'Seviye', hesap: 'Hesa
 const values = (t, k) => {
   if (k === 'durum') return t.plane_durum === 'Cancelled' ? 'İptal edildi' : data.durumlar[t.durum] || 'Bilinmiyor';
   if (k === 'kaynak') return t.arsiv ? 'Arşiv' : t.yayin ? 'Yayına hazırlık' : 'Geliştirme';
+  if (k === 'kuyruk' && t.kuyruk && t.proje) return `${t.proje} ${t.kuyruk}`;
   return t[k] || 'Belirtilmedi';
 };
 const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
@@ -84,6 +87,15 @@ function restore() {
     const sorts = saved.sorts || (saved.order ? {[saved.page]: {order: saved.order, reverse: saved.reverse}} : {});
     state = {...state, ...saved, sorts, offsets, laneLimits};
     if (state.day > today) state.day = today;
+    // Eski seçimlerde aynı kuyruk adı tüm ürünler için geçerliydi.
+    const savedQueues = state.selected.kuyruk || [];
+    if (savedQueues.length) {
+      const queues = new Set(savedQueues);
+      for (const {task, fields} of filterRows.values()) {
+        if (task.kuyruk && savedQueues.includes(task.kuyruk)) queues.add(fields.kuyruk);
+      }
+      state.selected.kuyruk = [...queues];
+    }
     for (const key of Object.keys(filters)) {
       state.selected[key] = (state.selected[key] || []).filter(value => options[key].includes(value));
     }

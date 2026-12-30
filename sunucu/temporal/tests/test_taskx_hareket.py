@@ -32,6 +32,10 @@ class Gorunum(unittest.TestCase):
         rules = re.sub(r"@supports[^{]*\{", "{", css)
         transitions = re.findall(r"\btransition(?:-[\w-]+)?\s*:\s*([^;}]+)", rules)
         self.assertTrue(transitions)
+        self.assertRegex(
+            taskx.PIVOT_CSS.decode(),
+            r"\.gx-pivot-axes \.gx-secimler\s*\{[^}]*transition:\s*opacity var\(--gx-hareket\)",
+        )
         for transition in transitions:
             for item in transition.split(","):
                 self.assertTrue(item.strip().endswith("var(--gx-hareket)"), item)
