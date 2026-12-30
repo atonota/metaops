@@ -3,15 +3,15 @@ function taskInfo(t) {
   const item = (label, value) => {
     if (value) fields.push(`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`);
   };
-  item('Ürün', t.proje);
-  item('Seviye', values(t, 'seviye'));
-  item('Kaynak', values(t, 'kaynak'));
-  item('Yayın maddesi', t.yayin);
-  item('Hesap', values(t, 'hesap'));
-  item('Kuyruk', t.kuyruk);
   item('Şu anki durum', values(t, 'durum'));
   const planeLabels = {'Done': 'Bitti', 'Todo': 'Sırada', 'Backlog': 'Sırada', 'In Progress': 'Sürüyor', 'Cancelled': 'İptal edildi', 'Blocked': 'Engelli'};
   item('Plane durumu', planeLabels[t.plane_durum] || t.plane_durum);
+  item('Ürün', t.proje);
+  item('Seviye', values(t, 'seviye'));
+  item('Hesap', values(t, 'hesap'));
+  item('Kuyruk', t.kuyruk);
+  item('Kaynak', values(t, 'kaynak'));
+  item('Yayın maddesi', t.yayin);
   item('Eklendi', t.eklenen ? labelDate(t.eklenen) : 'Tarih bilinmiyor');
   for (const key of ['biten', 'acilan', 'iptal']) {
     item(metrics[key], t[key]?.map(date => labelDate(date)).join(', '));
@@ -39,7 +39,7 @@ function taskCard(t, compact = false) {
   const badges = compact ? `<span class="gx-rozet"><span>${esc(t.proje)}</span><span>${esc(values(t, 'durum'))}</span></span>` : '';
   return `<button type="button" class="gx-kayit" data-gorev="${esc(t.kimlik)}" aria-haspopup="dialog" aria-controls="gx-ayrinti">
     <span><b>${esc(t.kimlik)}</b><span class="gx-ad">${esc(t.baslik || 'Görev adı yok')}</span>${badges}</span>
-    ${icon('sonra')}</button>`;
+    ${icon('ilerle')}</button>`;
 }
 
 // Ayrıntılar, kullanıcı görev seçtiğinde ortak pencereye yazılır.
@@ -96,18 +96,23 @@ function prepareTaskDialog() {
     dialog.setAttribute('data-acik', '');
   };
 }
+function sorting() {
+  return state.sorts[state.page] || {order: 'kimlik', reverse: false};
+}
+
 function table(rows) {
+  const {order, reverse} = sorting();
   const columns = {kimlik: 'Görev', proje: 'Ürün', durum: 'Şu anki durum', seviye: 'Seviye', hesap: 'Hesap', eklenen: 'Eklendi'};
   const size = 30;
   const sorted = rows.slice().sort((a, b) => {
-    const compare = tr.compare(values(a, state.order), values(b, state.order)) || tr.compare(a.kimlik, b.kimlik);
-    return state.reverse ? -compare : compare;
+    const compare = tr.compare(values(a, order), values(b, order)) || tr.compare(a.kimlik, b.kimlik);
+    return reverse ? -compare : compare;
   });
   const saved = state.offsets[state.page];
   const offset = Number.isSafeInteger(saved) && saved >= 0 && saved < rows.length && saved % size === 0 ? saved : 0;
   state.offsets[state.page] = offset;
   const headings = Object.entries(columns).map(([key, heading]) => {
-    const sort = state.order === key ? (state.reverse ? 'descending' : 'ascending') : 'none';
+    const sort = order === key ? (reverse ? 'descending' : 'ascending') : 'none';
     return `<th role="columnheader" scope="col" aria-sort="${sort}">
       <button type="button" data-sirala="${key}">${heading}${sort !== 'none' ? icon('asagi') : ''}</button></th>`;
   }).join('');
@@ -121,10 +126,10 @@ function table(rows) {
     <button type="button" data-liste="-${size}" ${offset === 0 ? 'disabled' : ''}>Önceki</button>
     <span role="status">${rows.length} görevden ${offset + 1}–${max}</span>
     <button type="button" data-liste="${size}" ${max === rows.length ? 'disabled' : ''}>Sonraki</button></div>`;
-  const direction = state.reverse ? 'azalan' : 'artan';
+  const direction = reverse ? 'azalan' : 'artan';
   return `<div class="gx-liste-baslik">
     <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="false">
-      ${icon('sirala')}Sırala <span>${columns[state.order]} (${direction})</span></button>
+      ${icon('sirala')}Sırala <span>${columns[order]} (${direction})</span></button>
     ${pager}</div>
     <div class="gx-tablo" role="region" aria-label="Görev listesi" tabindex="0">
       <table role="table" aria-label="Görevler">
@@ -133,19 +138,22 @@ function table(rows) {
       </table>
     </div>`;
 }
+function laneFor(t) {
+  if (t.durum === 'iptal' || t.plane_durum === 'Cancelled') return 'iptal';
+  if (t.kapali) return 'bitti';
+  if (t.durum === 'sirada') return 'sirada';
+  return ['engelli', 'kapandi', 'bilinmiyor', 'gereksiz'].includes(t.durum) ? 'engel' : 'suruyor';
+}
+
 let boardRows;
 function board() {
+  const back = state.fromOverview
+    ? `<button type="button" data-ilgi-don>${icon('once')}Genel bakışa dön</button>` : '';
+  const heading = `<div class="gx-pano-baslik"><h2>Kanban</h2>${back}</div>`;
+  if (!visible.length) return heading;
   const cols = {sirada: 'Sırada', suruyor: 'Sürüyor', engel: 'İlgi bekliyor', bitti: 'Bitti', iptal: 'İptal edildi'};
   const groups = Object.fromEntries(Object.keys(cols).map(k => [k, []]));
-  for (const t of visible) {
-    let col;
-    if (t.durum === 'iptal' || t.plane_durum === 'Cancelled') col = 'iptal';
-    else if (t.kapali) col = 'bitti';
-    else if (t.durum === 'sirada') col = 'sirada';
-    else if (['engelli', 'kapandi', 'bilinmiyor', 'gereksiz'].includes(t.durum)) col = 'engel';
-    else col = 'suruyor';
-    groups[col].push(t);
-  }
+  for (const t of visible) groups[laneFor(t)].push(t);
   boardRows = groups;
   const current = Object.hasOwn(cols, state.lane) ? state.lane
     : Object.keys(cols).find(key => groups[key].length) || 'sirada';
@@ -160,15 +168,19 @@ function board() {
     const list = rows.slice(0, limit).map(t => taskCard(t, true)).join('');
     const more = rows.length > limit ? `<button type="button" data-devam="${key}">Daha fazla göster</button>` : '';
     return `<div class="gx-sutun${current === key ? ' gx-etkin' : ''}" data-grup="${key}" id="gx-sutun-${key}">
-      <h3>${label}<span>${rows.length}</span></h3>${list || '<p>Bu durumda görev yok.</p>'}${more}</div>`;
+      <h3 tabindex="-1">${icon(key)}${label}<span>${rows.length}</span></h3>${list || '<p>Bu durumda görev yok.</p>'}${more}</div>`;
   }).join('');
-  return `<h2>Kanban</h2><p class="gx-aciklama">Görevler bugünkü durumlarına göre sıralanır.</p>
+  return `${heading}<p class="gx-aciklama">Her sütun görevlerin şu anki durumunu gösterir.</p>
     <div class="gx-pano-sec" role="group" aria-label="Görev durumu">${choices}</div>
     <div class="gx-pano">${cards}</div>`;
 }
 
 function overview() {
-  const todayRows = last && buckets(visible, last);
+  const todayRows = last && visible.length && buckets(visible, last);
+  const attention = visible.filter(t => laneFor(t) === 'engel').length;
+  const action = visible.length ? `<button type="button" data-ilgi="${attention}"
+    aria-label="İlgi bekliyor, ${attention} görev. Kanban’da aç">
+    ${icon('engel')}İlgi bekliyor <b>${attention}</b> ${icon('ilerle')}</button>` : '';
   const summary = todayRows ? mainKeys.map(k => metric(todayRows, k)).join('') : '';
   const filtered = state.query || Object.keys(filters).some(k => k !== 'proje' && state.selected[k]?.length);
   el('gx-toplam').hidden = Boolean(filtered || state.selected.proje?.length);
@@ -182,7 +194,10 @@ function overview() {
     return `<button type="button" data-urun-listesi="${esc(name)}"><strong>${esc(name)}</strong>
       <span>${rows.length} görev</span><span>${remaining} açık</span>${icon('sonra')}</button>`;
   }).join('');
-  el('gx-dagilim').innerHTML = `<h2>${!data.eski && last === today ? 'Bugün Plane’de' : 'Son Plane kaydı'}</h2><div class="gx-ozet">${summary}</div>
+  el('gx-dagilim').innerHTML = `<div class="gx-genel-baslik">
+      <h2>${!data.eski && last === today ? 'Bugün Plane’de' : 'Son Plane kaydı'}</h2>${action}
+    </div>
+    ${summary ? `<div class="gx-ozet">${summary}</div>` : ''}
     <div class="gx-urun-listesi">${products}</div>
     ${filtered ? '<p class="gx-aciklama">Tüm ürün ayrıntılarını görmek için görev filtrelerini temizleyin.</p>' : ''}`;
 }

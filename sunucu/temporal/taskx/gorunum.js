@@ -12,7 +12,7 @@ const menu = el('gx-menu');
 const icons = {
   takvim: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2',
   kanban: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z',
-  liste: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
+  liste: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   genel: 'M4 20h16M6 16v-5m6 5V4m6 12V8',
   kuyruk: 'M4 6h16v5H4zM4 14h16v5H4zM7 8.5h1m-1 8h1',
   ara: 'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2 5.5 5 5',
@@ -21,6 +21,12 @@ const icons = {
   asagi: 'M6 9l6 6 6-6',
   once: 'M15 6l-6 6 6 6',
   sonra: 'M9 6l6 6-6 6',
+  ilerle: 'M4 12h16m-6-6 6 6-6 6',
+  sirada: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Z',
+  suruyor: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Zm0 5v4l3 2',
+  engel: 'M12 3 22 20H2ZM12 9v4m0 3v.1',
+  bitti: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM8 12l3 3 5-6',
+  iptal: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM6 18 18 6',
   kapat: 'M6 6l12 12M6 18 18 6',
   ac: 'M6 18 18 6M6 6h12v12'
 };
@@ -52,7 +58,7 @@ const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
 const index = new Map(tasks.map(t => [t, searchKey([t.kimlik, t.baslik, t.yayin, t.proje].join(' '))]));
 let state = {
   page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
-  lane: null, order: 'kimlik', reverse: false, offsets: {}, laneLimits: {}, from: 'ay'
+  lane: null, sorts: {}, offsets: {}, laneLimits: {}, from: 'ay', openMonth: null, fromOverview: false
 };
 let visible = tasks;
 
@@ -63,7 +69,8 @@ function restore() {
   const last = history.state?.gx;
   if (last && Object.hasOwn(pages, last.page) && Object.hasOwn(modes, last.mode)) {
     const {offset = 0, offsets = {[last.page]: offset}, laneLimits = {}, ...saved} = last;
-    state = {...state, ...saved, offsets, laneLimits};
+    const sorts = saved.sorts || (saved.order ? {[saved.page]: {order: saved.order, reverse: saved.reverse}} : {});
+    state = {...state, ...saved, sorts, offsets, laneLimits};
     if (state.day > today) state.day = today;
     for (const key of Object.keys(filters)) {
       state.selected[key] = (state.selected[key] || []).filter(value => options[key].includes(value));

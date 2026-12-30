@@ -1,4 +1,4 @@
-function render() {
+function render(revealDay = '') {
   for (const key of Object.keys(pages)) {
     const active = key === state.page;
     const tab = el('sekme-' + key);
@@ -14,11 +14,11 @@ function render() {
   if (state.page === 'takvim') {
     const [start, end] = period();
     panel.innerHTML = calendarHeader(start, end) + (visible.length ?
-      (state.mode === 'gun' ? dayView() : monthWeek(start, end)) : '');
+      (state.mode === 'gun' ? dayView() : monthWeek(start, end, revealDay)) : '');
   } else if (state.page === 'kanban') {
-    panel.innerHTML = visible.length ? board() : '';
+    panel.innerHTML = board();
   } else if (state.page === 'liste') {
-    panel.innerHTML = visible.length ? `<h2>Görev listesi</h2>${table(visible)}` : '';
+    panel.innerHTML = '<h2>Görev listesi</h2>' + (visible.length ? table(visible) : '');
   } else if (state.page === 'genel') {
     overview();
   } else {
@@ -33,19 +33,22 @@ function update(changes, focus, push = true) {
   if (next.query !== state.query || next.selected !== state.selected) {
     next.offsets = {};
     next.laneLimits = {};
-  } else if (changes.order) {
+  } else if (changes.sorts) {
     next.offsets = {...state.offsets, [state.page]: 0};
   } else if (next.day !== state.day || next.group !== state.group || next.mode !== state.mode) {
     next.offsets = {...state.offsets, takvim: 0};
   }
+  const revealDay = state.mode === 'gun' && next.mode === 'ay' && next.page === 'takvim' ? next.day : '';
   state = next;
-  render();
+  render(revealDay);
   save(push);
   if (focus) {
     const panel = el('gx-' + state.page);
     const sortButton = panel.querySelector('.gx-sira-ac');
-    const target = focus.startsWith('[data-sirala') && sortButton?.getClientRects().length
-      ? sortButton : panel.querySelector(focus) || panel.querySelector('#gx-donem');
+    const match = focus.startsWith('[data-sirala') && sortButton?.getClientRects().length
+      ? sortButton : panel.querySelector(focus);
+    const target = match?.getClientRects().length ? match
+      : match?.closest('[data-gun]')?.querySelector('.gx-gun-ac') || panel.querySelector('#gx-donem');
     if (target) {
       target.focus({preventScroll: true});
       if (focus === '#gx-donem') panel.scrollIntoView({block: 'start'});
@@ -56,7 +59,7 @@ function update(changes, focus, push = true) {
 function choosePage(page) {
   if (page !== state.page) {
     setFilterPanel(false);
-    update({page});
+    update({page, fromOverview: false});
   }
   el('sekme-' + page).focus();
 }
@@ -129,6 +132,14 @@ function handleClick(event) {
         current.scrollIntoView({block: 'center'});
       }
     }
+  } else if (button.hasAttribute('data-bos-gunler')) {
+    const expanded = state.openMonth !== d.bosGunler;
+    state.openMonth = expanded ? d.bosGunler : null;
+    button.setAttribute('aria-expanded', String(expanded));
+    button.querySelector('span').textContent = emptyDaysLabel(d.adet, expanded);
+    el('gx-gunler').classList.toggle('gx-kisa', !expanded);
+    button.focus({preventScroll: true});
+    save();
   } else if (d.ilk) {
     const target = el('gx-takvim').querySelector(`[data-gun="${d.ilk}"] .gx-gun-ac`);
     target?.focus({preventScroll: true});
@@ -146,6 +157,11 @@ function handleClick(event) {
     const source = origin?.shortcut ? '#gx-bugun' : `[data-gun="${state.day}"]`;
     const target = mainKeys.includes(origin?.metric) ? `[data-olcu="${origin.metric}"]` : '.gx-gun-ac';
     update({mode: state.from, origin: null}, `${source} ${target}`);
+  } else if (button.hasAttribute('data-ilgi')) {
+    setFilterPanel(false);
+    update({page: 'kanban', lane: 'engel', fromOverview: true}, '#gx-sutun-engel h3');
+  } else if (button.hasAttribute('data-ilgi-don')) {
+    history.back();
   } else if (d.urunListesi) {
     update({selected: {...state.selected, proje: [d.urunListesi]}, page: 'liste'});
     el('sekme-liste').focus();
@@ -154,7 +170,9 @@ function handleClick(event) {
   } else if (button.matches('.gx-sira-ac')) {
     button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
   } else if (d.sirala) {
-    update({order: d.sirala, reverse: state.order === d.sirala && !state.reverse}, `[data-sirala="${d.sirala}"]`, false);
+    const current = sorting();
+    const sort = {order: d.sirala, reverse: current.order === d.sirala && !current.reverse};
+    update({sorts: {...state.sorts, [state.page]: sort}}, `[data-sirala="${d.sirala}"]`, false);
   } else if (d.liste) {
     const offset = state.offsets[state.page] + Number(d.liste);
     update({offsets: {...state.offsets, [state.page]: offset}}, '.gx-tablo', false);
@@ -183,10 +201,15 @@ function selectLane(key) {
 menu.innerHTML = pageTabs() + filterMenu();
 const search = el('gorev-ara');
 const openTask = prepareTaskDialog();
-function resume() {
+function resume(event) {
+  const returning = state.fromOverview;
   restore();
   search.value = state.query;
   render();
+  if (!event) return;
+  const target = returning && state.page === 'genel' ? el('gx-dagilim').querySelector('[data-ilgi]')
+    : state.fromOverview ? el('gx-kanban').querySelector('.gx-sutun.gx-etkin h3') : null;
+  (target?.getClientRects().length ? target : el('sekme-' + state.page)).focus({preventScroll: true});
 }
 menu.addEventListener('keydown', event => {
   const tab = event.target.closest('[role="tab"]');
