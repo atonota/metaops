@@ -42,22 +42,39 @@ export async function checkColumns(page) {
 
 export async function checkDividers(page) {
   const filters = await page.locator('#gx-filtreler details:visible summary').evaluateAll(items =>
-    items.map(e => {
-      const rule = getComputedStyle(e, '::before');
-      return {
-        top: Math.round(e.getBoundingClientRect().top),
-        line: rule.content !== 'none' && rule.display !== 'none' && parseFloat(rule.height) > 0,
-        width: parseFloat(rule.width), opacity: Number(rule.opacity), interactive: rule.pointerEvents,
-      };
+    items.map(button => {
+      const lines = ['::before', '::after'].flatMap(side => {
+        const style = getComputedStyle(button, side);
+        if (style.display === 'none' || ['none', 'normal'].includes(style.content)) return [];
+        return [{
+          left: parseFloat(style.left), right: parseFloat(style.right),
+          height: parseFloat(style.height), width: parseFloat(style.width),
+          alpha: Number(style.opacity), interactive: style.pointerEvents,
+        }];
+      });
+      return {top: Math.round(button.getBoundingClientRect().top), open: button.parentElement.open, lines};
     }));
   assert.ok(filters.length);
+  // Ortak çizgi, bitişik iki düğmeden yalnız birinin içinde durur.
   for (const [index, item] of filters.entries()) {
-    const expected = index > 0 && filters[index - 1].top === item.top;
-    assert.equal(item.line, expected, JSON.stringify(filters));
-    if (!expected) continue;
-    assert.equal(item.width, 1);
-    assert.equal(item.opacity, .33);
-    assert.equal(item.interactive, 'none');
+    const prev = filters[index - 1], next = filters[index + 1];
+    const left = item.lines.filter(l => l.left === 0).length;
+    const right = item.lines.filter(l => l.right === 0).length;
+    const hasPrev = prev?.top === item.top, hasNext = next?.top === item.top;
+    assert.equal(left + right, item.lines.length);
+    assert.equal(left + (hasPrev ? prev.lines.filter(l => l.right === 0).length : 0), Number(hasPrev));
+    if (!hasNext) assert.equal(right, 0);
+    if (item.open) {
+      assert.equal(left, Number(hasPrev));
+      assert.equal(right, Number(hasNext));
+    }
+    for (const line of item.lines) {
+      assert.equal(Math.min(line.left, line.right), 0);
+      assert.ok(line.height > 0);
+      assert.equal(line.width, 1);
+      assert.equal(line.alpha, .33);
+      assert.equal(line.interactive, 'none');
+    }
   }
 }
 
@@ -643,16 +660,37 @@ export async function denetle(page, kaydet = async () => {}) {
   await tap('#sekme-genel');
   await loc('#gx-genel[data-yuklendi="true"]').waitFor();
   await gorunum('genel');
+  for (const part of ['.gx-gunluk-ozeti', '.gx-urun-ozeti']) {
+    const section = loc('#gx-dagilim ' + part);
+    assert.ok(await section.isVisible(), part);
+    assert.ok(await section.locator('h2,h3').first().isVisible(), part);
+  }
+  const productInfo = loc('#gx-urunler .proje > details.gx-urun-detay').first();
+  if (await loc('#gx-urunler .proje').count()) {
+    const summary = productInfo.locator(':scope > summary');
+    assert.ok(await summary.isVisible());
+    const wasOpen = await productInfo.evaluate(d => d.open);
+    await summary.click();
+    assert.equal(await productInfo.evaluate(d => d.open), !wasOpen);
+    await summary.click();
+    assert.equal(await productInfo.evaluate(d => d.open), wasOpen);
+  }
   const dikkat = loc('#gx-genel [data-ilgi]');
   const expected = alan.gorevler.filter(t => !t.kapali && t.plane_durum !== 'Cancelled' &&
     ['engelli', 'kapandi', 'bilinmiyor', 'gereksiz'].includes(t.durum));
   assert.ok(await dikkat.isVisible());
   assert.equal(Number(await dikkat.getAttribute('data-ilgi')), expected.length);
+  const warning = !expected.length ? 'Engel yok'
+    : expected.every(t => t.durum === 'engelli') ? 'Engel var' : 'Kontrol gerekli';
+  assert.ok((await dikkat.innerText()).includes(warning));
+  assert.ok((await dikkat.getAttribute('aria-label')).includes(warning));
   if (expected.length) {
     await tap('#gx-genel [data-ilgi]');
     assert.equal(await etkin('kanban'), 'true');
     const column = loc('#gx-kanban [data-grup=engel]');
     assert.ok(await column.isVisible());
+    assert.ok((await column.locator('h3').innerText()).includes(warning));
+    assert.ok((await loc('[data-pano=engel]').textContent()).includes(warning));
     assert.ok(await column.evaluate(e => e.contains(document.activeElement)));
     const codes = await column.locator('[data-gorev]').evaluateAll(rows => rows.map(r => r.dataset.gorev));
     assert.ok(codes.length && codes.every(code => expected.some(t => t.kimlik === code)));
@@ -888,6 +926,43 @@ export async function pivot(page, url, save = async () => {}) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
+async function kaydirmaYonu(group, fraction) {
+  const info = await group.locator('.gx-secimler').evaluate(async (box, part) => {
+    await document.fonts.ready;
+    const panel = box.closest('dialog');
+    await Promise.allSettled(panel.getAnimations({subtree:true}).map(a => a.finished));
+    box.scrollTop = part * (box.scrollHeight - box.clientHeight);
+    for (let i = 0; i < 3; i++) await new Promise(done => requestAnimationFrame(done));
+    const direction = panel.querySelector('.gx-filtre-yon');
+    await Promise.allSettled(direction.getAnimations({subtree:true}).map(a => a.finished));
+    const {top, bottom} = box.getBoundingClientRect();
+    const rows = [...box.querySelectorAll('label:not([hidden])')];
+    const shown = rows.flatMap((label, i) => {
+      const r = label.getBoundingClientRect();
+      return r.top >= top - .5 && r.bottom <= bottom + .5 ? [i + 1] : [];
+    });
+    return {
+      count: rows.length, shown,
+      arrows: [...direction.querySelectorAll('.gx-ikon')].map(icon =>
+        icon.getClientRects().length ? Number(getComputedStyle(icon).opacity) : 0),
+      range: panel.querySelector('[data-filtre-aralik]').innerText,
+      top:box.scrollTop, remaining:box.scrollHeight - box.clientHeight - box.scrollTop,
+      up:box.hasAttribute('data-yukari'), down:box.hasAttribute('data-asagi'),
+    };
+  }, fraction);
+  const tolerance = Math.min(1, (info.top + info.remaining) / 2);
+  assert.equal(info.up, info.count > 0 && info.top > tolerance);
+  assert.equal(info.down, info.count > 0 && info.remaining > tolerance);
+  assert.deepEqual(info.arrows, [Number(info.up), Number(info.down)]);
+  const values = info.range.match(/\d+/g).map(Number);
+  if ((info.up || info.down) && info.shown.length) {
+    const endpoints = [...new Set([info.shown[0], info.shown.at(-1)])];
+    assert.deepEqual(values, info.range.includes('/') ? [...endpoints, info.count] : [info.count, ...endpoints]);
+  } else if (!info.up && !info.down) {
+    assert.deepEqual(values, [info.count]);
+  }
+}
+
 export async function filtre(page, url, save = async () => {}) {
   await page.goto(url);
   const loc = s => page.locator(s);
@@ -905,6 +980,7 @@ export async function filtre(page, url, save = async () => {}) {
     }
     await activate(group(key).locator('summary'));
     await group(key).locator('[data-filtre-panel]').waitFor();
+    await checkDividers(page);
   };
   const total = async () => Number((await loc('#gx-adet').innerText()).replace(/\D/g,''));
   const name = t => t.hesap || 'Belirtilmedi';
@@ -918,7 +994,14 @@ export async function filtre(page, url, save = async () => {}) {
     assert.equal(counts.length, new Set(tasks.map(name)).size);
     for (const [text,n] of counts) assert.equal(n, rows.filter(t => name(t) === text).length);
   };
+  const status = group('durum');
+  await open('durum');
+  for (const fraction of [0, .5, 1]) await kaydirmaYonu(status, fraction);
+  await status.locator('[data-filtre-ara]').fill('bulunmayan-arama-0000');
+  await kaydirmaYonu(status, 0);
+  await activate(status.locator('[data-filtre-kapat]'));
   await open('hesap');
+  await kaydirmaYonu(account, 0);
   await check(tasks);
   await save('hesap');
   const search = account.locator('[data-filtre-ara]');

@@ -19,6 +19,9 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Açık filtreyi ve seçilen değerleri görünür tutun.
 - Aynı satırdaki filtreler arasına yüzde 33 opaklıkta dikey çizgi koyun.
 - Tek filtrede ve satır başında çizgi göstermeyin.
+- Ayraçları düğmenin içinde tutun. Açık düğmenin yanında ikinci çizgi olmasın.
+- Seçeneklerin görünen aralığını ve kaydırma yönünü gösterin.
+- Seçeneklerin tümü sığıyorsa kaydırma işareti göstermeyin.
 - Açılan seçenekler diğer alanların yerini değiştirmesin.
 - Filtre sayıları görev aramasını ve diğer alanlardaki seçimleri kapsasın.
 - Aynı alanda seçilen değerlerden birinin eşleşmesi yeterlidir.
@@ -51,7 +54,10 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Kullanıcı arama yaparken veya menü açıkken sayfayı yenilemeyin.
 - “Gün” ve “Liste” sıralamasını ayrı saklayın.
 - Sonuç çıkmazsa görünümün başlığını koruyun.
-- “İlgi bekliyor” sayısını iki yerde aynı kuralla hesaplayın.
+- “Genel bakış” ve “Kanban” aynı görevleri aynı başlıkla göstersin.
+- Yalnız engelli görevler varsa “Engel var” yazın.
+- Başka bir sorun da varsa “Kontrol gerekli” yazın.
+- Günlük sayıları, ürünleri, kod durumunu ve çalışma hızını ayrı gruplayın.
 - [Beş kullanım senaryosunu](KULLANIM.md) görev verisiyle doğrulayın.
 - Aynı numaralı kuyrukları ürün adıyla ayırın.
 - Sıralanabilen her sütunun yönünü okla gösterin.

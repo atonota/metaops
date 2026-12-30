@@ -17,6 +17,40 @@ import taskx
 
 
 class Dagitim(unittest.TestCase):
+    def test_overview_separates_time_windows_from_code_statuses(self):
+        summary = {
+            "projeler": [],
+            "hareket": {},
+            "toplam": 10,
+            "sayilar": {"ana_dal": 6, "sirada": 2, "engelli": 1, "iptal": 1},
+            "yuzde": 60,
+            "hiz": {
+                "an": "2026-12-30T14:00:00+03:00",
+                "baslangic": 4,
+                "ana_dal": 6,
+                "son_saat": 3,
+                "son_gun": 8,
+                "saatler": [{"an": "2026-12-30T13:00:00+03:00", "adet": 3}],
+            },
+        }
+        content = taskx._toplam_karti(summary)
+        speed, code = content.split('<section class="ilerleme toplam"')
+        self.assertIn("Plane’de biten görevler", speed)
+        self.assertIn("3 görev", speed)
+        self.assertIn("<h3>30 Aralık 2026 Çarşamba</h3>", speed)
+        self.assertNotIn("<h4>", speed)
+        legacy = taskx._saatlik_gecmis(summary["hiz"]["saatler"])
+        self.assertIn("<h4>30 Aralık 2026 Çarşamba</h4>", legacy)
+        self.assertNotIn("Başlangıçta", speed)
+        self.assertIn("Başlangıçta 4 görevin kodu ana daldaydı.", code)
+        self.assertNotIn("Son 60 dakika", code)
+        self.assertEqual(code.count('class="grup"'), 4)
+        self.assertIn('data-grup="iptal"', code)
+        del summary["hiz"]
+        content = taskx._toplam_karti(summary)
+        self.assertNotIn("Plane’de biten görevler", content)
+        self.assertIn("Kodun ana dala geçişi", content)
+
     def test_task_controls_do_not_draw_a_decorative_side_stripe(self):
         css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode()
         for selector, styles in re.findall(r"([^{}]+)\{([^{}]*)\}", css):

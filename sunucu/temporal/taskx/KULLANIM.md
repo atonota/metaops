@@ -8,7 +8,7 @@ TaskX görevleri ve kuyrukları gösterir. Buradan görev durumunu değiştireme
 | Takvim | Takvim | Seçtiğiniz gün eklenen, biten ve kalan görevler |
 | Sütunlar | Kanban | Durumlarına göre ayrılan görevler |
 | Üç satır | Liste | Görevler, hesaplar ve tarihler |
-| Grafik | Genel bakış | İlgi bekleyen işler ve ürünlerin ilerlemesi |
+| Grafik | Genel bakış | Günlük sayılar, engeller ve ürünlerin ilerlemesi |
 | Sunucu | Kuyruklar | İşleri dağıtan kuyruklar ve kullandıkları hesaplar |
 | Çapraz tablo | Pivot | İki özelliğe göre görev sayıları |
 
@@ -34,12 +34,15 @@ Haftayı incelemek için “Hafta” düğmesini seçin.
 
 1. “Genel bakış” sekmesini açın.
 2. Bir ürün seçmek için ürün filtresini kullanın.
-3. Görev varsa “İlgi bekliyor” bölümünü açın.
-4. “Kanban” seçtiğiniz üründe ilgi bekleyen görevleri gösterir.
+3. “Engel var” veya “Kontrol gerekli” düğmesini seçin.
+4. “Kanban” ilgili görevleri aynı başlık altında gösterir.
 5. Görevi açın. “Şu anki durum” alanını inceleyin.
 6. Pencereyi kapatın. “Genel bakışa dön” düğmesine dokunun.
 
-“İlgi bekliyor” sayısı seçili filtrelere göre değişir.
+“Engel var” grubundaki görevler Plane’de engelli olarak işaretlidir.
+TaskX başka bir sorun bulursa başlık “Kontrol gerekli” olur.
+Örneğin bir görevin kodu ana dala alınmadan kapatılmış olabilir.
+Her kart kendi nedenini gösterir. Seçtiğiniz filtreler sayıyı değiştirir.
 Ana dala giren kodların sayısı ayrı bir ölçümdür.
 
 ## 3. Aradığım görevi nasıl bulurum?
@@ -71,6 +74,10 @@ Hesabın yanındaki sayı, diğer filtrelere uyan görevlerini gösterir.
 “Belirtilmedi” satırı, hesap bilgisi olmayan görevleri gösterir.
 “Temizle” yalnız açık alandaki seçimleri kaldırır.
 “Filtreleri temizle” tüm seçimleri ve görev aramasını kaldırır.
+
+Seçenekler sığmazsa üst satır gördüğünüz aralığı gösterir.
+Oklar hangi yöne kaydırabileceğinizi gösterir.
+Tüm seçenekler sığdığında oklar kaybolur.
 
 ## 4. Kuyruk çalışıyor mu?
 
