@@ -22,6 +22,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -371,7 +372,9 @@ YENILEME_JS = """
     dugme.addEventListener('click', function () {
       dur = !dur;
       dugme.setAttribute('aria-pressed', dur ? 'true' : 'false');
-      dugme.lastChild.textContent = dur ? 'Otomatik yenilemeyi başlat' : 'Otomatik yenilemeyi durdur';
+      dugme.lastChild.textContent = dugme.closest('#gx')
+        ? (dur ? 'Yenilemeyi başlat' : 'Yenilemeyi durdur')
+        : (dur ? 'Otomatik yenilemeyi başlat' : 'Otomatik yenilemeyi durdur');
     });
   }
   setInterval(function () {
@@ -768,11 +771,13 @@ def _gorunum_dosyasi(ad):
         return dosya.read()
 
 
-# All four parts share one private scope and one CSP hash.
+# The shared controls and optional view loader use one private scope and CSP hash.
 GORUNUM_JS = "(function () {\n" + "\n".join(
-    _gorunum_dosyasi(ad) for ad in ("gorunum.js", "takvim.js", "gorevler.js", "gezinme.js")
+    _gorunum_dosyasi(ad) for ad in ("gorunum.js", "takvim.js", "gorevler.js", "uyarlama.js", "gezinme.js")
 ) + "\n})();"
 GORUNUM_CSS = _gorunum_dosyasi("gorunum.css") + _gorunum_dosyasi("duzen.css")
+GENIS_CSS = _gorunum_dosyasi("genis.css").encode("utf-8")
+GENIS_YOL = "/static/genis-" + hashlib.sha256(GENIS_CSS).hexdigest()[:16] + ".css"
 
 
 def _iskelet(govde, grafik_veri=None, *, takip=False):
@@ -787,7 +792,7 @@ def _iskelet(govde, grafik_veri=None, *, takip=False):
         grafik += "<script>%s</script>" % GORUNUM_JS
     return (
         '<!doctype html><html lang="tr"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         '<noscript><meta http-equiv="refresh" content="60"></noscript>'
         '<meta name="apple-mobile-web-app-title" content="TaskX">'
         '<meta name="theme-color" content="#f7f5f0">'
@@ -796,7 +801,7 @@ def _iskelet(govde, grafik_veri=None, *, takip=False):
         "<main>%s</main>"
         "<script>%s</script><script>%s</script><script>%s</script><script>%s</script>%s</body></html>"
         % (FAVICON, CSS + (GORUNUM_CSS if takip else ""), ikon("arrow-clockwise"), govde,
-           KLAVYE_JS, YENILEME_JS, CEKME_JS, LISTE_JS, grafik)
+           KLAVYE_JS, YENILEME_JS, CEKME_JS, "" if takip else LISTE_JS, grafik)
     )
 
 
@@ -1932,13 +1937,59 @@ def _takip_basligi(simdi):
         '<h1 class="marka">%s</h1><div class="gx-zaman">'
         '<span>Son okuma <time datetime="%s">%s</time></span>'
         '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
-        '<span>Otomatik yenilemeyi durdur</span></button></div></header>'
+        '<span>Yenilemeyi durdur</span></button></div></header>'
         '<div id="gx-menu" hidden></div><div id="gx-bilgi" role="status"></div>'
         % (LOGO, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"))
     )
 
 
-def _takip_verisi(hareket):
+class Bolumler:
+    """Keep optional sections of the same read-only page together during refresh."""
+
+    def __init__(self, sinir=8):
+        self.sinir = sinir
+        self.kayitlar = OrderedDict()
+        self.son = None
+        self.kilit = threading.Lock()
+
+    def sakla(self, bolumler, bilgi=""):
+        veri = {ad: json.dumps(d, ensure_ascii=False).encode("utf-8") for ad, d in bolumler.items()}
+        ozet = hashlib.sha256()
+        for ad, icerik in veri.items():
+            ozet.update(ad.encode("ascii"))
+            ozet.update(icerik)
+        anahtar = ozet.hexdigest()[:32]
+        yollar = {ad: f"/bolum/{anahtar}/{ad}.json" for ad in veri}
+        with self.kilit:
+            self.kayitlar[anahtar] = {yollar[ad]: icerik for ad, icerik in veri.items()}
+            self.son = bilgi, veri
+            self.kayitlar.move_to_end(anahtar)
+            while len(self.kayitlar) > self.sinir:
+                self.kayitlar.popitem(last=False)
+        return yollar
+
+    def yalin(self, ad):
+        with self.kilit:
+            if not self.son:
+                return None
+            bilgi, veri = self.son
+        if ad not in veri:
+            return None
+        govde = '<p><a href="/">Takvime dön</a></p>' + bilgi
+        return _iskelet(govde + "".join(json.loads(veri[ad]).values()))
+
+    def oku(self, yol):
+        eslesme = re.fullmatch(r"/bolum/([a-f0-9]{32})/(?:genel|kuyruk)\.json", yol)
+        if not eslesme:
+            return None
+        with self.kilit:
+            return self.kayitlar.get(eslesme[1], {}).get(yol)
+
+
+BOLUMLER = Bolumler()
+
+
+def _takip_verisi(hareket, bolumler):
     gorevler = []
     for g in hareket["gorevler"]:
         url = g.get("pr_url") or ""
@@ -1948,7 +1999,8 @@ def _takip_verisi(hareket):
         ))
     durumlar = {d[0]: d[1] for d in GOREV_DURUMLARI}
     durumlar.update(iptal="İptal edildi", kabul="Kabul edildi", inceleme="İncelemede")
-    return json_gom(dict(hareket, gorevler=gorevler, durumlar=durumlar, kodlar=PR_ETIKETI, asamalar=SURE_ASAMALARI))
+    return json_gom(dict(hareket, gorevler=gorevler, durumlar=durumlar, kodlar=PR_ETIKETI,
+                         asamalar=SURE_ASAMALARI, bolumler=bolumler, genis=GENIS_YOL))
 
 
 def plane_sayfa(ozet, simdi):
@@ -1970,16 +2022,21 @@ def plane_sayfa(ozet, simdi):
     for hata in ozet.get("hatalar") or []:
         p.append('<div class="bant pastel-gul" role="status">%s<p>%s</p></div>' % (ikon("warning-circle"), _e(hata)))
     if takip:
+        bilgi = '<p>Son okuma %s</p>' % _e(tarih_yaz(simdi)) + "".join(p[1:])
+        if hareket.get("uyari"):
+            bilgi += '<p role="status">%s</p>' % _e(hareket["uyari"])
         p.append(
             '<div id="gx-takvim">%s</div><div id="gx-kanban" hidden></div><div id="gx-liste" hidden></div>'
-            '<div id="gx-genel"><div id="gx-dagilim"></div><div id="gx-toplam">' % _aylik_ozet(hareket)
+            '<div id="gx-genel" hidden><div id="gx-dagilim"></div><div id="gx-toplam"></div>'
+            '<div id="gx-urunler"></div></div><div id="gx-kuyruk" hidden></div>' % _aylik_ozet(hareket)
         )
+        ana_sayfa, p = p, []
     p.append(_toplam_karti(ozet))
     if takip:
         if "hiz" in ozet:
             p.append('<p class="soluk">Saatlik geçmiş yalnız hâlâ bitmiş görünen görevleri sayar. '
                      'Takvim sonradan açılan görevleri bitiş gününde de gösterir.</p>')
-        p.append('</div><div id="gx-urunler">')
+        toplam, p = "".join(p), []
     kuyruklar = []
     ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)
     for sira, pr in enumerate(ozet["projeler"]):
@@ -2016,12 +2073,21 @@ def plane_sayfa(ozet, simdi):
         "Bu yüzden arşivdeki görevler “Ana dalda” sayılır.</p>"
     )
     if takip:
-        p.append(
-            '</div></div><div id="gx-kuyruk"><h2>Kuyruklar ve hesaplar</h2>'
+        kuyruk_html = (
+            '<h2>Kuyruklar ve hesaplar</h2>'
             '<p>Kuyruk, görevleri çalışan hesaplara dağıtır. Burada yalnız ürün filtresi geçerlidir.</p>'
-            '<div class="gx-kuyruklar">%s</div></div>'
+            '<div class="gx-kuyruklar">%s</div>' % "".join(kuyruklar)
+        )
+        bolumler = BOLUMLER.sakla({
+            "genel": {"gx-toplam": toplam, "gx-urunler": "".join(p)},
+            "kuyruk": {"gx-kuyruk": kuyruk_html},
+        }, bilgi)
+        p = ana_sayfa
+        p.append(
+            '<noscript><ul><li><a href="/?gorunum=genel">Genel bakış</a></li>'
+            '<li><a href="/?gorunum=kuyruk">Kuyruklar</a></li></ul></noscript>'
             '<script type="application/json" id="gx-veri">%s</script></div>'
-            % ("".join(kuyruklar), _takip_verisi(hareket))
+            % _takip_verisi(dict(hareket, urunler=[pr["ad"] for pr in ozet["projeler"]]), bolumler)
         )
     return _iskelet("".join(p), takip=takip)
 
@@ -2158,7 +2224,8 @@ _GITHUB = {"zaman": 0.0, "veri": {}}
 _KILIT = threading.Lock()
 GITHUB_SURE = 300
 CSP = (
-    "default-src 'none'; script-src 'self' %s; style-src 'unsafe-inline'; img-src data:; font-src 'self'; "
+    "default-src 'none'; script-src 'self' %s; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; "
+    "connect-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS, LISTE_JS, GORUNUM_JS))
 )
@@ -2555,7 +2622,7 @@ class Isleyici(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", onbellek)
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
-        if tur.startswith("text/html"):
+        if tur.startswith(("text/html", "text/css", "application/json")):
             veri, kod = aktar(veri, self.headers.get("Accept-Encoding", ""))
             self.send_header("Vary", "Accept-Encoding")
             if kod:
@@ -2578,6 +2645,17 @@ class Isleyici(BaseHTTPRequestHandler):
         self.wfile.write(veri)
 
     def do_GET(self):
+        istek = urllib.parse.urlsplit(self.path)
+        if istek.path == GENIS_YOL:
+            self._gonder(GENIS_CSS, "text/css; charset=utf-8", "public, max-age=31536000, immutable")
+            return
+        if istek.path.startswith("/bolum/"):
+            veri = BOLUMLER.oku(istek.path)
+            if veri is None:
+                self._bulunamadi()
+            else:
+                self._gonder(veri, "application/json; charset=utf-8", "no-store")
+            return
         yol = statik_dosya(self.path)
         if yol:
             try:
@@ -2595,6 +2673,8 @@ class Isleyici(BaseHTTPRequestHandler):
         try:
             if os.environ.get("TQ_KUYRUKLAR"):
                 govde = _SAYFA.al() if os.environ.get("TQ_HIZ_DB") else plane_govdesi(simdi)
+                if istek.query in ("gorunum=genel", "gorunum=kuyruk") and 'id="gx-veri"' in govde:
+                    govde = BOLUMLER.yalin(istek.query.split("=")[1]) or govde
             else:
                 d = asyncio.run(asyncio.wait_for(_kuyruk_oku(), KUYRUK_ZAMAN_ASIMI))
                 govde = sayfa(d, _basliklar(), _github_oku(), simdi, sureler=_sureleri_oku())

@@ -1,0 +1,75 @@
+// Narrow layouts work without downloading or parsing the wide layout.
+const wideQuery = window.matchMedia('(min-width: 64rem) and (min-height: 34rem)');
+let wideStyle;
+function syncLayout() {
+  if (!wideQuery.matches || wideStyle || !data.genis) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = data.genis;
+  link.media = wideQuery.media;
+  link.onerror = () => {
+    link.remove();
+    wideStyle = null;
+  };
+  wideStyle = link;
+  document.head.append(link);
+}
+wideQuery.addEventListener('change', syncLayout);
+window.addEventListener('online', syncLayout);
+syncLayout();
+
+// Section URLs point to the same snapshot as the calendar. An expired page
+// must be refreshed before displaying a newer snapshot alongside old totals.
+const sectionTargets = {genel: ['gx-toplam', 'gx-urunler'], kuyruk: ['gx-kuyruk']};
+function applyProducts(name) {
+  const blocks = name === 'genel' ? '#gx-urunler section.proje' : '#gx-kuyruk [data-urun]';
+  for (const block of document.querySelectorAll(blocks)) {
+    const product = block.dataset.urun || block.querySelector('h2').id.slice('proje-'.length);
+    block.hidden = !included('proje', product);
+  }
+}
+async function loadSection(name) {
+  if (!Object.hasOwn(sectionTargets, name)) return;
+  const panel = el('gx-' + name);
+  if (panel.dataset.yuklendi || panel.getAttribute('aria-busy') === 'true') return;
+  if (panel.querySelector('[data-yeniden]')) return;
+  panel.setAttribute('aria-busy', 'true');
+  const status = document.createElement('p');
+  status.className = 'gx-uyari';
+  status.setAttribute('role', 'status');
+  status.textContent = 'Ayrıntılar yükleniyor.';
+  (name === 'genel' ? el('gx-urunler') : panel).prepend(status);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  let expired = false;
+  try {
+    const response = await fetch(data.bolumler[name], {
+      signal: controller.signal, mode: 'same-origin', cache: 'no-store', redirect: 'error',
+    });
+    expired = response.status === 404;
+    if (!response.ok) throw Error();
+    const content = await response.json();
+    const targets = sectionTargets[name];
+    if (!targets.every(id => typeof content[id] === 'string')) throw Error();
+    for (const id of targets) el(id).innerHTML = content[id];
+    panel.dataset.yuklendi = 'true';
+    status.remove();
+  } catch {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.dataset.yeniden = name;
+    action.textContent = expired ? 'Sayfayı yenile' : 'Tekrar dene';
+    action.onclick = () => {
+      if (expired) return location.reload();
+      status.remove();
+      el('sekme-' + name).focus({preventScroll: true});
+      loadSection(name);
+    };
+    status.textContent = expired ? 'Bu kayıt artık sunucuda yok. ' : 'Ayrıntılar yüklenemedi. ';
+    status.append(action);
+  } finally {
+    clearTimeout(timeout);
+    panel.setAttribute('aria-busy', 'false');
+  }
+  if (panel.dataset.yuklendi) applyProducts(name);
+}
