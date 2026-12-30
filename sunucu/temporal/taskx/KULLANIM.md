@@ -75,6 +75,16 @@ Sekmeler arasında geçiş yapınca listedeki sayfanız korunur.
 “Kanban” bölümünde açtığınız ek kartlar da korunur.
 Aramayı veya filtreleri değiştirirseniz sayfa ve kart sayısı başa döner.
 
+### Telefonda Kanban durumunu nasıl seçerim?
+
+1. “Kanban” sekmesini açın.
+2. “Filtreler” düğmesine dokunun.
+3. Örneğin “Sürüyor” seçeneğine dokunun.
+4. “Filtreler” düğmesine tekrar dokunun.
+
+Panel kapanır. Seçtiğiniz durumdaki görevler ekranda kalır.
+“Görev ara” alanını panel kapalıyken de kullanabilirsiniz.
+
 ### Bir hesabın görevlerini nasıl görürüm?
 
 1. Telefonda “Filtreler” düğmesine dokunun.

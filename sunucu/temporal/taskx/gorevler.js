@@ -169,7 +169,7 @@ let boardRows;
 function board() {
   const back = state.fromOverview
     ? `<button type="button" data-ilgi-don>${icon('once')}Genel bakışa dön</button>` : '';
-  const heading = `<div class="gx-pano-baslik"><h2>Kanban</h2>${back}</div>`;
+  const heading = `<div class="gx-pano-baslik"><h2 id="gx-pano-ad">Kanban</h2>${back}</div>`;
   if (!visible.length) return heading;
   const cols = {sirada: 'Sırada', suruyor: 'Sürüyor', engel: '', bitti: 'Bitti', iptal: 'İptal edildi'};
   const groups = Object.fromEntries(Object.keys(cols).map(k => [k, []]));
@@ -181,6 +181,8 @@ function board() {
   const choices = Object.entries(cols).map(([key, label]) =>
     `<button type="button" data-pano="${key}" aria-pressed="${current === key}" aria-controls="gx-sutun-${key}">
       <span>${label}</span><b>${groups[key].length}</b></button>`).join('');
+  const empty = `<p>Bu durumda görev yok.<span class="gx-pano-ipucu">
+    Diğer sonuçları görmek için “Filtreler” bölümünden başka bir durum seçin.</span></p>`;
   const cards = Object.entries(cols).map(([key, label]) => {
     const rows = groups[key];
     const saved = state.laneLimits[key];
@@ -189,10 +191,10 @@ function board() {
     const list = rows.slice(0, limit).map(t => taskCard(t, true)).join('');
     const more = rows.length > limit ? `<button type="button" data-devam="${key}">Daha fazla göster</button>` : '';
     return `<div class="gx-sutun${current === key ? ' gx-etkin' : ''}" data-grup="${key}" id="gx-sutun-${key}">
-      <h3 tabindex="-1">${icon(key)}${label}<span>${rows.length}</span></h3>${list || '<p>Bu durumda görev yok.</p>'}${more}</div>`;
+      <h3 tabindex="-1">${icon(key)}${label}<span>${rows.length}</span></h3>${list || empty}${more}</div>`;
   }).join('');
-  return `${heading}<p class="gx-aciklama">Her sütun görevlerin şu anki durumunu gösterir.</p>
-    <div class="gx-pano-sec" role="group" aria-label="Görev durumu">${choices}</div>
+  return `${heading}<p id="gx-pano-aciklama" class="gx-aciklama">Her sütun görevlerin şu anki durumunu gösterir.</p>
+    <div id="gx-pano-durum" class="gx-pano-sec" role="group" aria-label="Görev durumu">${choices}</div>
     <div class="gx-pano">${cards}</div>`;
 }
 

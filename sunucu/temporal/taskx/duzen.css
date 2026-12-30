@@ -50,17 +50,23 @@
 .gx-tablo thead { display: none; }
 .gx-liste-baslik:has([aria-expanded=true]) + .gx-tablo thead,
 .gx-tablo thead:focus-within { display: block; margin-bottom: var(--bosluk-1); }
+/* Dar ekranda aramayı, geri dönüşü ve seçili sütunun kartlarını açık tut. */
+:where(#gx-menu:not(.gx-acik, .gx-tek-filtre)) :is(#gx-filtreler, #gx-adet, #gx-secili),
+:where(#gx-menu:not(.gx-acik)) ~ #gx-kanban :is(#gx-pano-ad, #gx-pano-aciklama, #gx-pano-durum) {
+  display: none;
+}
 /* Kapanan grubu hemen odak ve tıklama dışına alabilen tarayıcılarda geçiş yap. */
 @supports (interactivity: inert) and (transition-behavior: allow-discrete) {
-  #gx-filtreler, .gx-tablo thead {
+  #gx-filtreler, #gx-adet, #gx-secili, #gx-pano-ad, #gx-pano-aciklama, #gx-pano-durum, .gx-tablo thead {
     transition: opacity var(--gx-hareket), display allow-discrete var(--gx-hareket);
   }
-  :where(#gx-menu:not(.gx-acik, .gx-tek-filtre)) #gx-filtreler,
+  :where(#gx-menu:not(.gx-acik, .gx-tek-filtre)) :is(#gx-filtreler, #gx-adet, #gx-secili),
+  :where(#gx-menu:not(.gx-acik)) ~ #gx-kanban :is(#gx-pano-ad, #gx-pano-aciklama, #gx-pano-durum),
   :where(.gx-liste-baslik:not(:has([aria-expanded=true]))) + .gx-tablo thead:not(:focus-within) {
     interactivity: inert; pointer-events: none; opacity: 0;
   }
   @starting-style {
-    #gx-filtreler, .gx-tablo thead { opacity: 0; }
+    #gx-filtreler, #gx-adet, #gx-secili, #gx-pano-ad, #gx-pano-aciklama, #gx-pano-durum, .gx-tablo thead { opacity: 0; }
   }
 }
 .gx-tablo thead tr {
@@ -215,6 +221,7 @@
   border-radius: calc(var(--gx-kose) + var(--gx-aralik)); padding: var(--bosluk-1);
 }
 .gx-sutun.gx-etkin, .gx-sutun:focus-within { display: block; }
+#gx-menu.gx-acik ~ #gx-kanban .gx-pano-ipucu { display: none; }
 #gx .gx-sutun h3 {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center; gap: var(--bosluk-1); min-height: var(--boy-dokunma);
@@ -441,7 +448,6 @@
   #gx [data-gun], #gx .gx-ileri, #gx #gx-bugun, #gx .gx-donem-toplam { grid-template-columns: var(--gx-karsilik) repeat(3, minmax(0, 1fr)); }
   #gx .gx-gun-no { justify-content: flex-start; padding-inline: var(--bosluk-1); }
   #gx .gx-mod { flex: 0 1 var(--gx-donem); }
-  #gx-menu:not(.gx-suzuldu):not(.gx-acik) #gx-adet { display: inline; }
   #gx-adet { order: 0; }
   #gx .gx-tablo tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--gx-sutun)), 1fr)); }
   #gx .gx-pano-sec button { flex-direction: row; gap: var(--bosluk-1); }

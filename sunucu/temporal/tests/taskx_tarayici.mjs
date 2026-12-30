@@ -543,7 +543,7 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.equal(await loc('[data-mod="hafta"]').getAttribute('aria-pressed'), 'true');
   await tap('[data-mod="ay"]');
   const proje = loc('[data-filtre="proje"]');
-  if (!await proje.isVisible()) await tap('#gx-ac');
+  await revealFilters(page);
   assert.equal(await loc('[data-filtre]').count(), 6);
   await tap('[data-filtre="proje"] summary');
   const secim = proje.locator('label:has(input[type=checkbox]:enabled)').first();
@@ -554,12 +554,14 @@ export async function denetle(page, kaydet = async () => {}) {
   await gorunum('filtre');
   if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] [data-filtre-goster]');
   assert.equal(Number(await deger('kalan')), acik.filter(t => t.proje === ad).length);
+  await revealFilters(page);
   await tap('#gx-temizle');
   assert.equal(Number(await deger('kalan')), acik.length);
   await tap('#sekme-kanban');
   assert.equal(await etkin('kanban'), 'true');
   await checkColumns(page);
   await gorunum('kanban');
+  if (await loc('#gx-kanban .gx-sutun:visible').count() === 1) await revealFilters(page);
   if (await loc('[data-pano="bitti"]').isVisible()) {
     await tap('[data-pano="bitti"]');
     assert.equal(await loc('[data-pano="bitti"]').getAttribute('aria-pressed'), 'true');
@@ -650,6 +652,7 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.equal(await loc('#gx-liste tbody tr').count(), 0);
   assert.ok(await loc('#gx-liste h2').first().isVisible());
   await tap('#sekme-kanban');
+  if (await loc('#gx-ac').isVisible()) await revealFilters(page);
   assert.ok(await loc('#gx-kanban h2').first().isVisible());
   assert.equal(await loc('#gx-kanban [data-gorev]').count(), 0);
   await gorunum('sonuc-yok');
@@ -660,6 +663,7 @@ export async function denetle(page, kaydet = async () => {}) {
   await page.reload({waitUntil:'load'});
   assert.equal(await etkin('liste'), 'true');
   assert.equal(await loc('#gorev-ara').inputValue(), kod);
+  await revealFilters(page);
   await tap('#gx-temizle');
   await tap('#sekme-genel');
   await loc('#gx-genel[data-yuklendi="true"]').waitFor();
@@ -721,6 +725,7 @@ export async function denetle(page, kaydet = async () => {}) {
     assert.ok(codes.length && codes.every(code => expected.some(t => t.kimlik === code)));
     await gorunum('ilgi');
     const waiting = loc('[data-grup=sirada] .gx-kayit').first();
+    if (!await waiting.isVisible()) await revealFilters(page);
     if (await loc('[data-pano=sirada]').isVisible() || await waiting.isVisible()) {
       if (await loc('[data-pano=sirada]').isVisible()) await tap('[data-pano=sirada]');
       else await waiting.focus();
@@ -733,7 +738,7 @@ export async function denetle(page, kaydet = async () => {}) {
     await page.waitForFunction(() => document.activeElement.hasAttribute('data-ilgi'));
     assert.equal(await etkin('genel'), 'true');
     const focusProject = expected[0].proje;
-    if (!await proje.isVisible()) await tap('#gx-ac');
+    await revealFilters(page);
     await tap('[data-filtre="proje"] summary');
     await proje.getByText(focusProject, {exact:true}).click();
     if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] [data-filtre-goster]');
@@ -747,6 +752,7 @@ export async function denetle(page, kaydet = async () => {}) {
     await page.waitForFunction(() => document.activeElement.hasAttribute('data-ilgi'));
     assert.equal(await etkin('genel'), 'true');
     assert.equal(Number(await dikkat.getAttribute('data-ilgi')), filtered.length);
+    await revealFilters(page);
     await tap('#gx-temizle');
   }
   await tap('#sekme-kuyruk');
@@ -835,6 +841,135 @@ export async function denetle(page, kaydet = async () => {}) {
 async function activation(page) {
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
   return target => touch ? target.tap() : target.click();
+}
+
+async function revealFilters(page) {
+  const button = page.locator('#gx-ac');
+  if (await button.isVisible() && await button.getAttribute('aria-expanded') === 'false') {
+    await (await activation(page))(button);
+    assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  }
+}
+
+export async function kanbanFilters(page, url, save = async () => {}) {
+  const el = selector => page.locator(selector);
+  const press = await activation(page);
+  const button = el('#gx-ac');
+  const search = el('#gorev-ara');
+  const parameter = key => new URL(page.url()).searchParams.get(key);
+  const lane = el('#gx-kanban .gx-sutun.gx-etkin');
+  const cards = lane.locator('[data-gorev]');
+  const first = cards.first();
+  await page.goto(new URL('/?view=kanban', url).href);
+  await page.evaluate(() => document.fonts.ready);
+  const compact = await el('#gx-kanban [data-grup]:visible').count() === 1;
+  const verify = async open => {
+    assert.ok(await search.isVisible());
+    const shown = open ? 'visible' : 'hidden';
+    for (const selector of ['#gx-kanban h2', '#gx-kanban .gx-aciklama', '#gx-kanban .gx-pano-sec']) {
+      await el(selector).waitFor({state:shown});
+    }
+    assert.equal(await el('#gx-kanban [data-pano]:visible').count(), open ? 5 : 0);
+    assert.equal(await button.getAttribute('aria-expanded'), String(open));
+    assert.equal(parameter('panel'), open ? 'filters' : null);
+    for (const selector of ['#gx-filtreler', '#gx-adet']) await el(selector).waitFor({state:shown});
+    assert.equal(await el('[data-filtre]:visible').count(), open ? 6 : 0);
+    assert.ok(await first.isVisible());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  if (!compact) {
+    assert.equal(await el('#gx-kanban [data-grup]:visible').count(), 5);
+    assert.ok(await el('#gx-kanban h2').isVisible());
+    assert.ok(await el('#gx-kanban .gx-aciklama').isVisible());
+    await checkColumns(page);
+    await save('desktop');
+    return;
+  }
+  assert.ok(await button.isVisible());
+  await verify(false);
+  await save('closed');
+  const before = await first.getAttribute('data-gorev');
+  const top = await first.evaluate(card => card.getBoundingClientRect().top);
+  await press(button);
+  await verify(true);
+  assert.ok(await first.evaluate(card => card.getBoundingClientRect().top) > top);
+  await save('open');
+  await page.goBack();
+  await verify(false);
+  await page.goForward();
+  await verify(true);
+  await page.reload();
+  await verify(true);
+  assert.equal(await first.getAttribute('data-gorev'), before);
+  await press(el('[data-pano=bitti]'));
+  assert.equal(parameter('lane'), 'completed');
+  assert.equal(await lane.getAttribute('data-grup'), 'bitti');
+  await press(button);
+  await verify(false);
+  const code = await first.getAttribute('data-gorev');
+  // Arama sonucu başka bir sütundaysa kullanıcıya nasıl ulaşacağını göster.
+  await search.fill(before);
+  assert.equal(parameter('lane'), 'completed');
+  assert.equal(await cards.count(), 0);
+  assert.match(await lane.innerText(), /Filtreler/);
+  assert.ok(await el('#gx-pano-durum').isHidden());
+  await save('other-column');
+  await press(button);
+  await el('[data-pano=sirada]').waitFor();
+  assert.doesNotMatch(await lane.innerText(), /Filtreler/);
+  await press(el('[data-pano=sirada]'));
+  assert.equal(await first.getAttribute('data-gorev'), before);
+  await press(el('[data-pano=bitti]'));
+  await press(button);
+  await search.fill(code);
+  await verify(false);
+  assert.equal(parameter('search'), code);
+  assert.equal(await first.getAttribute('data-gorev'), code);
+  assert.ok(await el('#gx-secili').isHidden());
+  await save('search');
+  // macOS WebKit, tam klavye erişimi kapalıysa düğmelere Option+Tab ile geçer.
+  await search.focus();
+  await page.keyboard.press('Tab');
+  const optionTab = process.platform === 'darwin' &&
+    page.context().browser()?.browserType().name() === 'webkit' &&
+    await page.evaluate(() => document.activeElement === document.body);
+  if (optionTab) {
+    await search.focus();
+    await page.keyboard.press('Alt+Tab');
+  }
+  assert.ok(await button.evaluate(b => b === document.activeElement));
+  assert.ok(await button.evaluate(b => b.matches(':focus-visible') && getComputedStyle(b).backgroundImage !== 'none'));
+  await page.keyboard.press(optionTab ? 'Alt+Shift+Tab' : 'Shift+Tab');
+  assert.ok(await search.evaluate(s => s === document.activeElement));
+  await page.keyboard.press(optionTab ? 'Alt+Tab' : 'Tab');
+  assert.ok(await button.evaluate(b => b === document.activeElement));
+  await page.keyboard.press('Enter');
+  await verify(true);
+  assert.ok(await el('#gx-temizle').isVisible());
+  await page.keyboard.press('Escape');
+  await verify(false);
+  assert.ok(await button.evaluate(b => b === document.activeElement));
+  await page.reload();
+  await verify(false);
+  assert.equal(parameter('lane'), 'completed');
+  assert.equal(await search.inputValue(), code);
+  await press(first);
+  await el('#gx-ayrinti[open]').waitFor();
+  assert.equal(await el('#gx-ayrinti-kod').textContent(), code);
+  await press(el('#gx-ayrinti-kapat'));
+  await verify(false);
+  await revealFilters(page);
+  await press(el('[data-filtre=proje] summary'));
+  await press(el('[data-filtre=proje] label:has(input[type=checkbox]:enabled)').first());
+  await press(el('[data-filtre=proje] [data-filtre-goster]'));
+  await verify(false);
+  assert.ok(parameter('product'));
+  assert.ok(await el('#gx-secili').isHidden());
+  await revealFilters(page);
+  await el('#gx-etiketler [data-kaldir=proje]').waitFor();
+  await press(el('#gx-temizle'));
+  assert.equal(parameter('product'), null);
+  assert.equal(await search.inputValue(), '');
 }
 
 // İlk yüklemede tabloyu indirme. Satır, sütun ve hücreleri kaynak kayıtlardan doğrula.
@@ -945,6 +1080,7 @@ export async function pivot(page, url, save = async () => {}) {
   await loc('#gorev-ara').fill('aranan-gorev-yok-0000');
   await loc('#gx-bilgi').getByText('Filtrelere uyan görev yok.').waitFor();
   assert.equal(await cells.count(), 0);
+  await revealFilters(page);
   await activate(loc('#gx-temizle'));
   assert.equal(await number(count), tasks.length);
   assert.deepEqual(assets(), [data.pivotJs, data.pivotCss].sort());
@@ -1070,6 +1206,7 @@ export async function filtre(page, url, save = async () => {}) {
   const all = loc('#gx-pivot-table [data-pivot-row=""][data-pivot-col=""]');
   await all.waitFor();
   assert.equal(Number((await all.innerText()).replace(/\D/g,'')),subset.length);
+  await revealFilters(page);
   await activate(loc('#gx-temizle'));
   assert.equal(await total(),tasks.length);
   const code = tasks[0].kimlik;
@@ -1130,6 +1267,7 @@ export async function changedTasks(page, url, save = async () => {}) {
       assert.equal(query().get(key), value);
       assert.equal(await el('#gx-liste [data-gorev]').count(), 0);
       await save('empty-' + key);
+      await revealFilters(page);
       await el('#gx-etiketler [data-kaldir]').click();
       assert.equal(query().get(key), null);
       assert.equal(await el('#gx-liste [data-gorev]').count(), 2);
@@ -1239,6 +1377,7 @@ export async function addresses(page, url, save = async () => {}) {
   await el('#sekme-kanban').click();
   check({view:'kanban'});
   const lane = el('button[data-pano=engel]');
+  if (await el('#gx-kanban .gx-sutun:visible').count() === 1) await revealFilters(page);
   if (await lane.isVisible()) {
     await lane.click();
     check({lane:'blocked'});
@@ -1286,6 +1425,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await pivot(page, url);
       await filtre(page, url);
       await addresses(page, url);
+      await kanbanFilters(page, url);
       console.log(motor, width, 'pass');
       await page.close();
     }

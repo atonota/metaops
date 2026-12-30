@@ -71,9 +71,12 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
+    #gx #gx-kanban :is(#gx-pano-ad, #gx-pano-aciklama) {
+      display: block; interactivity: auto; pointer-events: auto; opacity: 1;
+    }
     #gx .gx-pano { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gx-ic); }
     #gx .gx-pano .gx-sutun { display: block; }
-    #gx .gx-pano-sec:not(:focus-within) { display: none; }
+    #gx .gx-pano-sec:not(:focus-within), #gx .gx-pano-ipucu { display: none; }
     #gx .gx-pano .gx-kayit { padding: var(--gx-ic); }
     /* Dar sütunda iki satırlı başlıklar ilk kartları aynı hizada tutar. */
     #gx .gx-pano .gx-sutun h3 {
@@ -139,6 +142,8 @@
       max-height: calc(100dvh - var(--gx-filtre-ust) - var(--bosluk-2));
     }
     #gx-filtreler details:nth-last-child(-n+2) [data-filtre-panel] { inset-inline-start: auto; inset-inline-end: 0; }
-    #gx-adet { flex: none; }
+    #gx #gx-adet { display: inline; flex: none; }
+    #gx #gx-secili { display: flex; }
+    #gx :is(#gx-adet, #gx-secili) { interactivity: auto; pointer-events: auto; opacity: 1; }
   }
 }

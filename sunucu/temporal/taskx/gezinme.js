@@ -47,6 +47,12 @@ function render(revealDay = '') {
     loadSection('kuyruk');
     applyProducts('kuyruk');
   }
+  const controls = ['gx-filtreler', 'gx-adet', 'gx-secili'];
+  if (state.page === 'kanban') {
+    controls.push('gx-pano-ad');
+    if (visible.length) controls.push('gx-pano-aciklama', 'gx-pano-durum');
+  }
+  el('gx-ac').setAttribute('aria-controls', controls.join(' '));
   syncDetails(panel, true);
   if (tablePage(state) && !panel.querySelector('.gx-tablo')) delete state.offsets[state.page];
   if (state.page === 'kanban' && !visible.length) state.laneLimits = {};
@@ -431,9 +437,10 @@ function resume(event) {
     else if (ui.sortMenu || previous.ui.sortMenu) target = panel.querySelector('.gx-sira-ac');
     else if (ui.pivotMenu || previous.ui.pivotMenu) {
       target = panel.querySelector('[data-axis][open] summary') || panel.querySelector('[data-axis] summary');
-    } else if (previous.ui.filter || previous.ui.panel !== ui.panel) {
+    } else if (previous.page === state.page && (previous.ui.filter || previous.ui.panel !== ui.panel)) {
       const filter = [...menu.querySelectorAll('[data-filtre]')].find(item => urlFields[item.dataset.filtre] === previous.ui.filter);
-      target = filter?.querySelector('summary') || el('gx-ac');
+      target = filter && (ui.panel || !filterSheet() || state.page === 'kuyruk')
+        ? filter.querySelector('summary') : el('gx-ac');
     } else if (previous.fromOverview && state.page === 'genel') target = panel.querySelector('[data-ilgi]');
     else if (state.fromOverview) target = panel.querySelector('.gx-sutun.gx-etkin h3');
     (target?.getClientRects().length ? target : el('sekme-' + state.page)).focus({preventScroll: true});
@@ -458,11 +465,6 @@ menu.addEventListener('keydown', event => {
     if (group) {
       event.preventDefault();
       closeFilter(group);
-    } else if (menu.classList.contains('gx-acik') && event.target !== search && el('gx-ac').getClientRects().length) {
-      event.preventDefault();
-      setFilterPanel(false);
-      changeUI({panel: ''});
-      el('gx-ac').focus();
     }
   }
 });
@@ -480,7 +482,7 @@ document.addEventListener('focusin', event => {
   if (restoring) return;
   const group = event.target.closest('[data-filtre]');
   closeFilters(group);
-  if (group && state.page !== 'kuyruk') setFilterPanel(true);
+  if (state.page !== 'kuyruk' && (group || event.target.closest('#gx-secili'))) setFilterPanel(true);
 });
 menu.addEventListener('click', event => {
   const group = event.target.closest('[data-filtre]');
@@ -542,7 +544,15 @@ app.addEventListener('toggle', event => {
 }, true);
 app.addEventListener('click', handleClick);
 app.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (event.target !== search && event.target.closest('#gx-menu, .gx-pano-sec') &&
+      menu.classList.contains('gx-acik') && el('gx-ac').getClientRects().length) {
+    event.preventDefault();
+    setFilterPanel(false);
+    changeUI({panel: ''});
+    el('gx-ac').focus();
+    return;
+  }
   const panel = event.target.closest('[role=tabpanel]');
   const sort = panel?.querySelector('.gx-sira-ac[aria-expanded=true]');
   if (sort) {

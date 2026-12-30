@@ -15,8 +15,13 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Diğer yazılar en az 14 piksel olsun.
 - Tablolar kendi alanında kayar. Sayfanın tamamı yana taşmamalı.
 - Filtrelerde ortak seçim alanını kullanın. Seçimler görünüm değişince korunsun.
-- Arama ve filtreleri birlikte gösterin. Her filtreye ayrı çerçeve eklemeyin.
-- Açık filtreyi ve seçilen değerleri görünür tutun.
+- Telefonda “Görev ara” alanı ve “Filtreler” düğmesi görünür kalsın.
+- Filtreleri, seçili değerleri ve toplamı düğmeyle birlikte açıp kapatın.
+- Telefonda Kanban başlığını, açıklamasını ve durum seçeneklerini aynı düğmeye bağlayın.
+- Panel kapanınca seçili sütundaki görevleri göstermeye devam edin.
+- “Kuyruklar” sekmesindeki ürün filtresini ve geniş ekrandaki sütunları koruyun.
+- Aramayı ve “Filtreler” düğmesini yan yana gösterin. Her filtreye ayrı çerçeve eklemeyin.
+- Panel açıkken seçilen değerleri görünür tutun.
 - Aynı satırdaki filtreler arasına yüzde 33 opaklıkta dikey çizgi koyun.
 - Tek filtrede ve satır başında çizgi göstermeyin.
 - Ayraçları düğmenin içinde tutun. Açık düğmenin yanında ikinci çizgi olmasın.
@@ -53,7 +58,7 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Ayrıntı penceresini fareyle kapatınca otomatik yenilemeyi sürdürün.
 - Kullanıcı arama yaparken veya menü açıkken sayfayı yenilemeyin.
 - “Gün” ve “Liste” sıralamasını ayrı saklayın.
-- Sonuç çıkmazsa görünümün başlığını koruyun.
+- Sonuç çıkmazsa görünümün başlığını koruyun. Telefonda Kanban başlığı panelle açılır.
 - “Genel bakış” ve “Kanban” aynı görevleri aynı başlıkla göstersin.
 - Yalnız engelli görevler varsa “Engel var” yazın.
 - Başka bir sorun da varsa “Kontrol gerekli” yazın.

@@ -151,7 +151,6 @@ main:has(#gx) {
   background: var(--yuzey-kart); border-radius: calc(var(--gx-kose) + var(--gx-aralik));
 }
 .gx-tek-filtre .gx-arac { max-width: min(100%, var(--gx-secenek)); }
-#gx-menu:not(.gx-suzuldu):not(.gx-acik) #gx-adet { display: none; }
 #gx-arama {
   display: flex; align-items: center; gap: var(--bosluk-1); min-width: 0;
   border-radius: var(--gx-kose); padding-inline: var(--gx-ic); flex: 1 1 var(--gx-arama);
@@ -169,10 +168,9 @@ main:has(#gx) {
 #gx #gx-ac, #gx-filtreler summary { color: var(--gx-marka); }
 #gx-filtreler {
   --gx-filtre-sutun: 1;
-  display: none; width: 100%; order: 1; align-items: start; gap: var(--gx-aralik) 0;
+  display: grid; width: 100%; order: 1; align-items: start; gap: var(--gx-aralik) 0;
   grid-template-columns: repeat(var(--gx-filtre-sutun), minmax(0, 1fr));
 }
-.gx-acik #gx-filtreler, .gx-tek-filtre #gx-filtreler { display: grid; }
 #gx-filtreler details {
   background: transparent; box-shadow: none; margin: 0; min-width: 0;
 }
