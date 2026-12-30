@@ -18,7 +18,19 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Klavye odağını yalnız Tab veya Shift+Tab başlatsın. İşareti denetimin altında gösterin.
 - Yalnız zorunlu renk modunda klavye odağına çevre çizgisi ekleyin.
 - Geçişlerde iki yönde de `--gx-hareket` kullanın. Az hareket tercihini koruyun.
-- Her görünüm için ayrı kaynak indirmeyin. Gereken kaynakları ağ kaydından doğrulayın.
+- Beş sekmeyi tüm ekranlarda yan yana gösterin.
+- Tek grupta yalnız simgeleri gösterin. Erişilebilir sekme adlarını koruyun.
+- Takvim satırlarını eşit yükseklikte tutun.
+- Dar ekranda günleri alt alta gösterin. Sayı sütunlarını hizalayın.
+- Kartın üzerine gelince zemini ve sol kenarı vurgulayın.
+- Görevi ortak ayrıntı penceresinde açın. Kart boyunu koruyun.
+- Pencere kapanınca odağı göreve döndürün. Escape tuşunu da deneyin.
+- Geniş ekran stilini genişlik 64rem ve yükseklik 34rem olunca indirin.
+- Ağ kaydından doğrulayın. Yatay telefon bu dosyayı almamalı.
+- Ortak görev verisini bir kez yükleyin.
+- Ek verileri yalnız açık sekmede gerekince yükleyin.
+- Geç yanıt odağı, filtreleri veya seçili sekmeyi değiştirmesin.
+- JavaScript kapalıyken `/?gorunum=genel` ve `/?gorunum=kuyruk` bağlantılarını deneyin.
 - Özel ağ adresini, görevleri ve erişim bilgilerini depoya koymayın.
 
 `sunucu/temporal` klasöründe şu kontrolleri çalıştırın.

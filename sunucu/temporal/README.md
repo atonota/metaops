@@ -241,7 +241,8 @@ TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klas�
 - Sayfa Outfit yazı tipini de kendisi sunar. ECharts Apache-2.0, Phosphor MIT, Outfit OFL-1.1 lisanslıdır.
 - Üç paket derleme sırasında npm'den indirilir. Derleme, paketin SHA-256 özeti tutmazsa durur.
 - iPhone ana ekranına eklenen sayfada aşağı çekince sayfa yenilenir. Safari'nin kendi hareketi orada çalışmaz. Bu yüzden sayfa bu hareketi kendisi sağlar.
-- Okur bir bölümü açtıysa ya da klavyeyle geziniyorsa sayfa kendini yenilemez. "Otomatik yenilemeyi durdur" düğmesi yenilemeyi kapatır.
+- Görev penceresi açıkken veya klavyeyle gezinirken sayfa kendini yenilemez.
+- “Yenilemeyi durdur” düğmesi otomatik yenilemeyi kapatır.
 - Sayfa başka bir siteye istek göndermez. Grafik kitaplığı ve ikonlar aynı kapsayıcıdan gelir.
 
 Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.
@@ -269,6 +270,10 @@ Hüseyin Cengiz iki ayrı ölçümde `olcum` tablosunun büyüdüğünü doğrul
 
 TaskX açılınca “Takvim” sekmesinde bu ay görünür.
 Aynı sayfada “Kanban”, “Liste”, “Genel bakış” ve “Kuyruklar” sekmeleri bulunur.
+Beş sekmenin simgeleri her ekranda tek sırada görünür.
+Fareyi simgenin üzerine getirince sekmenin adı görünür.
+Takvim günleri dar ekranda alt alta sıralanır.
+Günlerin sayıları aynı sütunlarda kalır.
 
 - “Takvim” sekmesinde günü seçin. “Hafta” düğmesi o haftayı açar.
 - Renkli bir sayıya dokunun. TaskX o günün ilgili görevlerini gösterir.
@@ -276,7 +281,13 @@ Aynı sayfada “Kanban”, “Liste”, “Genel bakış” ve “Kuyruklar” 
 - Ürün, durum, seviye, hesap, kuyruk ve kaynak filtrelerini birlikte kullanabilirsiniz.
 - “Kuyruklar” bölümünde yalnız ürün filtresi geçerlidir.
 - “Liste” sekmesinde sütun başlığına basınca sıralama değişir.
-- “Kanban” sekmesinde görev adı ayrıntıları açar.
+- Telefonda “Kanban” sekmesini açın. Görmek istediğiniz durumu seçin.
+- Göreve dokunun. TaskX ayrıntıları ayrı bir pencerede gösterir.
+- “Kapat” düğmesi sizi seçtiğiniz göreve döndürür.
+- “Liste” ve “Gün” görünümlerinde de aynı pencere açılır.
+- Sekmeler arasında geçiş yapınca “Liste” son sayfanızı korur.
+- “Kanban” daha önce açtığınız ek kartları da gösterir.
+- Arama veya filtre değişirse sayfa ve kart sayısı başa döner.
 - “Genel bakış” bölümünde kodun ana dala girip girmediğini görebilirsiniz.
 - Tarayıcıdaki geri düğmesi önceki görünüme döner.
 - Sayfa yenilenince görünüm ve geçerli filtreler korunur.
@@ -381,6 +392,9 @@ TaskX tarayıcı testi için Playwright ve tarayıcıları gerekir.
 `TASKX_URL` değişkenine deneme adresini yazın.
 Takvimde bugün için görev kaydı bulunmalıdır.
 Test sayfayı yalnız okur. Test 320 pikselden başlayarak yedi ekran genişliğini dener.
+Test kartın üzerine gelince rengin değiştiğini doğrular.
+Ayrıntı penceresi açılınca kartın boyu değişmemelidir.
+Test ayrıca ekran boyutuna ve seçilen sekmeye göre indirilen dosyaları denetler.
 
 ```sh
 cd sunucu/temporal
