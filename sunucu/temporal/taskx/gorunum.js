@@ -1,0 +1,138 @@
+'use strict';
+
+const el = id => document.getElementById(id);
+const app = el('gx');
+const data = JSON.parse(el('gx-veri').textContent);
+const today = data.bugun;
+const last = data.son_gun || (data.eski ? data.olcum?.slice(0,10) : today);
+const observed = data.olcum && !Number.isNaN(Date.parse(data.olcum))
+  ? new Date(data.olcum).toLocaleString('tr', {dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/Istanbul'}) : '';
+const tasks = data.gorevler;
+const menu = el('gx-menu');
+const icons = {
+  takvim: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2',
+  kanban: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z',
+  liste: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
+  genel: 'M4 20h16M6 16v-5m6 5V4m6 12V8',
+  kuyruk: 'M4 6h16v5H4zM4 14h16v5H4zM7 8.5h1m-1 8h1',
+  ara: 'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2 5.5 5 5',
+  filtre: 'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
+  asagi: 'M6 9l6 6 6-6',
+  once: 'M15 6l-6 6 6 6',
+  sonra: 'M9 6l6 6-6 6',
+  kapat: 'M6 6l12 12M6 18 18 6',
+  ac: 'M6 18 18 6M6 6h12v12'
+};
+function icon(key) {
+  return `<svg class="gx-ikon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[key]}"/></svg>`;
+}
+function esc(value) {
+  const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+  return String(value ?? '').replace(/[&<>"']/g, c => entities[c]);
+}
+const tr = new Intl.Collator('tr', {numeric: true, sensitivity: 'base'});
+const pages = {takvim: 'Takvim', kanban: 'Kanban', liste: 'Liste', genel: 'Genel bakış', kuyruk: 'Kuyruklar'};
+const modes = {ay: 'Ay', hafta: 'Hafta', gun: 'Gün'};
+const metrics = {eklenen: 'Eklenen', biten: 'Biten', kalan: 'Kalan', acilan: 'Yeniden açılan', iptal: 'İptal edilen'};
+const keys = Object.keys(metrics);
+const mainKeys = keys.slice(0, 3);
+const dayNames = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+const filters = {proje: 'Ürün', durum: 'Durum', seviye: 'Seviye', hesap: 'Hesap', kuyruk: 'Kuyruk', kaynak: 'Kaynak'};
+const values = (t, k) => {
+  if (k === 'durum') return t.plane_durum === 'Cancelled' ? 'İptal edildi' : data.durumlar[t.durum] || 'Bilinmiyor';
+  if (k === 'kaynak') return t.arsiv ? 'Arşiv' : t.yayin ? 'Yayına hazırlık' : 'Geliştirme';
+  return t[k] || 'Belirtilmedi';
+};
+const options = Object.fromEntries(Object.keys(filters).map(k => [
+  k, Array.from(new Set(tasks.map(t => values(t, k)))).sort(tr.compare)
+]));
+for (const section of el('gx-kuyruk').querySelectorAll('[data-urun]')) {
+  if (!options.proje.includes(section.dataset.urun)) options.proje.push(section.dataset.urun);
+}
+const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
+const index = new Map(tasks.map(t => [t, searchKey([t.kimlik, t.baslik, t.yayin, t.proje].join(' '))]));
+let state = {
+  page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
+  order: 'kimlik', reverse: false, offset: 0, from: 'ay'
+};
+let visible = tasks;
+
+function save(push = false) {
+  history[push ? 'pushState' : 'replaceState']({gx: state}, '');
+}
+function restore() {
+  const last = history.state?.gx;
+  if (last && Object.hasOwn(pages, last.page) && Object.hasOwn(modes, last.mode)) {
+    state = {...state, ...last};
+    if (state.day > today) state.day = today;
+    for (const key of Object.keys(filters)) {
+      state.selected[key] = (state.selected[key] || []).filter(value => options[key].includes(value));
+    }
+  }
+}
+function pageTabs() {
+  return `<div role="tablist" aria-label="Görev görünümleri">${Object.entries(pages).map(([key, name]) =>
+    `<button id="sekme-${key}" type="button" role="tab" data-sayfa="${key}" aria-controls="gx-${key}">${icon(key)}${name}</button>`
+  ).join('')}</div>`;
+}
+
+function filterMenu() {
+  const groups = Object.entries(filters).map(([key, label]) => {
+    const choices = options[key].map((value, i) =>
+      `<label><input type="checkbox" name="${key}" value="${i}"><span>${esc(value)}</span></label>`).join('');
+    return `<details data-filtre="${key}"><summary><span>${label}</span>${icon('asagi')}</summary>
+      <div class="gx-secimler" role="group" aria-label="${label}">${choices || '<p>Seçenek yok.</p>'}</div></details>`;
+  }).join('');
+  return `<div class="gx-arac" role="search" aria-label="Görevleri filtrele">
+    <label id="gx-arama">${icon('ara')}<input type="search" id="gorev-ara" placeholder="Görev ara" aria-label="Görev ara" aria-description="Görev adını veya kodunu yazın." autocomplete="off"></label>
+    <button type="button" id="gx-ac" aria-expanded="false" aria-controls="gx-filtreler">${icon('filtre')}Filtreler</button>
+    <div id="gx-filtreler">${groups}</div><span id="gx-adet" role="status"></span></div>
+    <div id="gx-secili" hidden><div id="gx-etiketler"></div>
+      <button id="gx-temizle" type="button">Filtreleri temizle</button></div>`;
+}
+
+function filterKeys() {
+  return state.page === 'kuyruk' ? ['proje'] : Object.keys(filters);
+}
+function included(key, value) {
+  return !state.selected[key]?.length || state.selected[key].includes(value);
+}
+function applyFilters() {
+  const fields = filterKeys();
+  const queue = state.page === 'kuyruk';
+  const words = queue ? [] : searchKey(state.query.trim()).split(/\s+/);
+  visible = tasks.filter(t => fields.every(k => included(k, values(t, k))) &&
+    words.every(word => index.get(t).includes(word)));
+  const tags = [];
+  for (const group of menu.querySelectorAll('[data-filtre]')) {
+    const key = group.dataset.filtre;
+    group.hidden = !fields.includes(key);
+    const active = state.selected[key] || [];
+    group.querySelector('summary span').textContent = filters[key] + (active.length ? ` (${active.length})` : '');
+    for (const box of group.querySelectorAll('input')) {
+      const name = options[key][box.value];
+      box.checked = active.includes(name);
+      if (!group.hidden && box.checked) {
+        const label = esc(`${filters[key]} ${name}`);
+        tags.push(`<button type="button" data-kaldir="${key}" data-index="${box.value}" aria-label="${label} filtresini kaldır">${label}${icon('kapat')}</button>`);
+      }
+    }
+  }
+  el('gx-arama').hidden = queue;
+  el('gx-ac').hidden = queue;
+  menu.classList.toggle('gx-tek-filtre', queue);
+  el('gx-adet').textContent = queue ? '' : `${visible.length} görev`;
+  el('gx-etiketler').innerHTML = tags.join('');
+  el('gx-secili').hidden = !tags.length && (queue || !state.query);
+  const alerts = [];
+  if (!queue) {
+    if (data.eski) alerts.push(observed ? 'Son görev kaydı ' + esc(observed) + '. Daha yeni veri yok.' : 'Görev kaydı güncel değil.');
+    if (data.uyari || data.eksik) alerts.push(esc(data.uyari || 'TaskX bazı kayıtları okuyamadı. Sayılar eksik olabilir.'));
+    const unknown = visible.filter(t => !t.eklenen).length;
+    if (unknown) alerts.push(`${unknown} görevin eklenme tarihi yok. Eklenen ve kalan sayıları yalnız bilinen kayıtları gösterir.`);
+    if (!visible.length) {
+      alerts.push(tasks.length ? 'Filtrelere uyan görev yok.' : 'Görev kaydı bulunamadı.');
+    }
+  }
+  el('gx-bilgi').innerHTML = alerts.map(text => `<p class="gx-uyari">${text}</p>`).join('');
+}
