@@ -379,14 +379,19 @@ YENILEME_JS = """
   }
   setInterval(function () {
     if (dur || document.hidden) return;
-    var acik = document.querySelectorAll('details[open], dialog[open]');
+    var acik = document.querySelectorAll(
+      'details[open], dialog[open], #gx-ac[aria-expanded=true], #gx .gx-sira-ac[aria-expanded=true]'
+    );
     for (var i = 0; i < acik.length; i++) {
       if (!acik[i].closest('[hidden], details:not([open])') && acik[i].getClientRects().length) return;
     }
     if (document.documentElement.hasAttribute('data-klavye')) return;
     var etkin = document.activeElement;
     if (etkin && etkin !== document.body && etkin !== dugme &&
-        !etkin.matches('#gx [role=tab], #gx details:not([open]) > summary')) return;
+        (etkin.isContentEditable || !etkin.matches(
+          '#gx [role=tab], #gx details:not([open]) > summary, #gx button[type=button], ' +
+          '#gx h2[tabindex], #gx h3[tabindex], #gx .gx-tablo, #gx a[href]'
+        ))) return;
     location.reload();
   }, 60000);
 })();
@@ -1602,15 +1607,16 @@ def _urun_gorevleri(pr, simdi, duzey, ipucu):
     return "".join(p)
 
 
-def _kuyruk_bolumu(kuyruk, aciklama):
+def _kuyruk_bolumu(kuyruk, aciklama, *, baslik=True):
     sunucular = (kuyruk or {}).get("sunucular")
-    p = ["<h3>Kuyruk ve hesaplar</h3>"]
+    p = ["<h3>Kuyruk ve hesaplar</h3>"] if baslik else []
+    duzey = 4 if baslik else 3
     if aciklama:
         p.append('<p class="soluk">Kuyruk, görevleri yapay zekâ ajanlarına dağıtır.</p>')
     for sira, k in enumerate(sunucular or [kuyruk], 1):
         renk, ikon_adi, metin, ayrinti = kuyruk_bandi(k)
         if sunucular:
-            p.append("<h4>Kuyruk %d</h4>" % sira)
+            p.append("<h%d>Kuyruk %d</h%d>" % (duzey, sira, duzey))
         p.append('<div class="bant pastel-%s" role="status">%s<p>%s <span class="neden">%s</span></p></div>'
                  % (renk, ikon(ikon_adi), _e(metin), _e(ayrinti)))
         p.append(_hesap_satiri(k))
@@ -1879,8 +1885,9 @@ def _hiz_ozeti(hiz):
 
 
 def _toplam_karti(ozet):
+    baslik = "Kodun ana dala geçişi" if ozet.get("hareket") is not None else "Toplam ilerleme"
     p = ['<section class="ilerleme toplam" aria-labelledby="toplam-baslik">'
-         '<h2 id="toplam-baslik">%sToplam ilerleme</h2><div>' % ikon("chart-donut")]
+         '<h2 id="toplam-baslik">%s%s</h2><div>' % (ikon("chart-donut"), baslik)]
     notlar = _okunamayan_notu(ozet["projeler"]) + _github_notu(ozet.get("github_hatasi"))
     okundu = all(pr["plane_okundu"] for pr in ozet["projeler"])
     hiz = _hiz_ozeti(ozet["hiz"]) if "hiz" in ozet else ""
@@ -1932,6 +1939,12 @@ def _aylik_ozet(hareket):
 
 
 def _takip_basligi(simdi):
+    marka = (
+        '<svg class="logo-isaret" viewBox="0 0 40 40" aria-hidden="true" focusable="false">'
+        '<path class="logo-cizgi" d="M5 9H10L30 31H35" pathLength="1"/>'
+        '<path class="logo-cizgi logo-cizgi-2" d="M5 31H10L31 9M21 9H32V20" pathLength="1"/>'
+        '</svg><span class="logo-yazi">Task<span>X</span></span>'
+    )
     return (
         '<div id="gx"><header class="gx-ust">'
         '<h1 class="marka">%s</h1><div class="gx-zaman">'
@@ -1939,7 +1952,7 @@ def _takip_basligi(simdi):
         '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
         '<span>Yenilemeyi durdur</span></button></div></header>'
         '<div id="gx-menu" hidden></div><div id="gx-bilgi" role="status"></div>'
-        % (LOGO, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"))
+        % (marka, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"))
     )
 
 
@@ -2054,7 +2067,7 @@ def plane_sayfa(ozet, simdi):
                 _urun_gorevleri(pr, simdi, 4, pr["ad"] == ipucu)))
         elif not pr.get("yayin"):
             p.append(_urun_gorevleri(pr, simdi, 3, pr["ad"] == ipucu))
-        kuyruk = _kuyruk_bolumu(pr["kuyruk"], aciklama=not takip and sira == 0)
+        kuyruk = _kuyruk_bolumu(pr["kuyruk"], aciklama=not takip and sira == 0, baslik=not takip)
         if takip:
             kuyruklar.append(
                 '<section class="proje" data-urun="%s"><h2>%s</h2>%s</section>' % (ad, ad, kuyruk)
@@ -2075,7 +2088,7 @@ def plane_sayfa(ozet, simdi):
     if takip:
         kuyruk_html = (
             '<h2>Kuyruklar ve hesaplar</h2>'
-            '<p>Kuyruk, görevleri çalışan hesaplara dağıtır. Burada yalnız ürün filtresi geçerlidir.</p>'
+            '<p>Kuyruk, görevleri hesaplara dağıtır. Burada yalnız ürün filtresi geçerlidir.</p>'
             '<div class="gx-kuyruklar">%s</div>' % "".join(kuyruklar)
         )
         bolumler = BOLUMLER.sakla({

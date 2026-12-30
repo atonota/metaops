@@ -6,25 +6,57 @@
   }
   #gx #gx-ayrinti .gx-icerik dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @container (min-width: 58rem) {
+    /* Başlığın ortasındaki alanı beş sekmeye ayır. Filtreler ikinci satırda kalır. */
+    #gx #gx-menu { display: contents; }
+    #gx .gx-ust {
+      grid-area: 1 / 1; display: grid; margin: 0; padding-inline: var(--bosluk-2);
+      grid-template-columns: calc(var(--gx-marka-alan) - var(--bosluk-2)) var(--gx-sekme-grup) minmax(0, 1fr);
+      min-height: calc(var(--boy-dokunma) + 2 * var(--gx-ic));
+    }
+    #gx .gx-zaman {
+      grid-column: 3; min-width: 0; justify-content: end; flex-wrap: nowrap;
+    }
+    #gx #yenileme { flex-shrink: 0; }
+    #gx [role=tablist] {
+      grid-area: 1 / 1; align-self: center; width: var(--gx-sekme-grup);
+      margin-inline-start: var(--gx-marka-alan); background: var(--gx-marka-ic);
+      --gx-odak: var(--gx-nane);
+    }
+    #gx [role=tab] { color: var(--gx-acik); }
+    #gx [role=tab][aria-selected=true] { background: var(--gx-nane); color: var(--gx-basilan); --gx-odak: var(--gx-marka); }
+    #gx [role=tab]:hover:not([aria-selected=true]) { background: var(--gx-marka); color: var(--yuzey-kart); }
+    #gx .gx-arac { padding-top: var(--gx-ic); }
+    #gx #gx-bilgi { margin-top: var(--bosluk-2); }
+    #gx [data-bos-gunler]:not(:focus) { display: none; }
+    #gx .gx-gun-baslik [data-ilk] { display: inline-flex; }
+    #gx .gx-kiyas .gx-gunluk [data-olcu] {
+      min-height: var(--boy-dokunma); padding-inline: var(--bosluk-3);
+    }
+    #gx .gx-donem-toplam strong, #gx #gx-bugun .gx-gun-ac {
+      justify-content: start; text-align: start; padding-inline: var(--gx-ic);
+    }
     #gx .gx-gun-adlari, #gx .gx-gunler {
       display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--gx-ince);
     }
     .gx-gun-adlari { font-size: var(--gx-yazi); font-weight: var(--gx-vurgu); color: var(--soluk); }
     .gx-gun-adlari span { padding: var(--bosluk-1) var(--gx-ic); }
-    #gx [data-gun], #gx .gx-ileri {
+    #gx .gx-gunler [data-gun], #gx .gx-ileri {
       display: flex; flex-direction: column; justify-content: flex-start; padding: var(--gx-aralik);
     }
     #gx .gx-ileri, #gx [data-gun].gx-sessiz { align-items: flex-start; }
-    #gx .gx-ileri > .gx-gelecek, #gx .gx-gun-no > span { display: none; }
+    /* Boş gün bilgisi, gün düğmesinin erişilebilir adında kalır. */
+    #gx .gx-ileri > .gx-gelecek, #gx .gx-gun-no > span, #gx .gx-sessiz .gx-sifir { display: none; }
     #gx .gx-gun-no { justify-content: space-between; padding-inline: var(--gx-aralik); }
     #gx .gx-gun-no b { font-size: var(--boy-alt); }
     #gx .gx-gun-ac { width: 100%; }
     #gx .gx-bos { display: block; background: var(--gx-bos); }
     .gx-ek-bilgi { padding-inline: var(--gx-aralik); }
-    #gx .gx-pano { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--bosluk-1); }
+    #gx .gx-pano { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gx-ic); }
     #gx .gx-pano .gx-sutun { display: block; }
     #gx .gx-pano-sec:not(:focus-within) { display: none; }
-    #gx .gx-pano .gx-kayit { padding: var(--bosluk-1); }
+    #gx .gx-pano .gx-kayit { padding: var(--gx-ic); }
+    #gx .gx-pano .gx-sutun h3 { margin-bottom: var(--bosluk-1); }
+    #gx .gx-pano .gx-sutun h3 ~ p { color: var(--soluk); }
     #gx .gx-sutun .gx-kayit + .gx-kayit { margin-top: var(--bosluk-1); }
 
     #gx .gx-sira-ac:not(:focus) { display: none; }
@@ -34,7 +66,9 @@
     #gx .gx-tablo tbody { display: table-row-group; }
     #gx .gx-tablo tr { display: table-row; }
     #gx .gx-tablo td, #gx .gx-tablo th { display: table-cell; vertical-align: top; }
-    #gx .gx-tablo th { background: var(--gx-ikincil); white-space: nowrap; }
+    #gx .gx-tablo th { background: var(--gx-kume); white-space: nowrap; }
+    #gx .gx-tablo th button { justify-content: flex-start; padding-inline: var(--gx-ic); }
+    #gx .gx-tablo th:not([aria-sort=none]) button { background: var(--gx-ikincil); border-radius: 0; }
     #gx .gx-tablo td {
       border-bottom: var(--gx-cizgi); line-height: var(--gx-satir);
       padding: var(--gx-ic); min-width: var(--gx-alan); overflow-wrap: normal;
@@ -51,11 +85,10 @@
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start;
       column-gap: calc(var(--gx-aralik) / 2);
     }
-    #gx .gx-gunler :is(.gx-gun-ac, .gx-sifir, .gx-ek-bilgi) { grid-column: 1 / -1; }
+    #gx .gx-gunler :is(.gx-gun-ac, .gx-ek-bilgi) { grid-column: 1 / -1; }
     #gx .gx-gunler [data-gun] button[data-git][data-olcu] {
       padding-inline: 0; flex-direction: column; flex-wrap: nowrap; justify-content: center;
     }
-    .gx-sifir { text-align: center; }
   }
 
   @container (min-width: 65rem) {
