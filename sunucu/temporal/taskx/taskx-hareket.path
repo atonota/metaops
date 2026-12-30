@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh TaskX history when the existing queue reporter publishes
+
+[Path]
+PathChanged=/srv/kuyruk-isci/sure/sureler.json
+Unit=taskx-hareket.service
+
+[Install]
+WantedBy=multi-user.target

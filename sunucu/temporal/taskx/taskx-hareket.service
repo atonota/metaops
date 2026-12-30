@@ -1,0 +1,14 @@
+[Unit]
+Description=Read Plane task history for the TaskX calendar
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/mo-temporal/taskx/hareket-al.sh
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/mo-temporal/arsiv
+PrivateTmp=yes
+ProtectHome=yes
+TimeoutStartSec=25
