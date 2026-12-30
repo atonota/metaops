@@ -16,6 +16,7 @@ const icons = {
   genel: 'M4 20h16M6 16v-5m6 5V4m6 12V8',
   kuyruk: 'M4 6h16v5H4zM4 14h16v5H4zM7 8.5h1m-1 8h1',
   ara: 'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2 5.5 5 5',
+  sirala: 'M4 6h12M4 12h8M4 18h4M17 11v9m-3-3 3 3 3-3',
   filtre: 'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
   asagi: 'M6 9l6 6 6-6',
   once: 'M15 6l-6 6 6 6',
@@ -46,14 +47,12 @@ const values = (t, k) => {
 const options = Object.fromEntries(Object.keys(filters).map(k => [
   k, Array.from(new Set(tasks.map(t => values(t, k)))).sort(tr.compare)
 ]));
-for (const section of el('gx-kuyruk').querySelectorAll('[data-urun]')) {
-  if (!options.proje.includes(section.dataset.urun)) options.proje.push(section.dataset.urun);
-}
+options.proje = [...new Set([...options.proje, ...(data.urunler || [])])].sort(tr.compare);
 const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
 const index = new Map(tasks.map(t => [t, searchKey([t.kimlik, t.baslik, t.yayin, t.proje].join(' '))]));
 let state = {
   page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
-  order: 'kimlik', reverse: false, offset: 0, from: 'ay'
+  lane: null, order: 'kimlik', reverse: false, offsets: {}, laneLimits: {}, from: 'ay'
 };
 let visible = tasks;
 
@@ -63,7 +62,8 @@ function save(push = false) {
 function restore() {
   const last = history.state?.gx;
   if (last && Object.hasOwn(pages, last.page) && Object.hasOwn(modes, last.mode)) {
-    state = {...state, ...last};
+    const {offset = 0, offsets = {[last.page]: offset}, laneLimits = {}, ...saved} = last;
+    state = {...state, ...saved, offsets, laneLimits};
     if (state.day > today) state.day = today;
     for (const key of Object.keys(filters)) {
       state.selected[key] = (state.selected[key] || []).filter(value => options[key].includes(value));
@@ -72,7 +72,7 @@ function restore() {
 }
 function pageTabs() {
   return `<div role="tablist" aria-label="Görev görünümleri">${Object.entries(pages).map(([key, name]) =>
-    `<button id="sekme-${key}" type="button" role="tab" data-sayfa="${key}" aria-controls="gx-${key}">${icon(key)}${name}</button>`
+    `<button id="sekme-${key}" type="button" role="tab" data-sayfa="${key}" aria-controls="gx-${key}" aria-label="${name}" title="${name}">${icon(key)}</button>`
   ).join('')}</div>`;
 }
 
@@ -121,7 +121,10 @@ function applyFilters() {
   el('gx-arama').hidden = queue;
   el('gx-ac').hidden = queue;
   menu.classList.toggle('gx-tek-filtre', queue);
-  el('gx-adet').textContent = queue ? '' : `${visible.length} görev`;
+  const count = el('gx-adet');
+  count.hidden = queue;
+  count.textContent = queue ? '' : `${visible.length} görev`;
+  menu.classList.toggle('gx-suzuldu', !queue && Boolean(tags.length || state.query));
   el('gx-etiketler').innerHTML = tags.join('');
   el('gx-secili').hidden = !tags.length && (queue || !state.query);
   const alerts = [];

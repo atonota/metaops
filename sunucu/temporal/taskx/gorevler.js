@@ -36,10 +36,65 @@ function taskInfo(t) {
   return `<div class="gx-icerik"><dl>${fields.join('')}</dl>${link}</div>`;
 }
 function taskCard(t, compact = false) {
-  const badges = compact ? `<span class="gx-rozet">${esc(t.proje)} ${esc(values(t, 'durum'))}</span>` : '';
-  return `<details class="gx-kayit"><summary>
-    <span><b>${esc(t.kimlik)}</b> ${esc(t.baslik || 'Görev adı yok')}${badges}</span>${icon('asagi')}</summary>
-    ${taskInfo(t)}</details>`;
+  const badges = compact ? `<span class="gx-rozet"><span>${esc(t.proje)}</span><span>${esc(values(t, 'durum'))}</span></span>` : '';
+  return `<button type="button" class="gx-kayit" data-gorev="${esc(t.kimlik)}" aria-haspopup="dialog" aria-controls="gx-ayrinti">
+    <span><b>${esc(t.kimlik)}</b><span class="gx-ad">${esc(t.baslik || 'Görev adı yok')}</span>${badges}</span>
+    ${icon('sonra')}</button>`;
+}
+
+// Ayrıntılar, kullanıcı görev seçtiğinde ortak pencereye yazılır.
+function prepareTaskDialog() {
+  app.insertAdjacentHTML('beforeend', `<dialog id="gx-ayrinti" aria-labelledby="gx-ayrinti-kod gx-ayrinti-baslik">
+    <div class="gx-ayrinti-ust">
+      <strong id="gx-ayrinti-kod"></strong>
+      <button id="gx-ayrinti-kapat" type="button" autofocus>${icon('kapat')}Kapat</button>
+    </div>
+    <div class="gx-ayrinti-govde" role="region" aria-label="Görev ayrıntıları" tabindex="0"></div>
+  </dialog>`);
+  const dialog = el('gx-ayrinti');
+  const content = dialog.querySelector('.gx-ayrinti-govde');
+  let opener;
+  function closeTask() {
+    if (!dialog.open) return;
+    dialog.removeAttribute('data-acik');
+    dialog.inert = true;
+    dialog.close();
+    if (opener?.isConnected) opener.focus({preventScroll: true});
+    opener = null;
+    // Yalnız görsel içeriği geçiş sonuna kadar tut. Yeni açılan görevi silme.
+    const heading = content.firstElementChild;
+    Promise.allSettled(dialog.getAnimations().map(animation => animation.finished)).then(() => {
+      if (dialog.open || content.firstElementChild !== heading) return;
+      dialog.inert = false;
+      content.replaceChildren();
+    });
+  }
+  el('gx-ayrinti-kapat').addEventListener('click', closeTask);
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeTask();
+  });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) closeTask();
+  });
+  return button => {
+    const task = tasks.find(t => t.kimlik === button.dataset.gorev);
+    if (!task || dialog.open) return;
+    opener = button;
+    opener.focus({preventScroll: true});
+    el('gx-ayrinti-kod').textContent = task.kimlik;
+    content.innerHTML = `<h2 id="gx-ayrinti-baslik">${esc(task.baslik || 'Görev adı yok')}</h2>${taskInfo(task)}`;
+    dialog.inert = false;
+    dialog.showModal();
+    el('gx-ayrinti-kapat').focus({preventScroll: true});
+    content.scrollTop = 0;
+    // Geçişin başlangıç konumunu tarayıcıya hesaplat.
+    dialog.getBoundingClientRect();
+    dialog.setAttribute('data-acik', '');
+  };
 }
 function table(rows) {
   const columns = {kimlik: 'Görev', proje: 'Ürün', durum: 'Şu anki durum', seviye: 'Seviye', hesap: 'Hesap', eklenen: 'Eklendi'};
@@ -48,24 +103,35 @@ function table(rows) {
     const compare = tr.compare(values(a, state.order), values(b, state.order)) || tr.compare(a.kimlik, b.kimlik);
     return state.reverse ? -compare : compare;
   });
-  if (state.offset >= rows.length) state.offset = 0;
+  const saved = state.offsets[state.page];
+  const offset = Number.isSafeInteger(saved) && saved >= 0 && saved < rows.length && saved % size === 0 ? saved : 0;
+  state.offsets[state.page] = offset;
   const headings = Object.entries(columns).map(([key, heading]) => {
     const sort = state.order === key ? (state.reverse ? 'descending' : 'ascending') : 'none';
-    return `<th scope="col" aria-sort="${sort}">
+    return `<th role="columnheader" scope="col" aria-sort="${sort}">
       <button type="button" data-sirala="${key}">${heading}${sort !== 'none' ? icon('asagi') : ''}</button></th>`;
   }).join('');
-  const body = sorted.slice(state.offset, state.offset + size).map(t => `<tr>
-    <td>${taskCard(t)}</td><td>${esc(t.proje)}</td><td>${esc(values(t, 'durum'))}</td>
-    <td>${esc(values(t, 'seviye'))}</td><td>${esc(values(t, 'hesap'))}</td>
-    <td>${t.eklenen ? labelDate(t.eklenen) : 'Bilinmiyor'}</td></tr>`).join('');
-  const max = Math.min(state.offset + size, rows.length);
+  const cell = (key, value) => `<td role="cell"><span class="gx-alan-adi">${columns[key]}</span>${esc(value)}</td>`;
+  const body = sorted.slice(offset, offset + size).map(t => `<tr role="row">
+    <td role="cell">${taskCard(t)}</td>
+    ${['proje', 'durum', 'seviye', 'hesap'].map(k => cell(k, values(t, k))).join('')}
+    ${cell('eklenen', t.eklenen ? labelDate(t.eklenen) : 'Bilinmiyor')}</tr>`).join('');
+  const max = Math.min(offset + size, rows.length);
   const pager = rows.length <= size ? '' : `<div class="gx-sayfalar">
-    <button type="button" data-liste="-${size}" ${state.offset === 0 ? 'disabled' : ''}>Önceki</button>
-    <span role="status">${rows.length} görevden ${state.offset + 1}–${max}</span>
+    <button type="button" data-liste="-${size}" ${offset === 0 ? 'disabled' : ''}>Önceki</button>
+    <span role="status">${rows.length} görevden ${offset + 1}–${max}</span>
     <button type="button" data-liste="${size}" ${max === rows.length ? 'disabled' : ''}>Sonraki</button></div>`;
-  return `<p class="gx-aciklama">Ayrıntılar için görev adını seçin. <span class="gx-tablo-ipucu">Diğer sütunları görmek için tabloyu sağa kaydırın.</span></p>${pager}
+  const direction = state.reverse ? 'azalan' : 'artan';
+  return `<div class="gx-liste-baslik">
+    <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="false">
+      ${icon('sirala')}Sırala <span>${columns[state.order]} (${direction})</span></button>
+    ${pager}</div>
     <div class="gx-tablo" role="region" aria-label="Görev listesi" tabindex="0">
-      <table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table></div>`;
+      <table role="table" aria-label="Görevler">
+        <thead role="rowgroup" id="gx-siralar-${state.page}"><tr role="row">${headings}</tr></thead>
+        <tbody role="rowgroup">${body}</tbody>
+      </table>
+    </div>`;
 }
 let boardRows;
 function board() {
@@ -81,14 +147,23 @@ function board() {
     groups[col].push(t);
   }
   boardRows = groups;
+  const current = Object.hasOwn(cols, state.lane) ? state.lane
+    : Object.keys(cols).find(key => groups[key].length) || 'sirada';
+  const choices = Object.entries(cols).map(([key, label]) =>
+    `<button type="button" data-pano="${key}" aria-pressed="${current === key}" aria-controls="gx-sutun-${key}">
+      <span>${label}</span><b>${groups[key].length}</b></button>`).join('');
   const cards = Object.entries(cols).map(([key, label]) => {
     const rows = groups[key];
-    const list = rows.slice(0, 10).map(t => taskCard(t, true)).join('');
-    const more = rows.length > 10 ? `<button type="button" data-devam="${key}">Daha fazla göster</button>` : '';
-    return `<div class="gx-sutun" data-grup="${key}">
-      <h3>${label}<span>${rows.length}</span></h3>${list || '<p>Görev yok.</p>'}${more}</div>`;
+    const saved = state.laneLimits[key];
+    const limit = Math.min(rows.length, Number.isSafeInteger(saved) && saved > 10 ? saved : 10);
+    state.laneLimits[key] = limit;
+    const list = rows.slice(0, limit).map(t => taskCard(t, true)).join('');
+    const more = rows.length > limit ? `<button type="button" data-devam="${key}">Daha fazla göster</button>` : '';
+    return `<div class="gx-sutun${current === key ? ' gx-etkin' : ''}" data-grup="${key}" id="gx-sutun-${key}">
+      <h3>${label}<span>${rows.length}</span></h3>${list || '<p>Bu durumda görev yok.</p>'}${more}</div>`;
   }).join('');
-  return `<h2>Kanban</h2><p class="gx-aciklama">Görevler bugünkü durumlarına göre sıralanır. Görev adını seçerek ayrıntıları açabilirsiniz.</p>
+  return `<h2>Kanban</h2><p class="gx-aciklama">Görevler bugünkü durumlarına göre sıralanır.</p>
+    <div class="gx-pano-sec" role="group" aria-label="Görev durumu">${choices}</div>
     <div class="gx-pano">${cards}</div>`;
 }
 
@@ -98,9 +173,8 @@ function overview() {
   const filtered = state.query || Object.keys(filters).some(k => k !== 'proje' && state.selected[k]?.length);
   el('gx-toplam').hidden = Boolean(filtered || state.selected.proje?.length);
   el('gx-urunler').hidden = Boolean(filtered);
-  for (const section of el('gx-urunler').querySelectorAll('section.proje')) {
-    section.hidden = !included('proje', section.querySelector('h2').id.slice(6));
-  }
+  if (!filtered) loadSection('genel');
+  applyProducts('genel');
   const products = options.proje.filter(name => included('proje', name)).map(name => {
     const rows = visible.filter(t => t.proje === name);
     if (!rows.length) return '';

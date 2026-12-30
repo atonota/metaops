@@ -22,29 +22,42 @@ function render() {
   } else if (state.page === 'genel') {
     overview();
   } else {
-    for (const product of panel.querySelectorAll('[data-urun]')) {
-      product.hidden = !included('proje', product.dataset.urun);
-    }
+    loadSection('kuyruk');
+    applyProducts('kuyruk');
   }
   document.title = `${pages[state.page]} | TaskX`;
 }
 
 function update(changes, focus, push = true) {
-  state = {...state, offset: 0, ...changes};
+  const next = {...state, ...changes};
+  if (next.query !== state.query || next.selected !== state.selected) {
+    next.offsets = {};
+    next.laneLimits = {};
+  } else if (changes.order) {
+    next.offsets = {...state.offsets, [state.page]: 0};
+  } else if (next.day !== state.day || next.group !== state.group || next.mode !== state.mode) {
+    next.offsets = {...state.offsets, takvim: 0};
+  }
+  state = next;
   render();
   save(push);
   if (focus) {
     const panel = el('gx-' + state.page);
-    const target = panel.querySelector(focus) || panel.querySelector('#gx-donem');
+    const sortButton = panel.querySelector('.gx-sira-ac');
+    const target = focus.startsWith('[data-sirala') && sortButton?.getClientRects().length
+      ? sortButton : panel.querySelector(focus) || panel.querySelector('#gx-donem');
     if (target) {
       target.focus({preventScroll: true});
       if (focus === '#gx-donem') panel.scrollIntoView({block: 'start'});
-      else target.scrollIntoView({block: 'nearest'});
+      else target.scrollIntoView({block: focus === '.gx-tablo' ? 'start' : 'nearest'});
     }
   }
 }
 function choosePage(page) {
-  if (page !== state.page) update({page});
+  if (page !== state.page) {
+    setFilterPanel(false);
+    update({page});
+  }
   el('sekme-' + page).focus();
 }
 function changeFilter(key, name, active) {
@@ -52,6 +65,10 @@ function changeFilter(key, name, active) {
   if (active) picked.add(name);
   else picked.delete(name);
   update({selected: {...state.selected, [key]: [...picked]}}, null, false);
+}
+function setFilterPanel(open) {
+  menu.classList.toggle('gx-acik', open);
+  el('gx-ac').setAttribute('aria-expanded', String(open));
 }
 function closeFilters(except) {
   for (const group of menu.querySelectorAll('details[open]')) {
@@ -73,15 +90,19 @@ function periodChange(delta) {
 }
 
 function handleClick(event) {
-  const button = event.target.closest('button');
+  const row = event.target.closest('.gx-tablo tbody tr');
+  const button = event.target.closest('button') || row?.querySelector('.gx-kayit');
   if (!button) return;
   const d = button.dataset;
+  if (d.gorev) {
+    if (event.detail && row && window.getSelection()?.isCollapsed === false) return;
+    openTask(button);
+    return;
+  }
   if (d.sayfa) {
     choosePage(d.sayfa);
   } else if (button.id === 'gx-ac') {
-    const open = button.getAttribute('aria-expanded') !== 'true';
-    button.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('gx-acik', open);
+    setFilterPanel(button.getAttribute('aria-expanded') !== 'true');
   } else if (button.id === 'gx-temizle') {
     if (state.page === 'kuyruk') {
       update({selected: {...state.selected, proje: []}}, null, false);
@@ -108,6 +129,10 @@ function handleClick(event) {
         current.scrollIntoView({block: 'center'});
       }
     }
+  } else if (d.ilk) {
+    const target = el('gx-takvim').querySelector(`[data-gun="${d.ilk}"] .gx-gun-ac`);
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'start'});
   } else if (d.git) {
     const day = d.git;
     const groups = buckets(visible, day);
@@ -124,21 +149,40 @@ function handleClick(event) {
   } else if (d.urunListesi) {
     update({selected: {...state.selected, proje: [d.urunListesi]}, page: 'liste'});
     el('sekme-liste').focus();
+  } else if (d.pano) {
+    selectLane(d.pano);
+  } else if (button.matches('.gx-sira-ac')) {
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
   } else if (d.sirala) {
     update({order: d.sirala, reverse: state.order === d.sirala && !state.reverse}, `[data-sirala="${d.sirala}"]`, false);
   } else if (d.liste) {
-    update({offset: state.offset + Number(d.liste)}, '.gx-tablo', false);
+    const offset = state.offsets[state.page] + Number(d.liste);
+    update({offsets: {...state.offsets, [state.page]: offset}}, '.gx-tablo', false);
   } else if (d.devam) {
-    const seen = button.parentElement.querySelectorAll('details').length;
+    const seen = button.parentElement.querySelectorAll('.gx-kayit').length;
     const rows = boardRows[d.devam];
-    button.insertAdjacentHTML('beforebegin', rows.slice(seen, seen + 15).map(t => taskCard(t, true)).join(''));
-    button.parentElement.querySelectorAll('summary')[seen].focus();
-    if (rows.length <= seen + 15) button.remove();
+    const limit = Math.min(rows.length, seen + 15);
+    state.laneLimits[d.devam] = limit;
+    button.insertAdjacentHTML('beforebegin', rows.slice(seen, limit).map(t => taskCard(t, true)).join(''));
+    button.parentElement.querySelectorAll('.gx-kayit')[seen].focus();
+    if (limit === rows.length) button.remove();
+    save();
   }
+}
+
+function selectLane(key) {
+  state.lane = key;
+  for (const button of el('gx-kanban').querySelectorAll('[data-pano]')) {
+    const active = button.dataset.pano === key;
+    button.setAttribute('aria-pressed', String(active));
+    el(button.getAttribute('aria-controls')).classList.toggle('gx-etkin', active);
+  }
+  save();
 }
 
 menu.innerHTML = pageTabs() + filterMenu();
 const search = el('gorev-ara');
+const openTask = prepareTaskDialog();
 function resume() {
   restore();
   search.value = state.query;
@@ -161,20 +205,42 @@ menu.addEventListener('keydown', event => {
       event.preventDefault();
       group.open = false;
       group.querySelector('summary').focus();
-    } else if (menu.classList.contains('gx-acik') && event.target !== search) {
-      el('gx-ac').click();
+    } else if (menu.classList.contains('gx-acik') && event.target !== search && el('gx-ac').getClientRects().length) {
+      event.preventDefault();
+      setFilterPanel(false);
       el('gx-ac').focus();
     }
   }
 });
 document.addEventListener('click', event => closeFilters(event.target.closest('details')), true);
-document.addEventListener('focusin', event => closeFilters(event.target.closest('details')));
+// Geniş görünümde de aynı durumu tut. Daralınca açık filtre ve odağı kaybolmasın.
+document.addEventListener('focusin', event => {
+  const group = event.target.closest('[data-filtre]');
+  closeFilters(group);
+  if (group && state.page !== 'kuyruk') setFilterPanel(true);
+});
+menu.addEventListener('toggle', event => {
+  if (event.target.matches('[data-filtre][open]') && state.page !== 'kuyruk') setFilterPanel(true);
+}, true);
 menu.addEventListener('change', event => {
   const box = event.target;
   if (box.type === 'checkbox') changeFilter(box.name, options[box.name][box.value], box.checked);
 });
 search.addEventListener('input', () => update({query: search.value}, null, false));
 app.addEventListener('click', handleClick);
+app.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const panel = event.target.closest('[role=tabpanel]');
+  const sort = panel?.querySelector('.gx-sira-ac[aria-expanded=true]');
+  if (sort) {
+    sort.setAttribute('aria-expanded', 'false');
+    sort.focus();
+  }
+});
+app.addEventListener('focusin', event => {
+  const lane = event.target.closest('[data-grup]')?.dataset.grup;
+  if (lane && state.page === 'kanban' && lane !== state.lane) selectLane(lane);
+});
 window.addEventListener('popstate', resume);
 resume();
 save();
