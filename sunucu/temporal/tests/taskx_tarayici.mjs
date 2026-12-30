@@ -912,6 +912,7 @@ export async function kanbanFilters(page, url, save = async () => {}) {
   assert.equal(parameter('lane'), 'completed');
   assert.equal(await cards.count(), 0);
   assert.match(await lane.innerText(), /Filtreler/);
+  assert.match(await lane.innerText(), /Kanban.*Sırada/s);
   assert.ok(await el('#gx-pano-durum').isHidden());
   await save('other-column');
   await press(button);

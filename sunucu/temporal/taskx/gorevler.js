@@ -176,13 +176,16 @@ function board() {
   for (const t of visible) groups[laneFor(t)].push(t);
   cols.engel = attentionLabel(groups.engel);
   boardRows = groups;
-  const current = Object.hasOwn(cols, state.lane) ? state.lane
-    : Object.keys(cols).find(key => groups[key].length) || 'sirada';
+  const populated = Object.keys(cols).filter(key => groups[key].length);
+  const current = Object.hasOwn(cols, state.lane) ? state.lane : populated[0] || 'sirada';
   const choices = Object.entries(cols).map(([key, label]) =>
     `<button type="button" data-pano="${key}" aria-pressed="${current === key}" aria-controls="gx-sutun-${key}">
       <span>${label}</span><b>${groups[key].length}</b></button>`).join('');
+  const hint = populated.length === 1
+    ? `“Kanban” başlığının altındaki “${cols[populated[0]]}” sütununu seçin.`
+    : '“Kanban” başlığının altından görev olan bir sütun seçin.';
   const empty = `<p>Bu durumda görev yok.<span class="gx-pano-ipucu">
-    Diğer sonuçları görmek için “Filtreler” bölümünden başka bir durum seçin.</span></p>`;
+    “Filtreler” düğmesine dokunun. ${hint}</span></p>`;
   const cards = Object.entries(cols).map(([key, label]) => {
     const rows = groups[key];
     const saved = state.laneLimits[key];
