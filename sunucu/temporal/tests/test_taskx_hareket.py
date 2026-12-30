@@ -3,10 +3,12 @@
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -114,6 +116,136 @@ class Kayit(unittest.TestCase):
             {},
         )
 
+    def full_snapshot(self):
+        self.row.update(
+            baslik="Örnek başlık",
+            asama="",
+            bitis_ani="2026-12-30T00:01:23+03:00",
+            bitti="2026-12-30",
+        )
+        self.data.update(
+            an=self.now.isoformat(),
+            isler=[
+                self.row,
+                dict(self.row, kimlik="CC-1", yayin="", asama="poc"),
+                dict(self.row, kimlik="CC-2", yayin="", arsiv=True, asama="mvp"),
+                dict(self.row, kimlik="ID-P64", arsiv=True),
+                dict(self.row, kimlik="CW-P3", yayin=""),
+            ],
+        )
+
+    def test_full_snapshot_replaces_plane_paging_and_preserves_time(self):
+        self.full_snapshot()
+        with patch.object(taskx, "_plane_oku", side_effect=AssertionError("API")):
+            plane, errors = taskx._plane_kaynagi(
+                hareket.ayrintilar(self.data), not hareket.eski_mi(self.data, self.now)
+            )
+        self.assertFalse(errors)
+        self.assertEqual(plane["idpass"]["ID-P62"]["yayin"], "IP-S2")
+        self.assertEqual(plane["corecore"]["CC-1"]["baslik"], "Örnek başlık")
+        self.assertEqual(plane["corecore"]["CC-1"]["asama"], "poc")
+        self.assertNotIn("CC-2", plane["corecore"])
+        ozet = taskx.ilerleme_topla(
+            [{"kimlik": "CC-2", "baslik": "Eski ad"}], plane, {}, {}
+        )
+        rows = hareket.birlestir(ozet, self.data, self.now, taskx.SEVIYE_ADI)[
+            "gorevler"
+        ]
+        archive = {r["kimlik"]: r for r in rows if r["arsiv"]}
+        self.assertEqual(archive["CC-2"]["baslik"], "Örnek başlık")
+        self.assertEqual(archive["CC-2"]["asama"], "mvp")
+        self.assertEqual(archive["ID-P64"]["durum"], "kabul")
+        self.assertEqual(plane["corecore-web"]["CW-P3"]["bitti"], self.row["bitis_ani"])
+        self.data["an"] = "2026-12-30T01:00:00+03:00"
+        with patch.object(
+            taskx, "_plane_oku", return_value=({"corecore": None}, ["429"])
+        ):
+            plane, errors = taskx._plane_kaynagi(
+                hareket.ayrintilar(self.data), not hareket.eski_mi(self.data, self.now)
+            )
+        self.assertIn("429", errors)
+        self.assertEqual(plane["corecore"]["CC-1"]["durum"], "Done")
+        limits = [f"{k} HTTP Error 429: Too Many Requests" for k in plane]
+        self.assertEqual(
+            taskx._kaynak_uyarilari(hareket.ayrintilar(self.data), limits), []
+        )
+        self.assertEqual(
+            taskx._kaynak_uyarilari(hareket.ayrintilar(self.data), limits + ["500"]),
+            ["500"],
+        )
+        self.data["isler"].pop()
+        self.assertEqual(
+            taskx._kaynak_uyarilari(hareket.ayrintilar(self.data), limits), limits
+        )
+        with patch.object(taskx, "_plane_oku", return_value=({}, [])) as api:
+            self.assertEqual(
+                taskx._plane_kaynagi(
+                    hareket.ayrintilar(self.data),
+                    not hareket.eski_mi(self.data, self.now),
+                ),
+                ({}, []),
+            )
+            api.assert_called_once()
+
+    def test_export_rejects_missing_project_but_includes_only_archived_project(self):
+        self.full_snapshot()
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / "hareket.json"
+            self.data["isler"][-1]["arsiv"] = True
+            src.write_text(json.dumps(self.data))
+            self.assertEqual(hareket.oku(src, self.now), self.data)
+            self.data["isler"].pop()
+            src.write_text(json.dumps(self.data))
+            self.assertIsNone(hareket.oku(src, self.now))
+
+    def test_polling_cannot_turn_one_snapshot_into_another_hour(self):
+        self.full_snapshot()
+        stamp = self.now.replace(minute=59)
+        self.data["an"] = stamp.isoformat()
+        with tempfile.TemporaryDirectory() as folder:
+            db = str(Path(folder) / "hiz.db")
+            src = Path(folder) / "hareket.json"
+            src.write_text(json.dumps(self.data))
+            with (
+                patch.dict(
+                    os.environ, TQ_HAREKET=str(src), TQ_KUYRUKLAR="[]", TQ_HIZ_DB=db
+                ),
+                patch.object(
+                    taskx, "_plane_oku", return_value=({}, ["HTTP Error 429: limit"])
+                ) as api,
+                patch.object(taskx, "_pull_oku", return_value=({}, None)),
+                patch.object(taskx, "_kuyruklari_oku", return_value={}),
+                patch.object(taskx, "_onayli", return_value=[{"kimlik": "CC-1"}]),
+                patch.object(taskx, "_arsiv", return_value=[]),
+                patch.object(taskx, "_sureleri_oku", return_value={}),
+                patch.object(taskx, "plane_sayfa", side_effect=lambda ozet, _: ozet),
+            ):
+                for minutes in [0, 2, 5]:
+                    page = taskx.plane_govdesi(stamp + timedelta(minutes=minutes))
+                    self.assertFalse(page["hatalar"])
+                    self.assertEqual(page["hareket"]["eski"], minutes == 5)
+                api.assert_called_once()
+                newer = hareket.ayrintilar(self.data)
+                newer["corecore"]["CC-1"].update(durum="Todo", bitti=None)
+                api.return_value = newer, []
+                with patch.object(taskx, "olcum_ekle") as measure:
+                    old = taskx.plane_govdesi(stamp + timedelta(minutes=6))
+                    self.assertEqual(
+                        measure.call_args.args[3]["corecore"]["CC-1"]["durum"], "Todo"
+                    )
+                    task = next(
+                        t for t in old["hareket"]["gorevler"] if t["kimlik"] == "CC-1"
+                    )
+                    self.assertTrue(task["kapali"])
+                    self.assertEqual(task["durum"], "gereksiz")
+            with closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(
+                    conn.execute("SELECT an FROM olcum").fetchall(),
+                    [(int(stamp.timestamp()) // 60,)],
+                )
+                last = conn.execute("SELECT max(an) FROM saat").fetchone()[0]
+                self.assertEqual(datetime.fromisoformat(last).hour, stamp.hour - 1)
+
     def test_official_completion_without_activity(self):
         self.row.update(ilk="Done", gecis=[], bitti="2026-12-30")
         data = hareket.birlestir(self.ozet, self.data, self.now, taskx.SEVIYE_ADI)[
@@ -149,6 +281,18 @@ class Kayit(unittest.TestCase):
         self.assertEqual(taskx.gorev_durumu("Cancelled", True, False, None), "iptal")
         item = {"durum": "Cancelled", "baslik": "A", "yayin": "IP-S2"}
         self.assertEqual(taskx._yayin_maddesi(item, None, {})["durum"], "iptal")
+
+    def test_midnight_invalidates_even_an_unchanged_file(self):
+        with (
+            patch.dict(os.environ, TQ_HAREKET=__file__),
+            patch.object(taskx, "datetime") as clock,
+            patch.object(taskx, "plane_govdesi", side_effect=lambda now: now.day),
+        ):
+            page = taskx.Sayfa()
+            clock.now.return_value = self.now.replace(hour=23, minute=59)
+            self.assertEqual(page.al(), 30)
+            clock.now.return_value += timedelta(minutes=2)
+            self.assertEqual(page.al(), 31)
 
     def test_new_snapshot_replaces_cached_calendar(self):
         with tempfile.TemporaryDirectory() as folder:
