@@ -52,7 +52,11 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - “Gün” ve “Liste” sıralamasını ayrı saklayın.
 - Sonuç çıkmazsa görünümün başlığını koruyun.
 - “İlgi bekliyor” sayısını iki yerde aynı kuralla hesaplayın.
-- [Dört kullanım senaryosunu](KULLANIM.md) görev verisiyle doğrulayın.
+- [Beş kullanım senaryosunu](KULLANIM.md) görev verisiyle doğrulayın.
+- Aynı numaralı kuyrukları ürün adıyla ayırın.
+- Sıralanabilen her sütunun yönünü okla gösterin.
+- Tablo başlıklarının iç köşelerini yuvarlamayın.
+- Dar ekranda sıralama alanı ve yönü ayrı seçilsin.
 - Görevi ortak ayrıntı penceresinde açın. Kart boyunu koruyun.
 - Pencere kapanınca odağı göreve döndürün. Escape tuşunu da deneyin.
 - Geniş ekran stilini genişlik 64rem ve yükseklik 34rem olunca indirin.

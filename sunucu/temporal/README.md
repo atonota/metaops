@@ -270,11 +270,13 @@ Hüseyin Cengiz iki ayrı ölçümde `olcum` tablosunun büyüdüğünü doğrul
 
 ### Plane görünümü
 
-[Dört kullanım senaryosu](taskx/KULLANIM.md) günlük kontrolü ve görev bulmayı anlatır.
+[Beş kullanım senaryosu](taskx/KULLANIM.md) günlük kontrolü ve görev bulmayı anlatır.
 
 TaskX açılınca “Takvim” sekmesinde bu ay görünür.
-Aynı sayfada “Kanban”, “Liste”, “Genel bakış” ve “Kuyruklar” sekmeleri bulunur.
-Beş sekmenin simgeleri her ekranda tek sırada görünür.
+Aynı sayfada “Kanban”, “Liste”, “Genel bakış”, “Kuyruklar” ve “Pivot” sekmeleri bulunur.
+Altı sekmenin simgeleri her ekranda tek sırada görünür.
+“Pivot” görevleri iki alana göre sayar. Bir sayıya dokununca ilgili görevler açılır.
+Filtredeki sayı, aramanıza ve diğer seçimlerinize uyan görevleri gösterir.
 Fareyi simgenin üzerine getirince sekmenin adı görünür.
 Takvim günleri dar ekranda alt alta sıralanır.
 Günlerin sayıları aynı sütunlarda kalır.

@@ -50,6 +50,10 @@ Ana dala giren kodların sayısı ayrı bir ölçümdür.
 4. Pencereyi kapatın.
 
 “Gün” bölümündeki sıralama “Liste” bölümünü değiştirmez.
+Telefonda “Sırala” düğmesinden bir alan seçin.
+Yönü değiştirmek için “Artan” veya “Azalan” düğmesine dokunun.
+Bilgisayarda sıralamak için bir sütun başlığına tıklayın.
+Aynı başlığa tekrar tıklarsanız sıralama tersine döner.
 Sekmeler arasında geçiş yapınca listedeki sayfanız korunur.
 “Kanban” bölümünde açtığınız ek kartlar da korunur.
 Aramayı veya filtreleri değiştirirseniz sayfa ve kart sayısı başa döner.
@@ -91,4 +95,7 @@ Kayıt artık yoksa “Sayfayı yenile” düğmesi güncel verileri getirir.
 Her görev toplama bir kez girer.
 Satır ve sütun için başka alanlar seçebilirsiniz.
 Örneğin hesapların hangi kuyruklarda çalıştığını inceleyebilirsiniz.
+Kuyrukların başında ürün adı yazar.
+Satır ve sütun aynı alanı kullanamaz.
+Yerlerini değiştirmek için aradaki çift oka dokunun.
 Telefonda diğer sütunları görmek için tabloyu yana kaydırın.
