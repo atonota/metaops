@@ -5,7 +5,7 @@
   --gx-nane: #79efd1; --gx-acik: #c5e4dc; --gx-marka-ic: #185054;
   --koyu-gok: var(--gx-aktif); --pastel-gok: #e0f3ef; --odak-zemin: #d2f5e9;
   --gx-odak: #a94411; --gx-ikincil: #e9f0ee;
-  --gx-pencere-kat: 11; --gx-sekme-ikon: clamp(20px, 1.375rem, 28px); --gx-sekme-grup: max(18rem, calc(5 * var(--boy-dokunma) + 6 * var(--gx-aralik)));
+  --gx-pencere-kat: 11; --gx-sekme-ikon: clamp(20px, 1.375rem, 28px); --gx-sekme-grup: max(21rem, calc(6 * var(--boy-dokunma) + 7 * var(--gx-aralik)));
   --gx-kart-vurgu: var(--gx-marka-ic); --gx-kart-baski: #bce9db; --gx-detay-alan: 7.5rem;
   --gx-kume: #e0eae8; --gx-bos: #f8faf9; --gx-golge: 0 10px 32px rgb(19 52 53 / 18%);
   --gx-eklenen: #235b9b; --gx-eklenen-zemin: #e8f0fa;
@@ -120,10 +120,10 @@ main:has(#gx) {
 #gx #yenileme[aria-pressed=true] .gx-durdur { display: none; }
 #gx #yenileme .ikon { height: var(--gx-ikon); width: var(--gx-ikon); }
 
-/* Beş ana görünüm tüm genişliklerde aynı sırada kalır. */
+/* Altı ana görünüm tüm genişliklerde aynı sırada kalır. */
 .gx-pano-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gx-aralik); }
 #gx [role=tablist] {
-  display: grid; grid-template-columns: repeat(5, minmax(var(--boy-dokunma), 1fr));
+  display: grid; grid-template-columns: repeat(6, minmax(var(--boy-dokunma), 1fr));
   gap: var(--gx-aralik); width: 100%;
   padding: var(--gx-aralik); background: var(--gx-kume);
   border-radius: calc(var(--gx-kose) + var(--gx-aralik));

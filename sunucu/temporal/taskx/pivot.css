@@ -1,0 +1,117 @@
+#gx-pivot {
+  --gx-pivot-axis: max(5.5rem, var(--boy-dokunma));
+  --gx-pivot-width: 25rem;
+  --gx-pivot-height: max(14rem, 64dvh);
+  --gx-pivot-layer: 1;
+  --gx-pivot-gap: calc(var(--gx-isaret) + var(--gx-odak-pay));
+}
+#gx .gx-pivot-axes {
+  display: grid; position: relative; align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  width: min(100%, var(--gx-pivot-width)); gap: var(--gx-aralik);
+}
+#gx .gx-pivot-axes details {
+  min-width: 0; margin: 0; background: transparent; box-shadow: none;
+}
+#gx .gx-pivot-axes summary {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--gx-aralik);
+  padding: var(--bosluk-1); color: var(--soluk); background-color: var(--yuzey-kart);
+  border-radius: var(--gx-kose); line-height: var(--gx-satir); font-size: var(--gx-yazi);
+}
+#gx .gx-pivot-axes summary span { min-width: 0; }
+#gx .gx-pivot-axes summary b {
+  display: block; font-size: var(--boy-govde); color: var(--gx-marka); font-weight: var(--gx-vurgu);
+}
+#gx .gx-pivot-axes summary .gx-ikon { width: var(--gx-filtre-ok); height: var(--gx-filtre-ok); }
+#gx .gx-pivot-axes details[open] summary {
+  background-color: var(--gx-marka); color: var(--yuzey-kart); --gx-odak: var(--gx-nane);
+}
+#gx .gx-pivot-axes details[open] b { color: inherit; }
+#gx .gx-pivot-axes .gx-secimler {
+  position: absolute; inset-block-start: 100%; inset-inline-start: 0; z-index: var(--gx-filtre-kat);
+  width: min(100%, var(--gx-secenek)); margin-inline: 0; box-shadow: var(--gx-golge);
+  background-color: var(--yuzey-kart);
+}
+#gx .gx-pivot-axes details:last-child .gx-secimler { inset-inline: auto 0; }
+#gx #gx-pivot-swap {
+  min-width: var(--boy-dokunma); color: var(--gx-aktif); padding-inline: var(--bosluk-1);
+}
+#gx .gx-pivot-tip {
+  color: var(--soluk); margin-block: var(--bosluk-1) var(--gx-ic); font-size: var(--gx-yazi);
+}
+
+#gx .gx-pivot-tip span { display: block; }
+
+/* Yalnız tablo kayar. Uzun başlıklar kendi sütununu genişletir. */
+#gx-pivot-scroll {
+  overflow: auto; max-height: var(--gx-pivot-height); border-radius: var(--gx-kose);
+  padding-block-end: var(--gx-pivot-gap); background-color: var(--yuzey-kart);
+  scroll-padding-block-start: var(--gx-pivot-top, 0);
+  scroll-padding-inline-start: var(--gx-pivot-left, 0);
+}
+#gx-pivot-table {
+  width: 100%; border-spacing: 0; text-align: end; line-height: var(--gx-satir);
+  white-space: normal; word-break: normal; overflow-wrap: normal;
+}
+#gx-pivot-table :is(th,td) {
+  min-width: var(--gx-pivot-axis); border-bottom: var(--gx-cizgi);
+  padding: 0 var(--gx-ic); height: var(--boy-dokunma);
+}
+#gx-pivot-table th {
+  padding-block: var(--bosluk-1); color: var(--gx-marka); background-color: var(--yuzey-kart);
+  font-weight: var(--gx-vurgu); font-size: var(--gx-yazi);
+}
+#gx-pivot-table th:first-child { text-align: start; min-width: var(--gx-alan); }
+#gx-pivot-table thead { position: sticky; top: 0; z-index: var(--gx-pivot-layer); }
+#gx-pivot-table thead th { background-color: var(--gx-kume); }
+#gx-pivot-table td { color: var(--soluk); }
+#gx-pivot-table td:has(button) { padding-inline: 0; }
+#gx-pivot-table :is(tfoot th,tfoot td,tbody td:last-child) { background-color: var(--pastel-gok); }
+#gx-pivot-scroll[data-sticky] th:first-child { position: sticky; inset-inline-start: 0; }
+#gx #gx-pivot-table button {
+  width: 100%; justify-content: end; color: var(--gx-aktif);
+  font-weight: var(--gx-vurgu); border-radius: var(--gx-ic-kose); overflow-wrap: normal;
+}
+#gx #gx-pivot-table button[aria-expanded=true] {
+  color: var(--yuzey-kart); background-color: var(--gx-marka); --gx-odak: var(--gx-nane);
+}
+#gx-pivot-detail { margin-top: var(--bosluk-2); }
+#gx #gx-pivot-heading {
+  display: flex; flex-wrap: wrap; gap: var(--bosluk-1); align-items: baseline;
+  margin: 0; padding-block: var(--bosluk-1); scroll-margin-block-start: var(--bosluk-2);
+  font-size: var(--boy-alt); line-height: var(--gx-satir);
+}
+#gx-pivot-heading span { color: var(--gx-aktif); font-size: var(--boy-govde); }
+#gx #gx-pivot-back, #gx #gx-pivot-more { color: var(--gx-aktif); }
+#gx .gx-pivot-tasks {
+  display: grid; gap: var(--bosluk-1); margin-block: var(--bosluk-1);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--gx-sutun)), 1fr));
+}
+#gx .gx-pivot-tasks .gx-kayit { margin: 0; }
+@media (forced-colors: none) {
+  [data-klavye] #gx .gx-pivot-axes label:has(input:focus-visible) {
+    background-image: linear-gradient(var(--gx-odak), var(--gx-odak));
+    background-size: var(--gx-odak-boyu) var(--gx-isaret);
+    background-position: center bottom var(--gx-odak-pay); background-repeat: no-repeat;
+  }
+  [data-klavye] #gx .gx-pivot-axes input:focus-visible { background-image: none; }
+}
+@media (any-hover: hover) {
+  #gx .gx-pivot-axes :is(summary,label):hover, #gx #gx-pivot-table button:hover {
+    background-color: var(--gx-kume); color: var(--gx-marka);
+  }
+  #gx #gx-pivot-table button:hover { text-decoration: underline; }
+  #gx .gx-pivot-tasks .gx-kayit:hover {
+    --gx-kart-ad: var(--yuzey-kart); --gx-kart-kod: var(--gx-nane); --gx-kart-bilgi: var(--gx-acik);
+    --gx-odak: var(--gx-nane); background-color: var(--gx-kart-vurgu);
+  }
+}
+#gx #gx-pivot-table button:enabled:active, #gx .gx-pivot-tasks .gx-kayit:active {
+  --gx-kart-kod: var(--gx-nane); --gx-kart-bilgi: var(--gx-acik);
+  color: var(--yuzey-kart); background-color: var(--gx-basilan);
+}
+@container (width < 17rem) {
+  #gx .gx-pivot-axes { grid-template-columns: minmax(0, 1fr); }
+  #gx #gx-pivot-swap { justify-self: center; }
+  #gx .gx-pivot-axes .gx-secimler { position: static; width: 100%; box-shadow: none; }
+}

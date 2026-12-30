@@ -1,7 +1,7 @@
 # TaskX'te günlük kontrol
 
 TaskX görevleri ve kuyrukları gösterir. Buradan görev durumunu değiştiremezsiniz.
-Üstteki beş simge soldan sağa şu bölümleri açar.
+Üstteki altı simge soldan sağa şu bölümleri açar.
 
 | Simge | Bölüm | Burada ne bulursunuz? |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ TaskX görevleri ve kuyrukları gösterir. Buradan görev durumunu değiştireme
 | Üç satır | Liste | Görevler, hesaplar ve tarihler |
 | Grafik | Genel bakış | İlgi bekleyen işler ve ürünlerin ilerlemesi |
 | Sunucu | Kuyruklar | İşleri dağıtan kuyruklar ve kullandıkları hesaplar |
+| Çapraz tablo | Pivot | İki özelliğe göre görev sayıları |
 
 ## 1. Bugün ne değişti?
 
@@ -64,3 +65,16 @@ Bu bölümde yalnız ürün filtresi geçerlidir.
 Sunucu yanıt vermezse ekrandaki uyarıyı okuyun.
 Bağlantı geri gelince “Tekrar dene” düğmesini kullanın.
 Kayıt artık yoksa “Sayfayı yenile” düğmesi güncel verileri getirir.
+
+## 5. Hangi üründe kaç görev var?
+
+1. En sağdaki “Pivot” sekmesini açın.
+2. Soldan ürünü, üstten görev durumunu bulun.
+3. İkisinin kesiştiği sayıya dokunun.
+4. Ayrıntılarını görmek için bir göreve dokunun.
+
+“Pivot” aramanıza ve filtrelerinize uyan görevleri sayar.
+Her görev toplama bir kez girer.
+Satır ve sütun için başka alanlar seçebilirsiniz.
+Örneğin hesapların hangi kuyruklarda çalıştığını inceleyebilirsiniz.
+Telefonda diğer sütunları görmek için tabloyu yana kaydırın.

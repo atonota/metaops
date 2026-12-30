@@ -21,7 +21,7 @@ import taskx
 
 class Gorunum(unittest.TestCase):
     def test_motion_tokens_and_keyboard_indicator(self):
-        css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode()
+        css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode() + taskx.PIVOT_CSS.decode()
         self.assertRegex(taskx.CSS, r"--egri:\s*cubic-bezier\(\.65, 0, \.35, 1\)")
         self.assertRegex(taskx.CSS, r"--sure-cekme:\s*[1-9]\d*ms")
         self.assertIn("--gx-hareket: var(--sure-cekme) var(--egri)", css)

@@ -22,7 +22,12 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Klavye odağını yalnız Tab veya Shift+Tab başlatsın. İşareti denetimin altında gösterin.
 - Yalnız zorunlu renk modunda klavye odağına çevre çizgisi ekleyin.
 - Geçişlerde iki yönde de `--gx-hareket` kullanın. Az hareket tercihini koruyun.
-- Beş sekmeyi tüm ekranlarda yan yana gösterin.
+- Altı sekmeyi tüm ekranlarda yan yana gösterin.
+- Pivot kodunu ve stilini yalnız kullanıcı “Pivot” sekmesini açınca yükleyin.
+- Pivot tablosu filtrelere uyan görevleri sayar. Her görevi bir kez sayın.
+- Satır, sütun ve genel toplamları aynı görevlerden hesaplayın.
+- Sayıya dokununca o sayıya giren görevleri gösterin.
+- Geniş tabloyu kendi alanında kaydırın. Satır adını görünür tutun.
 - Tek grupta yalnız simgeleri gösterin. Erişilebilir sekme adlarını koruyun.
 - Takvim satırlarını eşit yükseklikte tutun.
 - Dar ekranda günleri alt alta gösterin. Sayı sütunlarını hizalayın.

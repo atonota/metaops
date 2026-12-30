@@ -37,7 +37,7 @@ function taskInfo(t) {
 }
 function taskCard(t, compact = false) {
   const badges = compact ? `<span class="gx-rozet"><span>${esc(t.proje)}</span><span>${esc(values(t, 'durum'))}</span></span>` : '';
-  return `<button type="button" class="gx-kayit" data-gorev="${esc(t.kimlik)}" aria-haspopup="dialog" aria-controls="gx-ayrinti">
+  return `<button type="button" class="gx-kayit" data-gorev="${esc(t.kimlik)}" data-gorev-urun="${esc(t.proje)}" aria-haspopup="dialog" aria-controls="gx-ayrinti">
     <span><b>${esc(t.kimlik)}</b><span class="gx-ad">${esc(t.baslik || 'Görev adı yok')}</span>${badges}</span>
     ${icon('ilerle')}</button>`;
 }
@@ -81,7 +81,8 @@ function prepareTaskDialog() {
         event.clientY < box.top || event.clientY > box.bottom) closeTask();
   });
   return button => {
-    const task = tasks.find(t => t.kimlik === button.dataset.gorev);
+    const task = visible.find(t => String(t.kimlik) === button.dataset.gorev &&
+      String(t.proje ?? '') === button.dataset.gorevUrun);
     if (!task || dialog.open) return;
     opener = button;
     opener.focus({preventScroll: true});

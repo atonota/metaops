@@ -15,6 +15,7 @@ const icons = {
   liste: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   genel: 'M4 20h16M6 16v-5m6 5V4m6 12V8',
   kuyruk: 'M4 6h16v5H4zM4 14h16v5H4zM7 8.5h1m-1 8h1',
+  pivot: 'M4 4h16v16H4zM4 10h16M10 4v16M14 14h3m-3 3h3',
   ara: 'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2 5.5 5 5',
   sirala: 'M4 6h12M4 12h8M4 18h4M17 11v9m-3-3 3 3 3-3',
   filtre: 'M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z',
@@ -38,7 +39,7 @@ function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => entities[c]);
 }
 const tr = new Intl.Collator('tr', {numeric: true, sensitivity: 'base'});
-const pages = {takvim: 'Takvim', kanban: 'Kanban', liste: 'Liste', genel: 'Genel bakış', kuyruk: 'Kuyruklar'};
+const pages = {takvim: 'Takvim', kanban: 'Kanban', liste: 'Liste', genel: 'Genel bakış', kuyruk: 'Kuyruklar', pivot: 'Pivot'};
 const modes = {ay: 'Ay', hafta: 'Hafta', gun: 'Gün'};
 const metrics = {eklenen: 'Eklenen', biten: 'Biten', kalan: 'Kalan', acilan: 'Yeniden açılan', iptal: 'İptal edilen'};
 const keys = Object.keys(metrics);
@@ -58,6 +59,7 @@ const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
 const index = new Map(tasks.map(t => [t, searchKey([t.kimlik, t.baslik, t.yayin, t.proje].join(' '))]));
 let state = {
   page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
+  pivotRow: 'proje', pivotCol: 'durum', pivotCell: null,
   lane: null, sorts: {}, offsets: {}, laneLimits: {}, from: 'ay', openMonth: null, fromOverview: false
 };
 let visible = tasks;
@@ -129,8 +131,8 @@ function applyFilters() {
   el('gx-ac').hidden = queue;
   menu.classList.toggle('gx-tek-filtre', queue);
   const count = el('gx-adet');
-  count.hidden = queue;
-  count.textContent = queue ? '' : `${visible.length} görev`;
+  count.hidden = queue || state.page === 'pivot';
+  count.textContent = count.hidden ? '' : `${visible.length} görev`;
   menu.classList.toggle('gx-suzuldu', !queue && Boolean(tags.length || state.query));
   el('gx-etiketler').innerHTML = tags.join('');
   el('gx-secili').hidden = !tags.length && (queue || !state.query);

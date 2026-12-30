@@ -21,6 +21,8 @@ function render(revealDay = '') {
     panel.innerHTML = '<h2>Görev listesi</h2>' + (visible.length ? table(visible) : '');
   } else if (state.page === 'genel') {
     overview();
+  } else if (state.page === 'pivot') {
+    renderPivotPanel(panel);
   } else {
     loadSection('kuyruk');
     applyProducts('kuyruk');
@@ -33,6 +35,7 @@ function update(changes, focus, push = true) {
   if (next.query !== state.query || next.selected !== state.selected) {
     next.offsets = {};
     next.laneLimits = {};
+    next.pivotCell = null;
   } else if (changes.sorts) {
     next.offsets = {...state.offsets, [state.page]: 0};
   } else if (next.day !== state.day || next.group !== state.group || next.mode !== state.mode) {

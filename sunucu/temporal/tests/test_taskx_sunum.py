@@ -31,7 +31,7 @@ class Dagitim(unittest.TestCase):
         self.assertIn("dialog.showModal()", taskx.GORUNUM_JS)
         self.assertIn("opener.focus(", taskx.GORUNUM_JS)
         self.assertIn("opacity var(--gx-hareket), transform var(--gx-hareket)", css)
-        self.assertIn("repeat(5, minmax(var(--boy-dokunma), 1fr))", css)
+        self.assertIn("repeat(6, minmax(var(--boy-dokunma), 1fr))", css)
         self.assertIn('role="tablist"', taskx.GORUNUM_JS)
         self.assertIn('title="${name}">${icon(key)}</button>', taskx.GORUNUM_JS)
 
@@ -75,6 +75,19 @@ class Dagitim(unittest.TestCase):
             self.assertIn("immutable", css.getheader("Cache-Control"))
             self.assertEqual(content.encode(), taskx.GENIS_CSS)
             read("/static/genis-eski.css", 404)
+            for url, mime in (
+                (taskx.PIVOT_JS_YOL, "text/javascript"),
+                (taskx.PIVOT_CSS_YOL, "text/css"),
+            ):
+                response, body = read(url)
+                self.assertEqual(
+                    response.getheader("Content-Type"), mime + "; charset=utf-8"
+                )
+                self.assertIn("immutable", response.getheader("Cache-Control"))
+                self.assertTrue(body.strip())
+                self.assertNotIn(body, taskx.GORUNUM_JS + taskx.GORUNUM_CSS)
+            read("/static/pivot-eski.js", 404)
+            read("/static/pivot-eski.css", 404)
             for name in ("Birinci", "İkinci"):
                 summary = taskx.ilerleme_topla([], {}, {}, {})
                 summary.update(
@@ -124,6 +137,11 @@ class Dagitim(unittest.TestCase):
         self.assertIn("connect-src 'self'", taskx.CSP)
         data = json.loads(re.search(r'id="gx-veri">(.+?)</script>', page, re.DOTALL)[1])
         urls = data["bolumler"]
+        self.assertEqual(data["pivotJs"], taskx.PIVOT_JS_YOL)
+        self.assertEqual(data["pivotCss"], taskx.PIVOT_CSS_YOL)
+        self.assertIn('<div id="gx-pivot" hidden></div>', page)
+        self.assertNotIn('<script src="/static/pivot-', page)
+        self.assertNotIn('<link rel="stylesheet" href="/static/pivot-', page)
         self.assertEqual(set(urls), {"genel", "kuyruk"})
         info = json.loads(taskx.BOLUMLER.oku(urls["genel"]))
         self.assertEqual(set(info), {"gx-toplam", "gx-urunler"})

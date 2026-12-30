@@ -18,6 +18,57 @@ wideQuery.addEventListener('change', syncLayout);
 window.addEventListener('online', syncLayout);
 syncLayout();
 
+// İlk açılışta indir. Geç gelen yanıt için daima güncel filtreleri kullan.
+let pivotView;
+let pivotAttempt = 0;
+function renderPivotPanel(panel) {
+  if (pivotView) {
+    const total = pivotView.renderPivot({panel, visible, filters, values, state, update, save, tr, esc, icon, taskCard});
+    const count = el('gx-adet');
+    count.textContent = `${total} görev`;
+    count.hidden = false;
+  } else if (panel.getAttribute('aria-busy') !== 'true' && !el('gx-pivot-retry')) {
+    loadPivot(panel);
+  }
+}
+
+async function loadPivot(panel) {
+  panel.setAttribute('aria-busy', 'true');
+  panel.innerHTML = '<h2>Pivot</h2><p role="status">Tablo yükleniyor.</p>';
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  // Başarısız modül isteği tarayıcının önbelleğinde kalabilir.
+  const suffix = pivotAttempt ? '?yeniden=' + pivotAttempt : '';
+  link.href = data.pivotCss + suffix;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(reject, 15000);
+  });
+  const style = new Promise((resolve, reject) => {
+    link.onload = resolve;
+    link.onerror = reject;
+    document.head.append(link);
+  });
+  try {
+    const files = Promise.all([import(data.pivotJs + suffix), style]);
+    const [view] = await Promise.race([files, timeout]);
+    pivotView = view;
+  } catch {
+    link.remove();
+    pivotAttempt++;
+    panel.innerHTML = `<h2>Pivot</h2><p class="gx-uyari" role="alert">Tablo yüklenemedi.
+      <button type="button" id="gx-pivot-retry">Tekrar dene</button></p>`;
+    el('gx-pivot-retry').onclick = () => {
+      el('sekme-pivot').focus({preventScroll: true});
+      loadPivot(panel);
+    };
+  } finally {
+    clearTimeout(timer);
+    panel.setAttribute('aria-busy', 'false');
+  }
+  if (pivotView && state.page === 'pivot') renderPivotPanel(panel);
+}
+
 // Section URLs point to the same snapshot as the calendar. An expired page
 // must be refreshed before displaying a newer snapshot alongside old totals.
 const sectionTargets = {genel: ['gx-toplam', 'gx-urunler'], kuyruk: ['gx-kuyruk']};

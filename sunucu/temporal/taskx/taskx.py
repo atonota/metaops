@@ -390,7 +390,8 @@ YENILEME_JS = """
     if (etkin && etkin !== document.body && etkin !== dugme &&
         (etkin.isContentEditable || !etkin.matches(
           '#gx [role=tab], #gx details:not([open]) > summary, #gx button[type=button], ' +
-          '#gx h2[tabindex], #gx h3[tabindex], #gx .gx-tablo, #gx a[href]'
+          '#gx h2[tabindex], #gx h3[tabindex], #gx .gx-tablo, #gx a[href], ' +
+          '#gx-pivot input[type=radio], #gx-pivot-scroll'
         ))) return;
     location.reload();
   }, 60000);
@@ -781,8 +782,23 @@ GORUNUM_JS = "(function () {\n" + "\n".join(
     _gorunum_dosyasi(ad) for ad in ("gorunum.js", "takvim.js", "gorevler.js", "uyarlama.js", "gezinme.js")
 ) + "\n})();"
 GORUNUM_CSS = _gorunum_dosyasi("gorunum.css") + _gorunum_dosyasi("duzen.css")
-GENIS_CSS = _gorunum_dosyasi("genis.css").encode("utf-8")
-GENIS_YOL = "/static/genis-" + hashlib.sha256(GENIS_CSS).hexdigest()[:16] + ".css"
+
+
+def _surumlu_dosya(ad):
+    veri = _gorunum_dosyasi(ad).encode("utf-8")
+    kok, uzanti = ad.rsplit(".", 1)
+    ozet = hashlib.sha256(veri).hexdigest()[:16]
+    return f"/static/{kok}-{ozet}.{uzanti}", veri
+
+
+GENIS_YOL, GENIS_CSS = _surumlu_dosya("genis.css")
+PIVOT_JS_YOL, PIVOT_JS = _surumlu_dosya("pivot.js")
+PIVOT_CSS_YOL, PIVOT_CSS = _surumlu_dosya("pivot.css")
+EK_DOSYALAR = {
+    GENIS_YOL: (GENIS_CSS, "text/css"),
+    PIVOT_JS_YOL: (PIVOT_JS, "text/javascript"),
+    PIVOT_CSS_YOL: (PIVOT_CSS, "text/css"),
+}
 
 
 def _iskelet(govde, grafik_veri=None, *, takip=False):
@@ -2014,7 +2030,8 @@ def _takip_verisi(hareket, bolumler):
     durumlar = {d[0]: d[1] for d in GOREV_DURUMLARI}
     durumlar.update(iptal="İptal edildi", kabul="Kabul edildi", inceleme="İncelemede")
     return json_gom(dict(hareket, gorevler=gorevler, durumlar=durumlar, kodlar=PR_ETIKETI,
-                         asamalar=SURE_ASAMALARI, bolumler=bolumler, genis=GENIS_YOL))
+                         asamalar=SURE_ASAMALARI, bolumler=bolumler, genis=GENIS_YOL,
+                         pivotJs=PIVOT_JS_YOL, pivotCss=PIVOT_CSS_YOL))
 
 
 def plane_sayfa(ozet, simdi):
@@ -2042,7 +2059,8 @@ def plane_sayfa(ozet, simdi):
         p.append(
             '<div id="gx-takvim">%s</div><div id="gx-kanban" hidden></div><div id="gx-liste" hidden></div>'
             '<div id="gx-genel" hidden><div id="gx-dagilim"></div><div id="gx-toplam"></div>'
-            '<div id="gx-urunler"></div></div><div id="gx-kuyruk" hidden></div>' % _aylik_ozet(hareket)
+            '<div id="gx-urunler"></div></div><div id="gx-kuyruk" hidden></div>'
+            '<div id="gx-pivot" hidden></div>' % _aylik_ozet(hareket)
         )
         ana_sayfa, p = p, []
     p.append(_toplam_karti(ozet))
@@ -2636,7 +2654,7 @@ class Isleyici(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", onbellek)
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
-        if tur.startswith(("text/html", "text/css", "application/json")):
+        if tur.startswith(("text/html", "text/css", "text/javascript", "application/json")):
             veri, kod = aktar(veri, self.headers.get("Accept-Encoding", ""))
             self.send_header("Vary", "Accept-Encoding")
             if kod:
@@ -2660,8 +2678,9 @@ class Isleyici(BaseHTTPRequestHandler):
 
     def do_GET(self):
         istek = urllib.parse.urlsplit(self.path)
-        if istek.path == GENIS_YOL:
-            self._gonder(GENIS_CSS, "text/css; charset=utf-8", "public, max-age=31536000, immutable")
+        if istek.path in EK_DOSYALAR:
+            veri, tur = EK_DOSYALAR[istek.path]
+            self._gonder(veri, tur + "; charset=utf-8", "public, max-age=31536000, immutable")
             return
         if istek.path.startswith("/bolum/"):
             veri = BOLUMLER.oku(istek.path)
