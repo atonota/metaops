@@ -109,6 +109,9 @@ main:has(#gx) {
 #gx #yenileme[aria-pressed=true] {
   background-color: var(--gx-kalan-zemin); color: var(--gx-kalan); --gx-odak: var(--gx-marka);
 }
+#gx #yenileme :is(.gx-durdur,.gx-baslat) { display: inline-flex; }
+#gx #yenileme[aria-pressed=false] .gx-baslat,
+#gx #yenileme[aria-pressed=true] .gx-durdur { display: none; }
 #gx #yenileme .ikon { height: var(--gx-ikon); width: var(--gx-ikon); }
 
 /* Beş ana görünüm tüm genişliklerde aynı sırada kalır. */

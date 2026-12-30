@@ -1949,10 +1949,11 @@ def _takip_basligi(simdi):
         '<div id="gx"><header class="gx-ust">'
         '<h1 class="marka">%s</h1><div class="gx-zaman">'
         '<span>Son okuma <time datetime="%s">%s</time></span>'
-        '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
+        '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>'
+        '<span class="gx-durdur">%s</span><span class="gx-baslat">%s</span>'
         '<span>Yenilemeyi durdur</span></button></div></header>'
         '<div id="gx-menu" hidden></div><div id="gx-bilgi" role="status"></div>'
-        % (marka, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"))
+        % (marka, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"), ikon("play-circle"))
     )
 
 

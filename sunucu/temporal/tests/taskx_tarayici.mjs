@@ -577,9 +577,19 @@ export async function denetle(page, kaydet = async () => {}) {
   }));
   await gorunum('kart-odak');
   const refresh = loc('#yenileme');
+  async function checkRefresh(paused) {
+    assert.equal(await refresh.getAttribute('aria-pressed'), String(paused));
+    assert.equal(await refresh.locator('span').last().innerText(),
+      paused ? 'Yenilemeyi başlat' : 'Yenilemeyi durdur');
+    assert.equal(await refresh.locator('.gx-baslat:visible').count(), Number(paused));
+    assert.equal(await refresh.locator('.gx-durdur:visible').count(), Number(!paused));
+    assert.equal(await refresh.locator('svg:visible').count(), 1);
+  }
+  await checkRefresh(false);
   await refresh.focus();
   await page.keyboard.press('Space');
-  assert.equal(await refresh.getAttribute('aria-pressed'), 'true');
+  await checkRefresh(true);
+  await gorunum('yenileme-durdu');
   assert.ok(await refresh.evaluate(async b => {
     await Promise.allSettled(b.getAnimations().map(a => a.finished));
     const css = getComputedStyle(b);
@@ -588,7 +598,7 @@ export async function denetle(page, kaydet = async () => {}) {
       && focus === css.getPropertyValue('--gx-marka').trim();
   }));
   await page.keyboard.press('Space');
-  assert.equal(await refresh.getAttribute('aria-pressed'), 'false');
+  await checkRefresh(false);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
