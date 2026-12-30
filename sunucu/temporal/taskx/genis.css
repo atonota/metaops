@@ -106,12 +106,13 @@
     #gx-filtreler details + details { --gx-filtre-ayrac: ""; }
     #gx-filtreler summary { justify-content: center; gap: var(--bosluk-1); }
     .gx-tek-filtre #gx-filtreler summary { justify-content: space-between; }
-    #gx-filtreler .gx-secimler {
-      position: absolute; inset-inline-start: 0; top: 100%; z-index: var(--gx-filtre-kat);
-      margin-inline-start: 0; width: var(--gx-secenek); padding: var(--bosluk-1);
-      background: var(--yuzey-kart); box-shadow: var(--gx-golge);
+    #gx-filtreler [data-filtre-panel] {
+      --gx-filtre-kayma: calc(-1 * var(--gx-aralik));
+      position: absolute; inset: calc(100% + var(--bosluk-1)) auto auto 0; z-index: var(--gx-filtre-kat);
+      margin: 0; width: var(--gx-filtre-menu); max-width: none; border-radius: var(--gx-kose);
+      max-height: calc(100dvh - var(--gx-filtre-ust) - var(--bosluk-2));
     }
-    #gx-filtreler details:nth-last-child(-n+2) .gx-secimler { inset-inline-start: auto; inset-inline-end: 0; }
+    #gx-filtreler details:nth-last-child(-n+2) [data-filtre-panel] { inset-inline-start: auto; inset-inline-end: 0; }
     #gx-adet { flex: none; }
   }
 }

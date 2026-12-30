@@ -76,9 +76,54 @@ function setFilterPanel(open) {
   menu.classList.toggle('gx-acik', open);
   el('gx-ac').setAttribute('aria-expanded', String(open));
 }
+function filterSheet() {
+  return getComputedStyle(el('gx-filtreler')).display !== 'flex';
+}
+
+function positionFilter() {
+  const group = menu.querySelector('[data-filtre][open]');
+  if (!group) return;
+  const panel = group.querySelector('[data-filtre-panel]');
+  const sheet = filterSheet();
+  const viewport = window.visualViewport;
+  if (sheet && viewport) {
+    const bottom = document.documentElement.clientHeight - viewport.offsetTop - viewport.height;
+    panel.style.setProperty('--gx-filtre-taban', `${Math.max(0, bottom)}px`);
+    panel.style.setProperty('--gx-filtre-yukseklik', `${viewport.height}px`);
+  } else {
+    panel.style.setProperty('--gx-filtre-ust', `${group.getBoundingClientRect().bottom}px`);
+  }
+  if (panel.open && panel.matches(':modal') === sheet) return;
+  // Ekran dönerse açık alanı, aramayı ve kullanıcının odağını koru.
+  const focus = document.activeElement;
+  if (panel.open) panel.close();
+  if (sheet) panel.showModal();
+  else panel.show();
+  if (panel.contains(focus)) focus.focus({preventScroll: true});
+}
+
+function openFilter(group) {
+  if (state.page !== 'kuyruk') setFilterPanel(true);
+  group.querySelector('summary').focus({preventScroll: true});
+  group.querySelector('[data-filtre-ara]').value = '';
+  searchChoices(group);
+  group.style.setProperty('--gx-filtre-adet', group.querySelectorAll('label:not([hidden])').length);
+  group.open = true;
+  positionFilter();
+  group.querySelector('.gx-secimler').scrollTop = 0;
+}
+
+function closeFilter(group, results = false, restoreFocus = true) {
+  const collapse = results && state.page !== 'kuyruk' && filterSheet();
+  group.querySelector('[data-filtre-panel]').close();
+  group.open = false;
+  if (collapse) setFilterPanel(false);
+  if (restoreFocus) (collapse ? el('gx-ac') : group.querySelector('summary')).focus();
+}
+
 function closeFilters(except) {
-  for (const group of menu.querySelectorAll('details[open]')) {
-    if (group !== except) group.open = false;
+  for (const group of menu.querySelectorAll('[data-filtre][open]')) {
+    if (group !== except) closeFilter(group, false, false);
   }
 }
 function periodChange(delta) {
@@ -205,6 +250,7 @@ menu.innerHTML = pageTabs() + filterMenu();
 const search = el('gorev-ara');
 const openTask = prepareTaskDialog();
 function resume(event) {
+  closeFilters();
   const returning = state.fromOverview;
   restore();
   search.value = state.query;
@@ -226,11 +272,10 @@ menu.addEventListener('keydown', event => {
     }
   }
   if (event.key === 'Escape') {
-    const group = event.target.closest('details[open]');
+    const group = event.target.closest('[data-filtre][open]');
     if (group) {
       event.preventDefault();
-      group.open = false;
-      group.querySelector('summary').focus();
+      closeFilter(group);
     } else if (menu.classList.contains('gx-acik') && event.target !== search && el('gx-ac').getClientRects().length) {
       event.preventDefault();
       setFilterPanel(false);
@@ -245,12 +290,45 @@ document.addEventListener('focusin', event => {
   closeFilters(group);
   if (group && state.page !== 'kuyruk') setFilterPanel(true);
 });
-menu.addEventListener('toggle', event => {
-  if (event.target.matches('[data-filtre][open]') && state.page !== 'kuyruk') setFilterPanel(true);
+menu.addEventListener('click', event => {
+  const group = event.target.closest('[data-filtre]');
+  if (!group) return;
+  if (event.target.closest('summary')) {
+    event.preventDefault();
+    if (group.open) closeFilter(group);
+    else openFilter(group);
+  } else if (event.target.closest('[data-filtre-kapat]')) {
+    closeFilter(group);
+  } else if (event.target.closest('[data-filtre-goster]')) {
+    closeFilter(group, true);
+  } else if (event.target.closest('[data-filtre-temizle]')) {
+    group.querySelector('[data-filtre-kapat]').focus({preventScroll: true});
+    group.querySelector('[data-filtre-ara]').value = '';
+    update({selected: {...state.selected, [group.dataset.filtre]: []}}, null, false);
+  } else if (event.target.matches('[data-filtre-panel]')) {
+    const box = event.target.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) closeFilter(group);
+  }
+});
+menu.addEventListener('cancel', event => {
+  if (event.target.matches('[data-filtre-panel]')) {
+    event.preventDefault();
+    closeFilter(event.target.closest('[data-filtre]'));
+  }
 }, true);
+menu.addEventListener('input', event => {
+  if (!event.target.matches('[data-filtre-ara]')) return;
+  const group = event.target.closest('[data-filtre]');
+  searchChoices(group);
+  group.querySelector('.gx-secimler').scrollTop = 0;
+});
+new ResizeObserver(positionFilter).observe(el('gx-filtreler'));
+window.visualViewport?.addEventListener('resize', positionFilter);
+window.visualViewport?.addEventListener('scroll', positionFilter);
 menu.addEventListener('change', event => {
   const box = event.target;
-  if (box.type === 'checkbox') changeFilter(box.name, options[box.name][box.value], box.checked);
+  if (box.matches('[data-filtre] input[type=checkbox]')) changeFilter(box.name, options[box.name][box.value], box.checked);
 });
 search.addEventListener('input', () => update({query: search.value}, null, false));
 app.addEventListener('click', handleClick);

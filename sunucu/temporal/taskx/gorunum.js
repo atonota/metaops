@@ -51,12 +51,22 @@ const values = (t, k) => {
   if (k === 'kaynak') return t.arsiv ? 'Arşiv' : t.yayin ? 'Yayına hazırlık' : 'Geliştirme';
   return t[k] || 'Belirtilmedi';
 };
-const options = Object.fromEntries(Object.keys(filters).map(k => [
-  k, Array.from(new Set(tasks.map(t => values(t, k)))).sort(tr.compare)
-]));
-options.proje = [...new Set([...options.proje, ...(data.urunler || [])])].sort(tr.compare);
 const searchKey = text => text.toLocaleLowerCase('tr').replace(/ı/g, 'i');
-const index = new Map(tasks.map(t => [t, searchKey([t.kimlik, t.baslik, t.yayin, t.proje].join(' '))]));
+// Bir Plane görevi, birden fazla kod değişikliği içerse de tek kayıt sayılır.
+const filterRows = new Map();
+for (const task of tasks) {
+  const id = JSON.stringify([task.proje, task.kimlik]);
+  if (filterRows.has(id)) continue;
+  const text = searchKey([task.kimlik, task.baslik, task.yayin, task.proje].join(' '));
+  const fields = Object.fromEntries(Object.keys(filters).map(key => [key, values(task, key)]));
+  filterRows.set(id, {task, text, fields});
+}
+const options = Object.fromEntries(Object.keys(filters).map(key => [
+  key, [...new Set(Array.from(filterRows.values(), row => row.fields[key]))].sort(tr.compare)
+]));
+const formatFilterCount = new Intl.NumberFormat('tr-TR').format;
+const queueProducts = new Set(data.urunler || options.proje);
+options.proje = [...new Set([...options.proje, ...queueProducts])].sort(tr.compare);
 let state = {
   page: 'takvim', mode: 'ay', day: last || today, group: 'biten', selected: {}, query: '',
   pivotRow: 'proje', pivotCol: 'durum', pivotCell: null,
@@ -87,10 +97,28 @@ function pageTabs() {
 
 function filterMenu() {
   const groups = Object.entries(filters).map(([key, label]) => {
-    const choices = options[key].map((value, i) =>
-      `<label><input type="checkbox" name="${key}" value="${i}"><span>${esc(value)}</span></label>`).join('');
-    return `<details data-filtre="${key}"><summary><span>${label}</span>${icon('asagi')}</summary>
-      <div class="gx-secimler" role="group" aria-label="${label}">${choices || '<p>Seçenek yok.</p>'}</div></details>`;
+    const choices = options[key].map((value, i) => `
+      <label><input type="checkbox" name="${key}" value="${i}">
+        <span data-filtre-ad>${esc(value)}</span><span data-filtre-sayi></span></label>`).join('');
+    return `<details data-filtre="${key}">
+      <summary aria-haspopup="dialog" aria-controls="gx-sec-${key}"><span>${label}</span>${icon('asagi')}</summary>
+      <dialog id="gx-sec-${key}" data-filtre-panel aria-labelledby="gx-sec-ad-${key}">
+        <div class="gx-filtre-ust">
+          <h3 id="gx-sec-ad-${key}">${label}</h3><span data-filtre-secili></span>
+          <button type="button" data-filtre-kapat autofocus>${icon('kapat')}Kapat</button>
+        </div>
+        <div class="gx-filtre-ara">${icon('ara')}
+          <input type="search" data-filtre-ara placeholder="${label} ara" aria-label="${label} ara" autocomplete="off">
+        </div>
+        <div class="gx-filtre-ozet"><span data-filtre-adet role="status"></span><span data-filtre-birim>Görev</span></div>
+        <div class="gx-secimler" role="group" aria-label="${label}">
+          ${choices}<p data-filtre-bos hidden></p>
+        </div>
+        <div class="gx-filtre-alt">
+          <button type="button" data-filtre-temizle aria-label="${label} seçimini temizle">Temizle</button>
+          <button type="button" data-filtre-goster></button>
+        </div>
+      </dialog></details>`;
   }).join('');
   return `<div class="gx-arac" role="search" aria-label="Görevleri filtrele">
     <label id="gx-arama">${icon('ara')}<input type="search" id="gorev-ara" placeholder="Görev ara" aria-label="Görev ara" aria-description="Görev adını veya kodunu yazın." autocomplete="off"></label>
@@ -106,26 +134,76 @@ function filterKeys() {
 function included(key, value) {
   return !state.selected[key]?.length || state.selected[key].includes(value);
 }
+function filterTasks(keys, words) {
+  const counts = Object.fromEntries(keys.map(key => [key, new Map()]));
+  visible = [];
+  for (const {task, text, fields} of filterRows.values()) {
+    if (!words.every(word => text.includes(word))) continue;
+    // Bir alanın sayacı, o alandaki seçimi dışarıda bırakır.
+    const missed = keys.filter(key => !included(key, fields[key]));
+    if (missed.length > 1) continue;
+    if (!missed.length) visible.push(task);
+    for (const key of missed.length ? missed : keys) {
+      const value = fields[key];
+      counts[key].set(value, (counts[key].get(value) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function searchChoices(group) {
+  const key = group.dataset.filtre;
+  const words = searchKey(group.querySelector('[data-filtre-ara]').value.trim()).split(/\s+/);
+  let shown = 0;
+  for (const box of group.querySelectorAll('input[type=checkbox]')) {
+    const name = options[key][box.value];
+    const unavailable = state.page === 'kuyruk' && !queueProducts.has(name) && !box.checked;
+    const row = box.closest('label');
+    row.hidden = unavailable || !words.every(word => searchKey(name).includes(word));
+    if (!row.hidden) shown++;
+  }
+  const total = group.querySelector('[data-filtre-adet]');
+  const label = `${formatFilterCount(shown)} seçenek`;
+  if (total.textContent !== label) total.textContent = label;
+  const empty = group.querySelector('[data-filtre-bos]');
+  empty.hidden = Boolean(shown);
+  empty.textContent = words[0] ? 'Aramanıza uyan seçenek yok.' : 'Seçenek yok.';
+}
+
 function applyFilters() {
   const fields = filterKeys();
   const queue = state.page === 'kuyruk';
   const words = queue ? [] : searchKey(state.query.trim()).split(/\s+/);
-  visible = tasks.filter(t => fields.every(k => included(k, values(t, k))) &&
-    words.every(word => index.get(t).includes(word)));
+  const counts = filterTasks(fields, words);
+  const total = queue ? [...queueProducts].filter(name => included('proje', name)).length : visible.length;
+  const result = `${formatFilterCount(total)} ${queue ? 'ürünü' : 'görevi'} göster`;
   const tags = [];
   for (const group of menu.querySelectorAll('[data-filtre]')) {
     const key = group.dataset.filtre;
     group.hidden = !fields.includes(key);
+    if (group.hidden) continue;
     const active = state.selected[key] || [];
     group.querySelector('summary span').textContent = filters[key] + (active.length ? ` (${active.length})` : '');
-    for (const box of group.querySelectorAll('input')) {
+    group.querySelector('[data-filtre-secili]').textContent = active.length ? `${formatFilterCount(active.length)} seçili` : 'Tümü';
+    group.querySelector('[data-filtre-temizle]').disabled = !active.length;
+    group.querySelector('[data-filtre-goster]').textContent = result;
+    group.querySelector('[data-filtre-birim]').hidden = queue;
+    for (const box of group.querySelectorAll('input[type=checkbox]')) {
       const name = options[key][box.value];
+      const amount = counts[key].get(name) || 0;
+      const badge = box.closest('label').querySelector('[data-filtre-sayi]');
       box.checked = active.includes(name);
-      if (!group.hidden && box.checked) {
+      box.disabled = !queue && !amount && !box.checked;
+      box.setAttribute('aria-label', name);
+      badge.hidden = queue;
+      badge.textContent = queue ? '' : formatFilterCount(amount);
+      box.setAttribute('aria-description', queue ? '' : `${badge.textContent} görev`);
+      if (box.checked) {
         const label = esc(`${filters[key]} ${name}`);
         tags.push(`<button type="button" data-kaldir="${key}" data-index="${box.value}" aria-label="${label} filtresini kaldır">${label}${icon('kapat')}</button>`);
       }
     }
+    searchChoices(group);
   }
   el('gx-arama').hidden = queue;
   el('gx-ac').hidden = queue;

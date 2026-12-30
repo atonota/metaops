@@ -29,6 +29,9 @@
   --gx-hareket: var(--sure-cekme) var(--egri);
   --gx-secim-boy: 22rem; --gx-donem: 15rem;
   --gx-filtre-ok: max(16px, 1rem); --gx-filtre-kat: 2;
+  --gx-filtre-panel: 32rem; --gx-filtre-menu: 22rem;
+  --gx-filtre-satir: max(var(--boy-dokunma), 2.75rem);
+  --gx-filtre-ust-kose: calc(var(--gx-kose) * 2); --gx-filtre-kayma: .75rem;
   --gx-ayrac-boy: clamp(18px, var(--gx-ikon), 20px); --gx-ayrac-opaklik: .33;
 }
 main:has(#gx) {
@@ -169,7 +172,6 @@ main:has(#gx) {
 }
 .gx-acik #gx-filtreler, .gx-tek-filtre #gx-filtreler { display: grid; }
 #gx-filtreler details {
-  --gx-filtre-sira: 0;
   background: transparent; box-shadow: none; margin: 0; min-width: 0;
 }
 #gx .gx-uyari > button { margin: var(--gx-aralik); }
@@ -194,10 +196,7 @@ main:has(#gx) {
 #gx #gx-ac[aria-expanded=true], #gx-filtreler details[open] > summary {
   color: var(--yuzey-kart); background-color: var(--gx-marka); --gx-odak: var(--gx-nane);
 }
-/* Dar görünümde açık seçenekler, başlıkları taşımadan satırın tamamına yayılır. */
 .gx-secimler {
-  width: calc(var(--gx-filtre-sutun) * (100% + var(--gx-aralik)) - var(--gx-aralik));
-  margin-inline-start: calc(-1 * var(--gx-filtre-sira) * (100% + var(--gx-aralik)));
   margin-block-start: var(--gx-aralik); padding: var(--gx-aralik);
   max-height: min(60dvh, var(--gx-secim-boy)); overflow: auto; overscroll-behavior: contain;
   color: var(--murekkep); background: var(--gx-bos); border-radius: var(--gx-kose);
@@ -207,6 +206,105 @@ main:has(#gx) {
   padding-inline: var(--gx-ic); cursor: pointer; border-radius: var(--gx-ic-kose); overflow-wrap: anywhere;
 }
 #gx .gx-secimler input { flex: none; width: var(--gx-ikon); height: var(--gx-ikon); min-height: 0; accent-color: var(--gx-aktif); }
+
+/* Başlıklar yerinde kalır. Yalnız seçenek listesi kayar. */
+[data-filtre] [data-filtre-panel] {
+  container: gx-secim / inline-size;
+  position: fixed; inset: auto 0 var(--gx-filtre-taban, 0); margin: 0 auto;
+  width: 100%; max-width: min(100%, var(--gx-filtre-panel));
+  max-height: min(var(--pencere-yukseklik), calc(var(--gx-filtre-yukseklik, 100dvh) - max(var(--bosluk-1), env(safe-area-inset-top))));
+  border: 0; border-radius: var(--gx-filtre-ust-kose) var(--gx-filtre-ust-kose) 0 0;
+  background-color: var(--yuzey-kart); color: var(--murekkep); box-shadow: var(--gx-golge);
+  padding: var(--bosluk-1) max(var(--gx-ic), env(safe-area-inset-right))
+    max(var(--gx-ic), env(safe-area-inset-bottom)) max(var(--gx-ic), env(safe-area-inset-left));
+  flex-direction: column; gap: var(--bosluk-1); overflow: auto; overscroll-behavior: contain;
+  line-height: var(--gx-satir); opacity: 0; transform: translateY(var(--gx-filtre-kayma));
+  transition: opacity var(--gx-hareket), transform var(--gx-hareket);
+}
+[data-filtre] [data-filtre-panel]::backdrop {
+  background: var(--perde); opacity: 0; transition: opacity var(--gx-hareket);
+}
+[data-filtre] [data-filtre-panel][open] { display: flex; opacity: 1; transform: none; }
+[data-filtre] [data-filtre-panel][open]::backdrop { opacity: 1; }
+[data-filtre] [data-filtre-panel]:not([open]), [data-filtre] [data-filtre-panel]:not([open])::backdrop {
+  pointer-events: none;
+}
+@supports (transition-behavior: allow-discrete) {
+  [data-filtre]::details-content { transition: content-visibility allow-discrete var(--gx-hareket); }
+  [data-filtre] [data-filtre-panel], [data-filtre] [data-filtre-panel]::backdrop {
+    transition: opacity var(--gx-hareket), transform var(--gx-hareket),
+      display allow-discrete var(--gx-hareket), overlay allow-discrete var(--gx-hareket);
+  }
+  @starting-style {
+    [data-filtre] [data-filtre-panel][open] { opacity: 0; transform: translateY(var(--gx-filtre-kayma)); }
+    [data-filtre] [data-filtre-panel][open]::backdrop { opacity: 0; }
+  }
+}
+[data-filtre] :is(.gx-filtre-ust, .gx-filtre-ara, .gx-filtre-ozet, .gx-filtre-alt) {
+  flex: none; display: flex; align-items: center; gap: var(--bosluk-1); flex-wrap: wrap;
+}
+#gx [data-filtre] .gx-filtre-ust h3 { margin: 0; font-size: var(--boy-alt); color: var(--gx-marka); }
+[data-filtre] [data-filtre-secili] {
+  font-size: var(--gx-yazi); color: var(--soluk); font-weight: var(--gx-kalin);
+}
+[data-filtre]:has(:checked) [data-filtre-secili] {
+  color: var(--gx-aktif); background: var(--pastel-gok); padding: var(--gx-aralik) var(--bosluk-1);
+  border-radius: var(--gx-ic-kose);
+}
+#gx [data-filtre] [data-filtre-kapat] {
+  margin-inline-start: auto; color: var(--gx-marka); padding-inline: var(--bosluk-1);
+  font-size: var(--gx-yazi); gap: var(--gx-aralik);
+}
+[data-filtre] .gx-filtre-ara {
+  flex-wrap: nowrap; padding-inline: var(--gx-ic); border-radius: var(--gx-kose);
+  color: var(--soluk); background-color: var(--gx-ikincil);
+}
+#gx [data-filtre] [data-filtre-ara] {
+  flex: 1; width: 100%; color: var(--murekkep); padding: 0; font-size: var(--boy-govde);
+}
+#gx [data-filtre] [data-filtre-ara]::placeholder { color: var(--soluk); opacity: 1; }
+[data-filtre] .gx-filtre-ozet {
+  justify-content: space-between; margin-top: var(--gx-aralik); padding-inline: var(--gx-ic);
+  color: var(--soluk); font-size: var(--gx-yazi); font-weight: var(--gx-kalin);
+}
+[data-filtre] .gx-secimler {
+  margin: 0; padding: 0; background: transparent; max-height: none;
+  height: calc(var(--gx-filtre-satir) * clamp(1, var(--gx-filtre-adet), 6)); min-height: var(--gx-filtre-satir);
+}
+[data-filtre] .gx-secimler label {
+  min-height: var(--gx-filtre-satir); padding-block: var(--gx-aralik); border-radius: var(--gx-kose);
+}
+[data-filtre] [data-filtre-sayi] {
+  flex: none; white-space: nowrap;
+  margin-inline-start: auto; color: var(--soluk); font-weight: var(--gx-vurgu); font-size: var(--gx-yazi);
+}
+[data-filtre] label:has(:checked) [data-filtre-sayi] { color: var(--gx-aktif); }
+[data-filtre] .gx-secimler label:has(:disabled) { color: var(--soluk); cursor: default; }
+[data-filtre] [data-filtre-bos] { color: var(--soluk); margin: var(--gx-ic); }
+#gx [data-filtre] input[type=checkbox] {
+  appearance: none; display: grid; place-items: center; cursor: inherit;
+  border: var(--gx-cizgi); border-color: var(--soluk); border-radius: var(--gx-ic-kose);
+  background-color: var(--yuzey-kart);
+  transition: background-color var(--gx-hareket), border-color var(--gx-hareket);
+}
+#gx [data-filtre] input[type=checkbox]:checked { border-color: var(--gx-aktif); background-color: var(--gx-aktif); }
+#gx [data-filtre] input[type=checkbox]:disabled { background-color: var(--gx-ikincil); border-color: var(--cizgi); }
+#gx [data-filtre] input[type=checkbox]::before {
+  content: ""; width: 80%; height: 80%; background: var(--yuzey-kart);
+  clip-path: polygon(0 48%, 14% 34%, 38% 59%, 86% 10%, 100% 24%, 38% 87%);
+  opacity: 0; transition: opacity var(--gx-hareket);
+}
+#gx [data-filtre] input[type=checkbox]:checked::before { opacity: 1; }
+@media (forced-colors: active) {
+  #gx [data-filtre] input[type=checkbox] { appearance: auto; }
+  #gx [data-filtre] input[type=checkbox]::before { content: none; }
+}
+[data-filtre] .gx-filtre-alt { padding-top: var(--bosluk-1); border-top: var(--gx-cizgi); }
+#gx [data-filtre] [data-filtre-temizle] { flex: 1 0 auto; color: var(--gx-marka); }
+#gx [data-filtre] [data-filtre-goster] {
+  flex: 2 1 auto; color: var(--yuzey-kart); background-color: var(--gx-marka);
+  --gx-odak: var(--gx-nane); font-weight: var(--gx-vurgu);
+}
 #gx-secili { margin-top: var(--bosluk-1); }
 #gx #gx-etiketler button { overflow-wrap: anywhere; background-color: var(--pastel-gok); color: var(--gx-marka); font-size: var(--gx-yazi); }
 #gx #gx-temizle { padding-inline: var(--bosluk-1); color: var(--gx-aktif); text-decoration: underline; }
