@@ -67,7 +67,7 @@ for (const task of tasks) {
 const options = Object.fromEntries(Object.keys(filters).map(key => [
   key, [...new Set(Array.from(filterRows.values(), row => row.fields[key]))].sort(tr.compare)
 ]));
-const formatFilterCount = new Intl.NumberFormat('tr-TR').format;
+const formatFilterCount = new Intl.NumberFormat('tr-TR', {useGrouping: false}).format;
 const queueProducts = new Set(data.urunler || options.proje);
 options.proje = [...new Set([...options.proje, ...queueProducts])].sort(tr.compare);
 let state = {
@@ -122,7 +122,12 @@ function filterMenu() {
         <div class="gx-filtre-ara">${icon('ara')}
           <input type="search" data-filtre-ara placeholder="${label} ara" aria-label="${label} ara" autocomplete="off">
         </div>
-        <div class="gx-filtre-ozet"><span data-filtre-adet role="status"></span><span data-filtre-birim>Görev</span></div>
+        <div class="gx-filtre-ozet">
+          <span data-filtre-adet role="status"></span>
+          <span data-filtre-aralik aria-hidden="true"><span></span></span>
+          <span class="gx-filtre-yon" aria-hidden="true">${icon('artan')}${icon('azalan')}</span>
+          <span data-filtre-birim>Görev</span>
+        </div>
         <div class="gx-secimler" role="group" aria-label="${label}">
           ${choices}<p data-filtre-bos hidden></p>
         </div>
@@ -180,6 +185,7 @@ function searchChoices(group) {
   const empty = group.querySelector('[data-filtre-bos]');
   empty.hidden = Boolean(shown);
   empty.textContent = words[0] ? 'Aramanıza uyan seçenek yok.' : 'Seçenek yok.';
+  if (group.open) updateChoiceRange(group.querySelector('.gx-secimler'));
 }
 
 function applyFilters() {

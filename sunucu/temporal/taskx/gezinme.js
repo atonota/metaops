@@ -102,19 +102,80 @@ function positionFilter() {
   if (panel.contains(focus)) focus.focus({preventScroll: true});
 }
 
+function updateChoiceRange(list) {
+  const group = list.closest('[data-filtre][open]');
+  if (!group) return;
+  const rows = list.querySelectorAll('label:not([hidden])');
+  const count = rows.length;
+  const limit = list.scrollHeight - list.clientHeight;
+  // Tarayıcı kaydırma konumunu kesirli, yükseklikleri tam piksel olarak verebilir.
+  const tolerance = Math.min(1, limit / 2);
+  const up = count > 0 && limit > 0 && list.scrollTop > tolerance;
+  const down = count > 0 && limit > 0 && list.scrollTop < limit - tolerance;
+  const label = group.querySelector('[data-filtre-aralik]');
+  const compact = getComputedStyle(label).getPropertyValue('--gx-filtre-kisa').trim() === '1';
+  let text = compact ? `Tümü (${count})` : `${count} seçeneğin tümü`;
+  if (count < 2) text = `${count} seçenek`;
+  let sample = '';
+  if (up || down) {
+    const {top, bottom} = list.getBoundingClientRect();
+    let first = 0, last = 0, partial = 0;
+    for (const [i, row] of rows.entries()) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom <= top) continue;
+      if (box.top >= bottom) break;
+      // Çok kısa ekranda tek bir satır bile bütünüyle sığmayabilir.
+      if (!partial) partial = i + 1;
+      if (box.top < top - 0.5 || box.bottom > bottom + 0.5) continue;
+      if (!first) first = i + 1;
+      last = i + 1;
+    }
+    const range = first === last ? first || partial : `${first}–${last}`;
+    const describe = value => compact ? `${value} / ${count}` : `${count} seçenekten ${value}`;
+    text = describe(range);
+    // En uzun aralığa yer ayır. Sayaç değişince liste yeniden boyutlanmasın.
+    sample = describe(`${count}–${count}`);
+  }
+  list.toggleAttribute('data-yukari', up);
+  list.toggleAttribute('data-asagi', down);
+  // Ekran okuyucuya yalnız arama sonuçlarının sayısı bildirilir.
+  if (label.dataset.aralikOrnegi !== sample) label.dataset.aralikOrnegi = sample;
+  if (label.textContent !== text) label.firstElementChild.textContent = text;
+}
+
+let choiceFrame = null;
+const choiceSizes = new ResizeObserver(([entry]) => {
+  if (choiceFrame !== null) return;
+  const list = entry.target.closest('.gx-secimler');
+  if (!list) return;
+  choiceFrame = requestAnimationFrame(() => {
+    choiceFrame = null;
+    updateChoiceRange(list);
+  });
+});
+
 function openFilter(group) {
   if (state.page !== 'kuyruk') setFilterPanel(true);
   group.querySelector('summary').focus({preventScroll: true});
   group.querySelector('[data-filtre-ara]').value = '';
   searchChoices(group);
-  group.style.setProperty('--gx-filtre-adet', group.querySelectorAll('label:not([hidden])').length);
   group.open = true;
   positionFilter();
-  group.querySelector('.gx-secimler').scrollTop = 0;
+  const list = group.querySelector('.gx-secimler');
+  list.scrollTop = 0;
+  choiceSizes.observe(list);
+  for (const row of list.querySelectorAll('label')) choiceSizes.observe(row);
+  updateChoiceRange(list);
 }
 
 function closeFilter(group, results = false, restoreFocus = true) {
   const collapse = results && state.page !== 'kuyruk' && filterSheet();
+  choiceSizes.disconnect();
+  if (choiceFrame !== null) cancelAnimationFrame(choiceFrame);
+  choiceFrame = null;
+  const list = group.querySelector('.gx-secimler');
+  list.removeAttribute('data-yukari');
+  list.removeAttribute('data-asagi');
   group.querySelector('[data-filtre-panel]').close();
   group.open = false;
   if (collapse) setFilterPanel(false);
@@ -322,9 +383,12 @@ menu.addEventListener('cancel', event => {
 menu.addEventListener('input', event => {
   if (!event.target.matches('[data-filtre-ara]')) return;
   const group = event.target.closest('[data-filtre]');
-  searchChoices(group);
   group.querySelector('.gx-secimler').scrollTop = 0;
+  searchChoices(group);
 });
+menu.addEventListener('scroll', event => {
+  if (event.target.matches('.gx-secimler')) updateChoiceRange(event.target);
+}, true);
 new ResizeObserver(positionFilter).observe(el('gx-filtreler'));
 window.visualViewport?.addEventListener('resize', positionFilter);
 window.visualViewport?.addEventListener('scroll', positionFilter);

@@ -31,6 +31,7 @@
   --gx-filtre-ok: max(16px, 1rem); --gx-filtre-kat: 2;
   --gx-filtre-panel: 32rem; --gx-filtre-menu: 22rem;
   --gx-filtre-satir: max(var(--boy-dokunma), 2.75rem);
+  --gx-filtre-liste: calc(6.5 * var(--gx-filtre-satir));
   --gx-filtre-ust-kose: calc(var(--gx-kose) * 2); --gx-filtre-kayma: .75rem;
   --gx-ayrac-boy: clamp(18px, var(--gx-ikon), 20px); --gx-ayrac-opaklik: .33;
   --gx-sira-vurgu: 2.5; --gx-sira-uzaklik: .2em;
@@ -168,7 +169,7 @@ main:has(#gx) {
 #gx #gx-ac, #gx-filtreler summary { color: var(--gx-marka); }
 #gx-filtreler {
   --gx-filtre-sutun: 1;
-  display: none; width: 100%; order: 1; align-items: start; gap: var(--gx-aralik);
+  display: none; width: 100%; order: 1; align-items: start; gap: var(--gx-aralik) 0;
   grid-template-columns: repeat(var(--gx-filtre-sutun), minmax(0, 1fr));
 }
 .gx-acik #gx-filtreler, .gx-tek-filtre #gx-filtreler { display: grid; }
@@ -184,12 +185,20 @@ main:has(#gx) {
 #gx summary .gx-ikon { transition: transform var(--gx-hareket); }
 #gx details[open] > summary .gx-ikon { transform: rotate(180deg); }
 #gx-filtreler summary { position: relative; padding-inline: var(--bosluk-1); gap: var(--gx-aralik); }
-#gx-menu:not(.gx-tek-filtre) #gx-filtreler summary::before {
-  content: var(--gx-filtre-ayrac, none); position: absolute; pointer-events: none;
-  inset-inline-start: calc((var(--gx-aralik) + var(--gx-ince)) / -2);
+/* Ortak çizgiyi açık düğme, sonra fare altındaki düğme, yoksa sağdaki düğme taşır. */
+#gx-filtreler summary::before, #gx-filtreler summary::after {
+  position: absolute; pointer-events: none;
   inset-block: 0; margin-block: auto; width: var(--gx-ince); height: var(--gx-ayrac-boy);
-  background-color: var(--gx-marka); opacity: var(--gx-ayrac-opaklik);
+  background-color: currentColor; opacity: var(--gx-ayrac-opaklik);
 }
+#gx-menu:not(.gx-tek-filtre) #gx-filtreler summary::before {
+  content: var(--gx-filtre-ayrac, none); inset-inline-start: 0;
+}
+#gx-menu:not(.gx-tek-filtre) #gx-filtreler summary::after {
+  content: var(--gx-filtre-sag-cizgi, none); inset-inline-end: 0;
+}
+#gx-filtreler details[open] > summary { --gx-filtre-sag-cizgi: var(--gx-filtre-sag-ayrac); }
+#gx-filtreler details[open] + details > summary { --gx-filtre-ayrac: none; }
 #gx-filtreler summary .gx-ikon { width: var(--gx-filtre-ok); height: var(--gx-filtre-ok); }
 #gx-filtreler details:has(:checked) > summary, #gx .gx-secimler label:has(:checked) {
   color: var(--gx-aktif); background-color: var(--pastel-gok);
@@ -265,12 +274,26 @@ main:has(#gx) {
 }
 #gx [data-filtre] [data-filtre-ara]::placeholder { color: var(--soluk); opacity: 1; }
 [data-filtre] .gx-filtre-ozet {
-  justify-content: space-between; margin-top: var(--gx-aralik); padding-inline: var(--gx-ic);
+  flex-wrap: nowrap; margin-top: var(--gx-aralik); padding-inline: var(--gx-ic);
   color: var(--soluk); font-size: var(--gx-yazi); font-weight: var(--gx-kalin);
 }
+[data-filtre] [data-filtre-adet] {
+  position: absolute; clip-path: inset(50%);
+}
+[data-filtre] [data-filtre-aralik] { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+[data-filtre-aralik] > span, [data-filtre-aralik]::before { grid-area: 1 / 1; }
+[data-filtre-aralik]::before { content: attr(data-aralik-ornegi); visibility: hidden; }
+@container gx-secim (width < 17rem) {
+  [data-filtre-aralik] { --gx-filtre-kisa: 1; }
+}
+[data-filtre] [data-filtre-birim] { flex: none; margin-inline-start: auto; }
+[data-filtre] .gx-filtre-yon { display: flex; color: var(--gx-aktif); }
+[data-filtre] .gx-filtre-yon .gx-ikon { opacity: 0; transition: opacity var(--gx-hareket); }
+.gx-filtre-ozet:has(+ [data-yukari]) .gx-filtre-yon .gx-ikon:first-child,
+.gx-filtre-ozet:has(+ [data-asagi]) .gx-filtre-yon .gx-ikon:last-child { opacity: 1; }
 [data-filtre] .gx-secimler {
-  margin: 0; padding: 0; background: transparent; max-height: none;
-  height: calc(var(--gx-filtre-satir) * clamp(1, var(--gx-filtre-adet), 6)); min-height: var(--gx-filtre-satir);
+  margin: 0; padding: 0; background: transparent;
+  min-height: var(--gx-filtre-satir); max-height: var(--gx-filtre-liste);
 }
 [data-filtre] .gx-secimler label {
   min-height: var(--gx-filtre-satir); padding-block: var(--gx-aralik); border-radius: var(--gx-kose);
