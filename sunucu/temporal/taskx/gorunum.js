@@ -130,6 +130,7 @@ function filterMenu() {
   }).join('');
   return `<div class="gx-arac" role="search" aria-label="Görevleri filtrele">
     <label id="gx-arama">${icon('ara')}<input type="search" id="gorev-ara" placeholder="Görev ara" aria-label="Görev ara" aria-description="Görev adını veya kodunu yazın." autocomplete="off"></label>
+    <span id="gx-arama-sonucu" role="status" aria-atomic="true"></span>
     <button type="button" id="gx-ac" aria-expanded="false">${icon('filtre')}Filtreler</button>
     <div id="gx-filtreler">${groups}</div><span id="gx-adet" role="status"></span></div>
     <div id="gx-secili" hidden><div id="gx-etiketler"></div>

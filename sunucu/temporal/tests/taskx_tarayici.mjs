@@ -913,10 +913,19 @@ export async function kanbanFilters(page, url, save = async () => {}) {
   assert.equal(await cards.count(), 0);
   assert.match(await lane.innerText(), /Filtreler/);
   assert.match(await lane.innerText(), /Kanban.*Sırada/s);
+  const status = el('#gx-arama-sonucu[role=status][aria-atomic=true]');
+  assert.equal(await status.count(), 1);
+  assert.match(await status.ariaSnapshot(), /Sırada/);
+  assert.ok(await search.evaluate(s => s === document.activeElement));
   assert.ok(await el('#gx-pano-durum').isHidden());
   await save('other-column');
+  await search.fill('ZZZ-no-task-21878348');
+  assert.equal(await status.textContent(), '');
+  assert.match(await el('#gx-bilgi').innerText(), /Filtrelere uyan görev yok/);
+  await search.fill(before);
   await press(button);
   await el('[data-pano=sirada]').waitFor();
+  assert.equal(await status.textContent(), '');
   assert.doesNotMatch(await lane.innerText(), /Filtreler/);
   await press(el('[data-pano=sirada]'));
   assert.equal(await first.getAttribute('data-gorev'), before);
@@ -925,6 +934,7 @@ export async function kanbanFilters(page, url, save = async () => {}) {
   await search.fill(code);
   await verify(false);
   assert.equal(parameter('search'), code);
+  assert.match(await status.ariaSnapshot(), /Bitti/);
   assert.equal(await first.getAttribute('data-gorev'), code);
   assert.ok(await el('#gx-secili').isHidden());
   await save('search');

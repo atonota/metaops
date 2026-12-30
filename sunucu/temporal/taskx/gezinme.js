@@ -53,6 +53,7 @@ function render(revealDay = '') {
     if (visible.length) controls.push('gx-pano-aciklama', 'gx-pano-durum');
   }
   el('gx-ac').setAttribute('aria-controls', controls.join(' '));
+  syncSearchResult();
   syncDetails(panel, true);
   if (tablePage(state) && !panel.querySelector('.gx-tablo')) delete state.offsets[state.page];
   if (state.page === 'kanban' && !visible.length) state.laneLimits = {};
@@ -108,9 +109,20 @@ function changeFilter(key, name, active) {
   else picked.delete(name);
   update({selected: {...state.selected, [key]: [...picked]}});
 }
+function syncSearchResult() {
+  const status = el('gx-arama-sonucu');
+  let text = '';
+  if (state.page === 'kanban' && boardSearchResult && !menu.classList.contains('gx-acik')) {
+    // Beş sütun görünüyorsa görevler zaten ekranda. Genişlik eşiğini CSS belirler.
+    const other = el('gx-kanban').querySelector('.gx-sutun:not(.gx-etkin)');
+    if (other && getComputedStyle(other).display === 'none') text = boardSearchResult;
+  }
+  if (status.textContent !== text) status.textContent = text;
+}
 function setFilterPanel(open) {
   menu.classList.toggle('gx-acik', open);
   el('gx-ac').setAttribute('aria-expanded', String(open));
+  if (!restoring && state.page === 'kanban') syncSearchResult();
 }
 function filterSheet() {
   return getComputedStyle(el('gx-filtreler')).display !== 'flex';
@@ -531,6 +543,7 @@ menu.addEventListener('scroll', event => {
   if (event.target.matches('.gx-secimler')) updateChoiceRange(event.target);
 }, true);
 new ResizeObserver(positionFilter).observe(el('gx-filtreler'));
+new ResizeObserver(syncSearchResult).observe(el('gx-kanban'));
 window.visualViewport?.addEventListener('resize', positionFilter);
 window.visualViewport?.addEventListener('scroll', positionFilter);
 menu.addEventListener('change', event => {

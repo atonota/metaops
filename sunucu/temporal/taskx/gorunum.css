@@ -275,7 +275,7 @@ main:has(#gx) {
   flex-wrap: nowrap; margin-top: var(--gx-aralik); padding-inline: var(--gx-ic);
   color: var(--soluk); font-size: var(--gx-yazi); font-weight: var(--gx-kalin);
 }
-[data-filtre] [data-filtre-adet] {
+#gx-arama-sonucu, [data-filtre] [data-filtre-adet] {
   position: absolute; clip-path: inset(50%);
 }
 [data-filtre] [data-filtre-aralik] { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }

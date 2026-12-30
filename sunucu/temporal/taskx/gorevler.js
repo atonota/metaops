@@ -166,7 +166,9 @@ function attentionLabel(rows) {
 }
 
 let boardRows;
+let boardSearchResult = '';
 function board() {
+  boardSearchResult = '';
   const back = state.fromOverview
     ? `<button type="button" data-ilgi-don>${icon('once')}Genel bakışa dön</button>` : '';
   const heading = `<div class="gx-pano-baslik"><h2 id="gx-pano-ad">Kanban</h2>${back}</div>`;
@@ -177,6 +179,11 @@ function board() {
   cols.engel = attentionLabel(groups.engel);
   boardRows = groups;
   const populated = Object.keys(cols).filter(key => groups[key].length);
+  if (state.query.trim()) {
+    const total = populated.length > 1 ? `Toplam ${visible.length} görev bulundu. ` : '';
+    boardSearchResult = total + populated.map(key =>
+      `“${cols[key]}” sütununda ${groups[key].length} görev bulundu.`).join(' ');
+  }
   const current = Object.hasOwn(cols, state.lane) ? state.lane : populated[0] || 'sirada';
   const choices = Object.entries(cols).map(([key, label]) =>
     `<button type="button" data-pano="${key}" aria-pressed="${current === key}" aria-controls="gx-sutun-${key}">
