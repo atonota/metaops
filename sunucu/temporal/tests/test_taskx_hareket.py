@@ -35,9 +35,15 @@ class Gorunum(unittest.TestCase):
         for transition in transitions:
             for item in transition.split(","):
                 self.assertTrue(item.strip().endswith("var(--gx-hareket)"), item)
+        self.assertNotRegex(css, r"box-shadow\s*:[^;}]*\binset\b")
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if ":focus" in selector:
+                self.assertNotRegex(body, r"box-shadow\s*:(?!\s*none\b)")
+            edge = r"\bborder-(?:top|bottom|left|right|inline|block)(?:-[\w-]+)?"
+            for value in re.findall(edge + r"\s*:\s*([^;}]+)", body):
+                self.assertEqual(value.strip(), "var(--gx-cizgi)", selector)
         self.assertRegex(
-            css,
-            r"\[data-klavye\][^{]*:focus-visible\s*\{\s*box-shadow: inset 0 calc\(-1",
+            css, r"\[data-klavye\][^{]*:focus-visible[^{]*\{[^}]*linear-gradient\("
         )
         self.assertRegex(
             css, r"forced-colors: active\)[^{]*\{[^}]*outline: 2px solid CanvasText"

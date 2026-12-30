@@ -548,16 +548,34 @@ export async function denetle(page, kaydet = async () => {}) {
     const css = getComputedStyle(active);
     return {
       id: active.id, outline: css.outlineStyle, shadow: css.boxShadow,
+      image: css.backgroundImage, repeat: css.backgroundRepeat, size: css.backgroundSize,
+      position: css.backgroundPosition, radius: parseFloat(css.borderBottomLeftRadius),
       curve: css.transitionTimingFunction, duration: parseFloat(css.transitionDuration),
       reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
   });
   assert.equal(odak.id, 'sekme-kanban');
   assert.equal(odak.outline, 'none');
-  assert.match(odak.shadow, /inset/);
+  assert.equal(odak.shadow, 'none');
+  assert.match(odak.image, /linear-gradient/);
+  assert.equal(odak.repeat, 'no-repeat');
+  const pad = odak.size.match(/100% - ([1-9][\d.]*)px\) 3px/);
+  assert.ok(pad && Number(pad[1]) >= odak.radius * 2);
+  assert.match(odak.position, /100% - [1-9][\d.]*px/);
   assert.match(odak.curve, /cubic-bezier\(0\.65, 0, 0\.35, 1\)/);
   assert.ok(odak.reduced ? odak.duration <= .001 : odak.duration > 0);
   await gorunum('odak');
+  const focusedCard = loc('#gx-kanban .gx-kayit:visible').first();
+  await focusedCard.press('Enter');
+  await loc('#gx-ayrinti:visible').waitFor();
+  await page.keyboard.press('Escape');
+  await loc('#gx-ayrinti').waitFor({state: 'hidden'});
+  assert.ok(await focusedCard.evaluate(e => {
+    const css = getComputedStyle(e);
+    return document.activeElement === e && css.outlineStyle === 'none' &&
+      css.boxShadow === 'none' && css.backgroundImage.includes('linear-gradient');
+  }));
+  await gorunum('kart-odak');
   const refresh = loc('#yenileme');
   await refresh.focus();
   await page.keyboard.press('Space');
@@ -566,7 +584,8 @@ export async function denetle(page, kaydet = async () => {}) {
     await Promise.allSettled(b.getAnimations().map(a => a.finished));
     const css = getComputedStyle(b);
     const focus = css.getPropertyValue('--gx-odak').trim();
-    return css.boxShadow.includes('inset') && focus === css.getPropertyValue('--gx-marka').trim();
+    return css.boxShadow === 'none' && css.outlineStyle === 'none' && css.backgroundImage.includes('linear-gradient')
+      && focus === css.getPropertyValue('--gx-marka').trim();
   }));
   await page.keyboard.press('Space');
   assert.equal(await refresh.getAttribute('aria-pressed'), 'false');

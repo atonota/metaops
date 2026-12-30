@@ -24,6 +24,7 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Dar ekranda günleri alt alta gösterin. Sayı sütunlarını hizalayın.
 - Kartın üzerine gelince zemini ve açma işaretini vurgulayın.
 - Kartın soluna renkli çizgi veya iç gölge eklemeyin.
+- Odak çizgisini kutunun kenarından ve yuvarlak köşelerinden ayırın.
 - Dar ekranda ayın başındaki boş günlere erişimi koruyun.
 - Yedi sütunlu takvimde boş günün bilgisini ekran okuyucuya verin.
 - Ayrıntı penceresini fareyle kapatınca otomatik yenilemeyi sürdürün.

@@ -29,15 +29,6 @@
 #gx .gx-sayfalar button { padding-inline: var(--bosluk-1); }
 .gx-sayfalar span { text-align: center; flex: 1 0 var(--gx-alan); }
 .gx-tablo { min-width: 0; width: 100%; border-radius: var(--gx-kose); }
-@media (forced-colors: none) {
-  [data-klavye] #gx .gx-tablo:focus-visible {
-    box-shadow: none; position: relative;
-  }
-  [data-klavye] #gx .gx-tablo:focus-visible::before {
-    content: ""; position: absolute; inset: 0 0 auto; height: var(--gx-isaret);
-    background: var(--gx-odak); pointer-events: none;
-  }
-}
 .gx-tablo table, .gx-tablo th, .gx-tablo td { display: block; min-width: 0; }
 .gx-tablo thead { display: none; }
 .gx-liste-baslik:has([aria-expanded=true]) + .gx-tablo thead,
@@ -115,10 +106,10 @@
 }
 #gx-ayrinti-kod { min-width: 0; font-size: var(--boy-alt); color: var(--gx-nane); font-weight: var(--gx-vurgu); }
 #gx #gx-ayrinti-kapat {
-  flex: none; gap: var(--gx-aralik); background: var(--gx-marka-ic); color: var(--yuzey-kart);
+  flex: none; gap: var(--gx-aralik); background-color: var(--gx-marka-ic); color: var(--yuzey-kart);
   padding-inline: var(--bosluk-1); font-size: var(--gx-yazi);
 }
-#gx #gx-ayrinti-kapat:hover { background: var(--gx-aktif); }
+#gx #gx-ayrinti-kapat:hover { background-color: var(--gx-aktif); }
 .gx-ayrinti-govde {
   overflow-y: auto; overscroll-behavior: contain;
   padding-block: var(--bosluk-2) calc(var(--bosluk-3) + env(safe-area-inset-bottom));
