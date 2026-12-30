@@ -3,6 +3,136 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
+// sRGB luminance of opaque surfaces and foregrounds reported by the browser.
+function contrast(a, b) {
+  function luminance(rgb) {
+    assert.match(rgb, /^rgb\(/);
+    const [r,g,b] = rgb.match(/[\d.]+/g).map(Number).map(n => n / 255)
+      .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  }
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+}
+
+export async function checkColumns(page) {
+  const lanes = await page.locator('#gx-kanban [data-grup]:visible').evaluateAll(columns =>
+    columns.map(column => {
+      const title = column.querySelector('h3');
+      const badge = title.querySelector('span:last-child');
+      const card = column.querySelector('.gx-kayit');
+      const box = title.getBoundingClientRect();
+      return {
+        title: title.textContent.trim(), top: box.top, size: parseFloat(getComputedStyle(title).fontSize),
+        badge: getComputedStyle(badge).backgroundColor, ink: getComputedStyle(badge).color,
+        surface: getComputedStyle(column).backgroundColor, heading: getComputedStyle(title).color,
+        above: !card || card.getBoundingClientRect().top >= box.bottom,
+        first: card ? Math.round(card.getBoundingClientRect().top) : null,
+      };
+    }));
+  assert.ok(lanes.length > 0 && lanes.every(l => l.above));
+  assert.equal(new Set(lanes.map(l => Math.round(l.top))).size, 1);
+  assert.ok(new Set(lanes.map(l => l.first).filter(x => x !== null)).size <= 1);
+  for (const lane of lanes) {
+    assert.ok(lane.size >= 17 && lane.surface.startsWith('rgb(') && lane.badge.startsWith('rgb('), JSON.stringify(lane));
+    assert.ok(contrast(lane.ink,lane.badge) >= 4.5, lane.title);
+    assert.ok(contrast(lane.heading,lane.surface) >= 4.5, lane.title);
+  }
+}
+
+export async function checkDividers(page) {
+  const filters = await page.locator('#gx-filtreler details:visible summary').evaluateAll(items =>
+    items.map(e => {
+      const rule = getComputedStyle(e, '::before');
+      return {
+        top: Math.round(e.getBoundingClientRect().top),
+        line: rule.content !== 'none' && rule.display !== 'none' && parseFloat(rule.height) > 0,
+        width: parseFloat(rule.width), opacity: Number(rule.opacity), interactive: rule.pointerEvents,
+      };
+    }));
+  assert.ok(filters.length);
+  for (const [index, item] of filters.entries()) {
+    const expected = index > 0 && filters[index - 1].top === item.top;
+    assert.equal(item.line, expected, JSON.stringify(filters));
+    if (!expected) continue;
+    assert.equal(item.width, 1);
+    assert.equal(item.opacity, .33);
+    assert.equal(item.interactive, 'none');
+  }
+}
+
+export async function vurgu(page, url, save = async () => {}) {
+  const loc = s => page.locator(s);
+  const rows = [];
+  for (const width of [320, 1366]) {
+    await page.setViewportSize({width, height: 880});
+    await page.goto(url);
+    await page.evaluate(() => document.fonts.ready);
+    if (width === 1366) {
+      const path = await loc('#gx-veri').evaluate(e => JSON.parse(e.textContent).genis);
+      await page.waitForFunction(href => [...document.styleSheets].some(s => s.href?.endsWith(href)), path);
+    }
+    await loc('#sekme-kanban').click();
+    assert.equal(await loc('#gx-kanban [data-grup]:visible').count(), width === 320 ? 1 : 5);
+    await checkColumns(page);
+    if (width === 320) await loc('#gx-ac').click();
+    const filters = loc('#gx-filtreler details:visible');
+    assert.equal(await filters.count(), 6);
+    await checkDividers(page);
+    const borders = await filters.evaluateAll(items => items.filter(item =>
+      [item,item.querySelector('summary')].some(e => {
+        const s = getComputedStyle(e);
+        return ['Top','Right','Bottom','Left'].every(side => parseFloat(s['border'+side+'Width']) > 0);
+      })).length);
+    await save(width, 'filtreler');
+    await loc('[data-filtre=proje] summary').click();
+    await save(width, 'acik');
+    await loc('[data-filtre=proje] summary').click();
+    if (width === 320) await loc('#gx-ac').click();
+    for (const [name, selector] of [['kanban','.gx-pano .gx-kayit'],['liste','.gx-tablo tbody tr'],['genel','[data-urun-listesi]']]) {
+      if (name !== 'kanban') await loc('#sekme-' + name).click();
+      const card = loc(selector + ':visible').first();
+      await card.scrollIntoViewIfNeeded();
+      const style = () => card.evaluate(async e => {
+        e.getBoundingClientRect();
+        const items = [e,...e.querySelectorAll('*')].filter(c =>
+          c.getClientRects().length && (c.matches('svg') ||
+            [...c.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
+        const read = () => ({bg:getComputedStyle(e).backgroundColor,
+          colors:items.map(c => getComputedStyle(c).color),height:e.getBoundingClientRect().height});
+        // Yazı ile zemin renk değiştirirken de birbirinden ayırt edilebilmeli.
+        const animations = e.getAnimations({subtree:true});
+        for (const a of animations) a.currentTime = a.effect.getComputedTiming().endTime / 2;
+        const middle = read();
+        await Promise.allSettled(animations.map(a => a.finished));
+        return {middle, end:read()};
+      });
+      const sample = async () => {
+        const {middle,end} = await style();
+        for (const color of middle.colors) {
+          assert.ok(contrast(color,middle.bg) >= 4.5, name + ' geçişi ' + color + ' ' + middle.bg);
+        }
+        return end;
+      };
+      await page.mouse.move(0,0);
+      const idle = await sample();
+      await card.hover();
+      const hover = await sample();
+      await save(width, name);
+      await page.mouse.move(0,0);
+      const after = await sample();
+      assert.deepEqual(after, idle);
+      assert.equal(hover.height, idle.height);
+      rows.push({width,name,borders,base:idle.bg,hover:hover.bg,change:contrast(idle.bg,hover.bg),
+        text:Math.min(...hover.colors.map(color => contrast(color,hover.bg)))});
+    }
+  }
+  for (const r of rows) {
+    assert.ok(r.change >= 3 && r.text >= 4.5 && r.borders === 0, JSON.stringify(rows));
+  }
+  return rows;
+}
+
 // Sınama için tarayıcı saatini ilerlet. Okuma açıkken sayfa değişmemeli.
 export async function yenileme(page, url) {
   await page.clock.install();
@@ -393,6 +523,7 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.equal(await loc('[data-filtre]').count(), 6);
   await tap('[data-filtre="proje"] summary');
   const secim = proje.locator('label').first();
+  await checkDividers(page);
   const ad = (await secim.innerText()).trim();
   await secim.click();
   await gorunum('filtre');
@@ -402,6 +533,7 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.equal(Number(await deger('kalan')), acik.length);
   await tap('#sekme-kanban');
   assert.equal(await etkin('kanban'), 'true');
+  await checkColumns(page);
   await gorunum('kanban');
   if (await loc('[data-pano="bitti"]').isVisible()) {
     await tap('[data-pano="bitti"]');
@@ -522,6 +654,7 @@ export async function denetle(page, kaydet = async () => {}) {
   await tap('#sekme-kuyruk');
   await loc('#gx-kuyruk[data-yuklendi="true"]').waitFor();
   await gorunum('kuyruk');
+  await checkDividers(page);
   const queueProjects = loc('#gx-kuyruk [data-urun]:visible');
   const totalProjects = await queueProjects.count();
   if (totalProjects > 1) {
@@ -620,6 +753,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const hybrid = await browser.newPage({hasTouch: true});
     await dagitim(hybrid, url);
     await hybrid.close();
+    const mouse = await browser.newPage();
+    await vurgu(mouse, url);
+    await mouse.close();
     const refresh = await browser.newPage({viewport:{width:320,height:760}});
     await yenileme(refresh, url);
     await refresh.close();

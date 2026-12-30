@@ -15,6 +15,10 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Diğer yazılar en az 14 piksel olsun.
 - Tablolar kendi alanında kayar. Sayfanın tamamı yana taşmamalı.
 - Filtrelerde ortak seçim alanını kullanın. Seçimler görünüm değişince korunsun.
+- Arama ve filtreleri birlikte gösterin. Her filtreye ayrı çerçeve eklemeyin.
+- Açık filtreyi ve seçilen değerleri görünür tutun.
+- Aynı satırdaki filtreler arasına yüzde 33 opaklıkta dikey çizgi koyun.
+- Tek filtrede ve satır başında çizgi göstermeyin.
 - Klavye odağını yalnız Tab veya Shift+Tab başlatsın. İşareti denetimin altında gösterin.
 - Yalnız zorunlu renk modunda klavye odağına çevre çizgisi ekleyin.
 - Geçişlerde iki yönde de `--gx-hareket` kullanın. Az hareket tercihini koruyun.
@@ -24,6 +28,10 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Dar ekranda günleri alt alta gösterin. Sayı sütunlarını hizalayın.
 - Kartın üzerine gelince zemini ve açma işaretini vurgulayın.
 - Kartın soluna renkli çizgi veya iç gölge eklemeyin.
+- Fare kartın üzerine gelince zeminle ilk rengi arasındaki karşıtlık en az 3:1 olsun.
+- Karttaki yazı ile zemin arasındaki karşıtlık en az 4,5:1 olsun.
+- Kanban başlığını ve görev sayısını kendi sütunundaki kartlarla gruplayın.
+- Sütun başlıklarını ve ilk kartları aynı hizada tutun.
 - Odak çizgisini kutunun kenarından ve yuvarlak köşelerinden ayırın.
 - Dar ekranda ayın başındaki boş günlere erişimi koruyun.
 - Yedi sütunlu takvimde boş günün bilgisini ekran okuyucuya verin.
