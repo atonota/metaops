@@ -17,6 +17,13 @@ import taskx
 
 
 class Dagitim(unittest.TestCase):
+    def test_task_controls_do_not_draw_a_decorative_side_stripe(self):
+        css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode()
+        for selector, styles in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if ".gx-kayit" in selector or ".gx-tablo tbody tr" in selector:
+                self.assertNotRegex(styles, r"border-(left|inline-start)(-width)?\s*:")
+                self.assertNotRegex(styles, r"inset\s+(?!0\s)\S+\s+0\b")
+
     def test_card_and_dialog_share_motion_and_layout_contract(self):
         css = taskx.GORUNUM_CSS + taskx.GENIS_CSS.decode()
         self.assertIn("grid-auto-rows: 1fr", css)

@@ -3,6 +3,44 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
+// Sınama için tarayıcı saatini ilerlet. Okuma açıkken sayfa değişmemeli.
+export async function yenileme(page, url) {
+  await page.clock.install();
+  await page.goto(url);
+  const nav = await page.evaluate(() => performance.timeOrigin);
+  const bekle = async () => {
+    await page.clock.fastForward(60000);
+    assert.equal(await page.evaluate(() => performance.timeOrigin), nav);
+  };
+  const pause = page.locator('#yenileme');
+  await pause.click();
+  await bekle();
+  await pause.click();
+  await page.locator('#gorev-ara').click();
+  await bekle();
+  await page.keyboard.press('Tab');
+  await bekle();
+  await page.locator('#gx-ac').click();
+  await bekle();
+  await page.locator('#gx-ac').click();
+  await page.locator('#sekme-liste').click();
+  await page.locator('#gx-liste .gx-sira-ac').click();
+  await bekle();
+  await page.locator('#gx-liste .gx-sira-ac').click();
+  await page.locator('#sekme-kanban').click();
+  const card = page.locator('#gx-kanban .gx-kayit:visible').first();
+  await card.click();
+  await bekle();
+  await page.locator('#gx-ayrinti-kapat').click();
+  await page.locator('#gx-ayrinti').waitFor({state: 'hidden'});
+  assert.ok(await card.evaluate(e => e === document.activeElement));
+  await Promise.all([
+    page.waitForEvent('load', {timeout: 10000}),
+    page.clock.fastForward(60000),
+  ]);
+  assert.equal(await page.locator('#sekme-kanban').getAttribute('aria-selected'), 'true');
+}
+
 export async function dagitim(page, url) {
   const traffic = [];
   page.on('request', req => traffic.push(new URL(req.url()).pathname));
@@ -117,6 +155,8 @@ export async function dagitim(page, url) {
 export async function simetri(page) {
   const sizes = await page.locator('.gx-gunler').evaluate(grid => {
     const days = [...grid.children].filter(d => d.getClientRects().length);
+    const folded = [...grid.querySelectorAll('[data-baslangic]')].filter(day =>
+      !day.getClientRects().length && day.classList.contains('gx-sessiz'));
     const rects = days.map(d => d.getBoundingClientRect());
     const range = values => values.length ? Math.max(...values) - Math.min(...values) : 0;
     const alignment = ['eklenen','biten','kalan'].map(key => range(days.flatMap((day,i) => {
@@ -126,12 +166,13 @@ export async function simetri(page) {
       return [b.x - rects[i].x];
     })));
     return {
-      count: days.length, heights: range(rects.map(r => r.height)),
+      count: days.length, folded: folded.length, heights: range(rects.map(r => r.height)),
       widths: range(rects.map(r => r.width)), offset: Math.max(...alignment),
       columns: rects.filter(r => Math.abs(r.top - rects[0].top) < 1).length,
     };
   });
-  assert.ok(sizes.count >= 7 && sizes.heights <= 1 && sizes.widths <= 1 && sizes.offset <= 1,
+  assert.ok(sizes.count > 0 && sizes.count + sizes.folded >= 7 &&
+    sizes.heights <= 1 && sizes.widths <= 1 && sizes.offset <= 1,
     'Takvim satırları eşit ve sayılar hizalı olmalı ' + JSON.stringify(sizes));
   assert.ok([1,7].includes(sizes.columns));
   return sizes;
@@ -172,7 +213,11 @@ export async function denetle(page, kaydet = async () => {}) {
       await page.mouse.move(0, 0);
       const idle = await style();
       await card.hover();
-      assert.notDeepEqual(await style(), idle);
+      const [background, shadow] = await style();
+      assert.notEqual(background, idle[0]);
+      assert.doesNotMatch(shadow, /inset/);
+      assert.equal(await card.evaluate(e => getComputedStyle(e).borderLeftWidth), '0px');
+      await gorunum('kart-vurgu');
     }
     if (view === 'liste') await card.press('Enter');
     else if (touch) await card.tap();
@@ -277,13 +322,50 @@ export async function denetle(page, kaydet = async () => {}) {
   const ay = await simetri(page);
   if (phone) assert.equal(ay.columns, 1);
   if (wideScreen && profile.rem === 16) assert.equal(ay.columns, 7);
-  if (await loc('[data-ilk]').count()) {
+  if (ay.columns === 7) {
+    assert.equal(await loc('.gx-gunler .gx-sessiz .gx-sifir:visible').count(), 0);
+    assert.ok(await loc('.gx-gunler .gx-sessiz .gx-gun-ac').evaluateAll(days =>
+      days.every(day => day.getClientRects().length && day.getAttribute('aria-label').includes('Görev yok'))));
+  }
+  const fold = loc('[data-bos-gunler]');
+  const initialBlank = await loc('.gx-gunler [data-gun]').evaluateAll(days =>
+    days.findIndex(day => !day.classList.contains('gx-sessiz')));
+  if (phone && initialBlank >= 3) assert.ok(await fold.isVisible());
+  if (await fold.isVisible()) {
+    const first = loc('.gx-gunler [data-gun]').first();
+    assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+    assert.equal(ay.folded, initialBlank);
+    assert.ok(await first.isHidden());
+    const icon = await fold.locator('.gx-ikon').elementHandle();
+    await tap('[data-bos-gunler]');
+    assert.ok(await first.isVisible());
+    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    assert.ok(await icon.evaluate(e => e.isConnected));
+    assert.equal((await simetri(page)).folded, 0);
+    await tap('[data-bos-gunler]');
+    assert.ok(await first.isHidden());
+    assert.ok(await fold.evaluate(b => b === document.activeElement));
+  } else if (wideScreen && profile.rem === 16) {
+    assert.ok(await loc('.gx-gunler [data-gun]').evaluateAll(days =>
+      days.length > 0 && days.every(day => day.getClientRects().length > 0)));
+  }
+  if (await loc('[data-ilk]').isVisible()) {
     const key = await loc('[data-ilk]').getAttribute('data-ilk');
     await tap('[data-ilk]');
     assert.ok(await loc('[data-gun="' + key + '"]').evaluate(el => {
       const r = el.getBoundingClientRect();
       return r.top < innerHeight && r.bottom > 0;
     }));
+  }
+  if (initialBlank >= 3) {
+    const lastSilent = loc('.gx-gunler [data-gun]').nth(initialBlank - 1);
+    const previous = await lastSilent.getAttribute('data-gun');
+    await loc('.gx-gunler [data-gun]:not(.gx-sessiz) .gx-gun-ac').first().click();
+    await tap('[data-adim="-1"]');
+    await tap('#gx-don');
+    assert.ok(await lastSilent.isVisible());
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.git), previous);
+    await tap('[data-adim="0"]');
   }
   await gununGruplari('ay');
   await tap('[data-adim="-1"]');
@@ -298,7 +380,11 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.equal(await loc('[data-mod="gun"]').getAttribute('aria-pressed'), 'true');
   await gorunum('gun');
   await tap('button[data-olcu="kalan"]');
-  if (await loc('button.gx-kayit:visible').count()) await ayrinti('gun');
+  if (await loc('button.gx-kayit:visible').count()) {
+    assert.ok(await loc('#gx-don').evaluate(b =>
+      b.getBoundingClientRect().top < document.querySelector('#gx-takvim .gx-kayit').getBoundingClientRect().top));
+    await ayrinti('gun');
+  }
   await tap('#gx-don');
   assert.equal(await loc('[data-mod="hafta"]').getAttribute('aria-pressed'), 'true');
   await tap('[data-mod="ay"]');
@@ -357,11 +443,29 @@ export async function denetle(page, kaydet = async () => {}) {
     if (lane) assert.equal(await cards.count(), expanded, 'Ek kartlar korunsun');
     await tap('#sekme-liste');
     assert.equal(await first.getAttribute('data-gorev'), code, 'İkinci sayfa korunsun');
+    await tap('#sekme-takvim');
+    await tap('#gx-bugun [data-olcu="kalan"]');
+    if (await loc('#gx-takvim .gx-kayit').count()) {
+      const sirala = '#gx-takvim .gx-sira-ac';
+      if (await loc(sirala).isVisible()) await tap(sirala);
+      await tap('#gx-takvim [data-sirala="eklenen"]');
+      assert.ok(await loc('#gx-takvim [aria-sort=ascending] [data-sirala="eklenen"]').count());
+    }
+    await tap('#gx-don');
+    await tap('#sekme-liste');
+    assert.ok(await loc('#gx-liste [aria-sort=ascending] [data-sirala="proje"]').count());
+    assert.equal(await first.getAttribute('data-gorev'), code, 'Günün sıralaması listeyi değiştirmemeli');
     await tap('#gx-liste [data-liste="-30"]');
   }
   const kod = alan.gorevler[0].kimlik;
   await loc('#gorev-ara').fill('arama-bulunamayacak-000000');
   assert.equal(await loc('#gx-liste tbody tr').count(), 0);
+  assert.ok(await loc('#gx-liste h2').first().isVisible());
+  await tap('#sekme-kanban');
+  assert.ok(await loc('#gx-kanban h2').first().isVisible());
+  assert.equal(await loc('#gx-kanban [data-gorev]').count(), 0);
+  await gorunum('sonuc-yok');
+  await tap('#sekme-liste');
   await loc('#gorev-ara').fill(kod);
   await loc('#gx-liste tbody tr').first().waitFor();
   await ayrinti('liste');
@@ -372,9 +476,65 @@ export async function denetle(page, kaydet = async () => {}) {
   await tap('#sekme-genel');
   await loc('#gx-genel[data-yuklendi="true"]').waitFor();
   await gorunum('genel');
+  const dikkat = loc('#gx-genel [data-ilgi]');
+  const expected = alan.gorevler.filter(t => !t.kapali && t.plane_durum !== 'Cancelled' &&
+    ['engelli', 'kapandi', 'bilinmiyor', 'gereksiz'].includes(t.durum));
+  assert.ok(await dikkat.isVisible());
+  assert.equal(Number(await dikkat.getAttribute('data-ilgi')), expected.length);
+  if (expected.length) {
+    await tap('#gx-genel [data-ilgi]');
+    assert.equal(await etkin('kanban'), 'true');
+    const column = loc('#gx-kanban [data-grup=engel]');
+    assert.ok(await column.isVisible());
+    assert.ok(await column.evaluate(e => e.contains(document.activeElement)));
+    const codes = await column.locator('[data-gorev]').evaluateAll(rows => rows.map(r => r.dataset.gorev));
+    assert.ok(codes.length && codes.every(code => expected.some(t => t.kimlik === code)));
+    await gorunum('ilgi');
+    const waiting = loc('[data-grup=sirada] .gx-kayit').first();
+    if (await loc('[data-pano=sirada]').isVisible() || await waiting.isVisible()) {
+      if (await loc('[data-pano=sirada]').isVisible()) await tap('[data-pano=sirada]');
+      else await waiting.focus();
+      await tap('#sekme-liste');
+      await page.goBack();
+      await loc('#gx-kanban:visible').waitFor();
+      assert.ok(await loc('[data-grup=sirada].gx-etkin').evaluate(e => e.contains(document.activeElement)));
+    }
+    await tap('[data-ilgi-don]');
+    await page.waitForFunction(() => document.activeElement.hasAttribute('data-ilgi'));
+    assert.equal(await etkin('genel'), 'true');
+    const focusProject = expected[0].proje;
+    if (!await proje.isVisible()) await tap('#gx-ac');
+    await tap('[data-filtre="proje"] summary');
+    await proje.getByText(focusProject, {exact:true}).click();
+    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] summary');
+    const filtered = expected.filter(t => t.proje === focusProject);
+    assert.equal(Number(await dikkat.getAttribute('data-ilgi')), filtered.length);
+    await tap('#gx-genel [data-ilgi]');
+    assert.ok(await column.isVisible());
+    const subset = await column.locator('[data-gorev]').evaluateAll(rows => rows.map(r => r.dataset.gorev));
+    assert.ok(subset.length && subset.every(code => filtered.some(t => t.kimlik === code)));
+    await page.goBack();
+    await page.waitForFunction(() => document.activeElement.hasAttribute('data-ilgi'));
+    assert.equal(await etkin('genel'), 'true');
+    assert.equal(Number(await dikkat.getAttribute('data-ilgi')), filtered.length);
+    await tap('#gx-temizle');
+  }
   await tap('#sekme-kuyruk');
   await loc('#gx-kuyruk[data-yuklendi="true"]').waitFor();
   await gorunum('kuyruk');
+  const queueProjects = loc('#gx-kuyruk [data-urun]:visible');
+  const totalProjects = await queueProjects.count();
+  if (totalProjects > 1) {
+    const project = await queueProjects.first().getAttribute('data-urun');
+    await tap('[data-filtre="proje"] summary');
+    await proje.getByText(project, {exact:true}).click();
+    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] summary');
+    assert.equal(await queueProjects.count(), 1);
+    assert.equal(await queueProjects.getAttribute('data-urun'), project);
+    await gorunum('kuyruk-urun');
+    await tap('#gx-temizle');
+    assert.equal(await queueProjects.count(), totalProjects);
+  }
   await loc('#sekme-kuyruk').focus();
   await page.keyboard.press('Home');
   assert.equal(await etkin('takvim'), 'true');
@@ -398,6 +558,18 @@ export async function denetle(page, kaydet = async () => {}) {
   assert.match(odak.curve, /cubic-bezier\(0\.65, 0, 0\.35, 1\)/);
   assert.ok(odak.reduced ? odak.duration <= .001 : odak.duration > 0);
   await gorunum('odak');
+  const refresh = loc('#yenileme');
+  await refresh.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await refresh.getAttribute('aria-pressed'), 'true');
+  assert.ok(await refresh.evaluate(async b => {
+    await Promise.allSettled(b.getAnimations().map(a => a.finished));
+    const css = getComputedStyle(b);
+    const focus = css.getPropertyValue('--gx-odak').trim();
+    return css.boxShadow.includes('inset') && focus === css.getPropertyValue('--gx-marka').trim();
+  }));
+  await page.keyboard.press('Space');
+  assert.equal(await refresh.getAttribute('aria-pressed'), 'false');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -419,6 +591,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const hybrid = await browser.newPage({hasTouch: true});
     await dagitim(hybrid, url);
     await hybrid.close();
+    const refresh = await browser.newPage({viewport:{width:320,height:760}});
+    await yenileme(refresh, url);
+    await refresh.close();
   } finally {
     await browser.close();
   }
