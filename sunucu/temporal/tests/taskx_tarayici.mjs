@@ -87,7 +87,7 @@ export async function vurgu(page, url, save = async () => {}) {
     await save(width, 'filtreler');
     await loc('[data-filtre=proje] summary').click();
     await save(width, 'acik');
-    await loc('[data-filtre=proje] summary').click();
+    await loc('[data-filtre=proje] [data-filtre-kapat]').click();
     if (width === 320) await loc('#gx-ac').click();
     for (const [name, selector] of [['kanban','.gx-pano .gx-kayit'],['liste','.gx-tablo tbody tr'],['genel','[data-urun-listesi]']]) {
       if (name !== 'kanban') await loc('#sekme-' + name).click();
@@ -214,7 +214,7 @@ export async function dagitim(page, url) {
   await resize(1366, 850);
   const group = el('[data-filtre="proje"]');
   await group.locator('summary').click();
-  const option = group.locator('input').first();
+  const option = group.locator('input[type=checkbox]:enabled').first();
   await option.check();
   await option.focus();
   await resize(390, 844);
@@ -525,12 +525,13 @@ export async function denetle(page, kaydet = async () => {}) {
   if (!await proje.isVisible()) await tap('#gx-ac');
   assert.equal(await loc('[data-filtre]').count(), 6);
   await tap('[data-filtre="proje"] summary');
-  const secim = proje.locator('label').first();
+  const secim = proje.locator('label:has(input[type=checkbox]:enabled)').first();
   await checkDividers(page);
-  const ad = (await secim.innerText()).trim();
+  const ad = (await secim.locator('[data-filtre-ad]').textContent()).trim();
+  assert.ok(alan.gorevler.some(t => t.proje === ad), ad);
   await secim.click();
   await gorunum('filtre');
-  if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] summary');
+  if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] [data-filtre-goster]');
   assert.equal(Number(await deger('kalan')), acik.filter(t => t.proje === ad).length);
   await tap('#gx-temizle');
   assert.equal(Number(await deger('kalan')), acik.length);
@@ -641,7 +642,7 @@ export async function denetle(page, kaydet = async () => {}) {
     if (!await proje.isVisible()) await tap('#gx-ac');
     await tap('[data-filtre="proje"] summary');
     await proje.getByText(focusProject, {exact:true}).click();
-    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] summary');
+    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] [data-filtre-goster]');
     const filtered = expected.filter(t => t.proje === focusProject);
     assert.equal(Number(await dikkat.getAttribute('data-ilgi')), filtered.length);
     await tap('#gx-genel [data-ilgi]');
@@ -664,7 +665,7 @@ export async function denetle(page, kaydet = async () => {}) {
     const project = await queueProjects.first().getAttribute('data-urun');
     await tap('[data-filtre="proje"] summary');
     await proje.getByText(project, {exact:true}).click();
-    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] summary');
+    if (await proje.evaluate(x => x.open)) await tap('[data-filtre="proje"] [data-filtre-goster]');
     assert.equal(await queueProjects.count(), 1);
     assert.equal(await queueProjects.getAttribute('data-urun'), project);
     await gorunum('kuyruk-urun');
@@ -757,6 +758,14 @@ export async function pivot(page, url, save = async () => {}) {
   await page.evaluate(() => document.fonts.ready);
   assert.deepEqual(assets(), [data.pivotJs, data.pivotCss].sort());
   await save('tablo');
+  const region = loc('#gx-pivot-scroll');
+  if (await region.evaluate(e => e.scrollWidth > e.clientWidth)) {
+    await region.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#gx-pivot-scroll').scrollLeft > 0);
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => document.querySelector('#gx-pivot-scroll').scrollLeft === 0);
+  }
   const unique = new Map();
   for (const t of data.gorevler) unique.set(JSON.stringify([t.proje, t.kimlik]), t);
   const tasks = [...unique.values()];
@@ -794,8 +803,14 @@ export async function pivot(page, url, save = async () => {}) {
   assert.equal(await number(count), tasks.length);
   await loc('#gx-pivot-row').click();
   await save('alanlar');
-  await loc('#gx-pivot label:has(input[name="pivot-row"][value="hesap"])').click();
+  await loc('#gx-pivot input[name="pivot-row"][value="hesap"] + span').click();
+  assert.ok(!await loc('#gx-pivot-row').evaluate(e => e.parentElement.open));
   assert.equal(await selected('row'), 'hesap');
+  await loc('#gx-pivot-col').focus();
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await loc('[name="pivot-col"]:checked').evaluate(e => document.activeElement === e));
+  await page.keyboard.press('Escape');
+  assert.ok(await loc('#gx-pivot-col').evaluate(e => document.activeElement === e));
   await loc('#sekme-liste').click();
   await loc('#gorev-ara').fill(code);
   await tab.click();
@@ -812,6 +827,86 @@ export async function pivot(page, url, save = async () => {}) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
+export async function filtre(page, url, save = async () => {}) {
+  await page.goto(url);
+  const loc = s => page.locator(s);
+  await loc('#sekme-liste').click();
+  const data = await loc('#gx-veri').evaluate(e => JSON.parse(e.textContent));
+  const tasks = [...new Map(data.gorevler.map(t => [JSON.stringify([t.proje,t.kimlik]),t])).values()];
+  const group = key => loc('[data-filtre="' + key + '"]');
+  const open = async key => {
+    if (!await group(key).isVisible()) await loc('#gx-ac').click();
+    await group(key).locator('summary').click();
+    await group(key).locator('[data-filtre-panel]').waitFor();
+  };
+  const total = async () => Number((await loc('#gx-adet').innerText()).replace(/\D/g,''));
+  const name = t => t.hesap || 'Belirtilmedi';
+  const account = group('hesap');
+  const list = account.locator('label:has(input[type=checkbox])');
+  const check = async rows => {
+    const counts = await list.evaluateAll(labels => labels.map(label => [
+      label.querySelector('[data-filtre-ad]').textContent,
+      Number(label.querySelector('[data-filtre-sayi]').textContent.replace(/\D/g,'')),
+    ]));
+    assert.equal(counts.length, new Set(tasks.map(name)).size);
+    for (const [text,n] of counts) assert.equal(n, rows.filter(t => name(t) === text).length);
+  };
+  await open('hesap');
+  await check(tasks);
+  await save('hesap');
+  const search = account.locator('[data-filtre-ara]');
+  await search.fill('bulunmayan-arama-0000');
+  assert.equal(await list.locator('input:visible').count(),0);
+  assert.equal(await total(), tasks.length);
+  await search.fill('');
+  const first = list.filter({has:loc('input:enabled')}).first();
+  const selected = await first.locator('[data-filtre-ad]').textContent();
+  await first.click();
+  await check(tasks);
+  const matching = tasks.filter(t => name(t) === selected);
+  assert.equal(await total(), matching.length);
+  await save('secili');
+  if (await list.count() > 1) {
+    const second = list.nth(1);
+    const other = await second.locator('[data-filtre-ad]').textContent();
+    await second.click();
+    assert.equal(await total(), matching.length + tasks.filter(t => name(t) === other).length);
+    await check(tasks);
+    await second.click();
+    assert.equal(await total(), matching.length);
+  }
+  await account.locator('[data-filtre-goster]').click();
+  await account.locator('[data-filtre-panel]').waitFor({state:'hidden'});
+  await open('proje');
+  const project = matching[0].proje;
+  await group('proje').getByText(project,{exact:true}).click();
+  await group('proje').locator('[data-filtre-goster]').click();
+  await open('hesap');
+  const subset = tasks.filter(t => t.proje === project);
+  await check(subset);
+  assert.equal(await total(), subset.filter(t => name(t) === selected).length);
+  await account.locator('[data-filtre-temizle]').click();
+  assert.equal(await total(), subset.length);
+  assert.equal(await list.locator('input:checked').count(),0);
+  await page.keyboard.press('Escape');
+  await account.locator('[data-filtre-panel]').waitFor({state:'hidden'});
+  assert.equal(await loc('#gx-etiketler button').count(),1);
+  await loc('#sekme-pivot').click();
+  const all = loc('#gx-pivot-table [data-pivot-row=""][data-pivot-col=""]');
+  await all.waitFor();
+  assert.equal(Number((await all.innerText()).replace(/\D/g,'')),subset.length);
+  await loc('#gx-temizle').click();
+  assert.equal(await total(),tasks.length);
+  const code = tasks[0].kimlik;
+  await loc('#gorev-ara').fill(code);
+  await open('hesap');
+  const contains = value => String(value).toLocaleLowerCase('tr').replace(/ı/g,'i');
+  await check(tasks.filter(t => contains([t.kimlik,t.baslik,t.yayin,t.proje].join(' ')).includes(contains(code))));
+  await account.locator('[data-filtre-kapat]').click();
+  assert.ok(await account.locator('summary').evaluate(e => e === document.activeElement));
+  await loc('#gx-temizle').click();
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [url, motor = 'chromium'] = process.argv.slice(2);
   assert.ok(url && ['chromium', 'firefox', 'webkit'].includes(motor));
@@ -826,6 +921,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await page.evaluate(() => document.fonts.ready);
       await denetle(page);
       await pivot(page, url);
+      await filtre(page, url);
       console.log(motor, width, 'pass');
       await page.close();
     }

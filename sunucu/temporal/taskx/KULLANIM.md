@@ -54,6 +54,20 @@ Sekmeler arasında geçiş yapınca listedeki sayfanız korunur.
 “Kanban” bölümünde açtığınız ek kartlar da korunur.
 Aramayı veya filtreleri değiştirirseniz sayfa ve kart sayısı başa döner.
 
+### Bir hesabın görevlerini nasıl görürüm?
+
+1. Telefonda “Filtreler” düğmesine dokunun.
+2. “Hesap” alanını açın.
+3. İsterseniz listede hesap adını arayın.
+4. Bir veya birkaç hesap seçin.
+5. Alttaki görev sayısına dokunun.
+
+Hesabın yanındaki sayı, diğer filtrelere uyan görevlerini gösterir.
+Örneğin ürün seçerseniz sayılar yalnız o ürünü kapsar.
+“Belirtilmedi” satırı, hesap bilgisi olmayan görevleri gösterir.
+“Temizle” yalnız açık alandaki seçimleri kaldırır.
+“Filtreleri temizle” tüm seçimleri ve görev aramasını kaldırır.
+
 ## 4. Kuyruk çalışıyor mu?
 
 1. “Kuyruklar” sekmesini açın.
