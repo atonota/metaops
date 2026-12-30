@@ -32,7 +32,7 @@ function preparePanel(panel, filters, icon) {
   document.addEventListener('click', closeOthers, true);
   document.addEventListener('focusin', closeOthers);
   const axis = (name, label) => `<details>
-    <summary id="gx-pivot-${name}"><span>${label}<b></b></span>${icon('asagi')}</summary>
+    <summary id="gx-pivot-${name}" aria-keyshortcuts="ArrowDown"><span>${label}<b></b></span>${icon('asagi')}</summary>
     <div class="gx-secimler" role="radiogroup" aria-label="${label}">
       ${Object.entries(filters).map(([key, title]) => `<label>
         <input type="radio" name="pivot-${name}" value="${key}"><span>${title}</span>
@@ -57,9 +57,31 @@ function preparePanel(panel, filters, icon) {
     </div>
     <section id="gx-pivot-detail" aria-labelledby="gx-pivot-heading" hidden></section>`;
 
+  panel.querySelector('.gx-pivot-axes').addEventListener('keydown', event => {
+    const group = event.target.closest('details');
+    if (!group) return;
+    if (event.key === 'ArrowDown' && event.target.matches('summary')) {
+      event.preventDefault();
+      closeOthers(event);
+      group.open = true;
+      group.querySelector('input:checked').focus();
+    } else if (group.open && (event.key === 'Escape' || (event.key === 'Enter' && event.target.matches('input')))) {
+      event.preventDefault();
+      closeAxis(group);
+    }
+  });
+
   // Çok uzun başlık, sayıları örtmeden sığarsa kaydırma sırasında sabit kalsın.
   const scroll = panel.querySelector('#gx-pivot-scroll');
   const table = scroll.querySelector('table');
+  scroll.addEventListener('keydown', event => {
+    if (event.target !== scroll || event.defaultPrevented || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey || scroll.scrollWidth <= scroll.clientWidth) return;
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const step = Math.ceil(scroll.clientWidth / 3);
+    scroll.scrollLeft += event.key === 'ArrowRight' ? step : -step;
+  });
   const observer = new ResizeObserver(() => {
     const first = table.tHead?.querySelector('th');
     if (!first || !scroll.clientWidth) return;
@@ -172,17 +194,16 @@ export function renderPivot(context) {
     const field = name === 'pivot-row' ? 'pivotRow' : 'pivotCol';
     update({[field]: value, pivotCell: null}, null, false);
   };
-  controls.onkeydown = event => {
-    const group = event.target.closest('details[open]');
-    if (!group) return;
-    if (event.key === 'Escape' || (event.key === 'Enter' && event.target.matches('input'))) {
-      event.preventDefault();
-      closeAxis(group);
-    }
-  };
+  // Etikete dokununca tarayıcı, bağlı girişe de bir tıklama gönderir.
+  // Ok tuşlarıyla gezerken seçenekler açık kalır.
+  let clickedLabel;
   controls.onclick = event => {
-    if (event.target.closest('#gx-pivot-swap')) swap();
-    if (event.detail && event.target.matches('input')) closeAxis(event.target.closest('details'));
+    if (event.target.closest('#gx-pivot-swap')) return swap();
+    if (event.detail) clickedLabel = event.target.closest('label');
+    if (clickedLabel?.control === event.target) {
+      closeAxis(clickedLabel.closest('details'));
+      clickedLabel = null;
+    }
   };
   panel.onclick = event => {
     const origin = event.target.closest('[data-pivot-row]');
