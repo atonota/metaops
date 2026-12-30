@@ -63,16 +63,15 @@
     #gx .gx-pano .gx-sutun h3 ~ p { color: var(--soluk); }
     #gx .gx-sutun .gx-kayit + .gx-kayit { margin-top: var(--bosluk-1); }
 
-    #gx .gx-sira-ac:not(:focus) { display: none; }
+    #gx .gx-sira:not(:focus-within) { display: none; }
     #gx .gx-tablo { overflow: auto; background: var(--yuzey-kart); }
     #gx .gx-tablo table { display: table; border-collapse: collapse; width: 100%; text-align: left; }
-    #gx .gx-tablo thead { display: table-header-group; }
+    #gx .gx-tablo thead { --gx-sira-ayrac: ""; display: table-header-group; }
     #gx .gx-tablo tbody { display: table-row-group; }
     #gx .gx-tablo tr { display: table-row; }
     #gx .gx-tablo td, #gx .gx-tablo th { display: table-cell; vertical-align: top; }
     #gx .gx-tablo th { background: var(--gx-kume); white-space: nowrap; }
-    #gx .gx-tablo th button { justify-content: flex-start; padding-inline: var(--gx-ic); }
-    #gx .gx-tablo th:not([aria-sort=none]) button { background: var(--gx-ikincil); border-radius: 0; }
+    #gx .gx-tablo th button { height: auto; padding-inline: var(--gx-ic); }
     #gx .gx-tablo td {
       border-bottom: var(--gx-cizgi); line-height: var(--gx-satir);
       padding: var(--gx-ic); min-width: var(--gx-alan); overflow-wrap: normal;

@@ -112,10 +112,15 @@ function table(rows) {
   const saved = state.offsets[state.page];
   const offset = Number.isSafeInteger(saved) && saved >= 0 && saved < rows.length && saved % size === 0 ? saved : 0;
   state.offsets[state.page] = offset;
+  const direction = reverse ? 'azalan' : 'artan';
+  const flip = reverse ? 'Artan sırada göster' : 'Azalan sırada göster';
   const headings = Object.entries(columns).map(([key, heading]) => {
-    const sort = order === key ? (reverse ? 'descending' : 'ascending') : 'none';
+    const active = order === key;
+    const sort = active ? (reverse ? 'descending' : 'ascending') : 'none';
+    const hint = active ? flip : 'Artan sırada göster';
     return `<th role="columnheader" scope="col" aria-sort="${sort}">
-      <button type="button" data-sirala="${key}">${heading}${sort !== 'none' ? icon('asagi') : ''}</button></th>`;
+      <button type="button" data-sirala="${key}" title="${hint}" aria-description="${hint}">
+        <span>${heading}</span>${icon(active ? direction : 'sirala')}</button></th>`;
   }).join('');
   const cell = (key, value) => `<td role="cell"><span class="gx-alan-adi">${columns[key]}</span>${esc(value)}</td>`;
   const body = sorted.slice(offset, offset + size).map(t => `<tr role="row">
@@ -127,10 +132,13 @@ function table(rows) {
     <button type="button" data-liste="-${size}" ${offset === 0 ? 'disabled' : ''}>Önceki</button>
     <span role="status">${rows.length} görevden ${offset + 1}–${max}</span>
     <button type="button" data-liste="${size}" ${max === rows.length ? 'disabled' : ''}>Sonraki</button></div>`;
-  const direction = reverse ? 'azalan' : 'artan';
   return `<div class="gx-liste-baslik">
-    <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="false">
-      ${icon('sirala')}Sırala <span>${columns[order]} (${direction})</span></button>
+    <div class="gx-sira" role="group" aria-label="Sıralama">
+      <button class="gx-sira-ac" type="button" aria-controls="gx-siralar-${state.page}" aria-expanded="false">
+        Sırala <span>${columns[order]}</span></button>
+      <button type="button" data-sira-yon="${order}" title="${flip}" aria-description="${flip}">
+        ${icon(direction)}${reverse ? 'Azalan' : 'Artan'}</button>
+    </div>
     ${pager}</div>
     <div class="gx-tablo" role="region" aria-label="Görev listesi" tabindex="0">
       <table role="table" aria-label="Görevler">

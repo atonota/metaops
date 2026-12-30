@@ -217,10 +217,12 @@ function handleClick(event) {
     selectLane(d.pano);
   } else if (button.matches('.gx-sira-ac')) {
     button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
-  } else if (d.sirala) {
+  } else if (d.sirala || d.siraYon) {
     const current = sorting();
-    const sort = {order: d.sirala, reverse: current.order === d.sirala && !current.reverse};
-    update({sorts: {...state.sorts, [state.page]: sort}}, `[data-sirala="${d.sirala}"]`, false);
+    const order = d.sirala || d.siraYon;
+    const sort = {order, reverse: current.order === order && !current.reverse};
+    const focus = d.siraYon ? '[data-sira-yon]' : `[data-sirala="${order}"]`;
+    update({sorts: {...state.sorts, [state.page]: sort}}, focus, false);
   } else if (d.liste) {
     const offset = state.offsets[state.page] + Number(d.liste);
     update({offsets: {...state.offsets, [state.page]: offset}}, '.gx-tablo', false);
