@@ -249,6 +249,31 @@ TaskX, görev kuyruğunun Türkçe ilerleme uygulamasıdır. Kodu `taskx/` klas�
 
 Sayfa görev başlıklarını `basliklar.json` dosyasından okur. Bu dosya görev kimliğini görev başlığına eşler. Dosya depoya girmez. Dosyayı `/opt/mo-temporal/basliklar.json` yoluna koyun.
 
+### TaskX bağlantıları
+
+Tarayıcı, seçimi değiştirince adresi günceller. TaskX aynı verileri tekrar indirmez.
+Kopyalanan bağlantı başka bir sekmede de çalışır. Ekran metinleri Türkçe kalır.
+
+| Seçim | Adres örneği |
+| --- | --- |
+| Takvimde bir günün kalan işleri | `/?view=calendar&period=day&date=2026-12-30&metric=remaining` |
+| İki durumdaki görevler | `/?view=list&status=queued&status=blocked` |
+| Tarihe göre sıralı ikinci sayfa | `/?view=list&sort=created&direction=desc&page=2` |
+| Engelli görevlerin sütunu | `/?view=kanban&lane=blocked` |
+| Saatlik geçmiş | `/?view=overview&details=hours` |
+| Kuyruklar | `/?view=queues` |
+| Ürüne ve duruma göre sayılar | `/?view=pivot&row=product&column=status` |
+
+Görev bağlantısı `task` ve `taskProduct` alanlarını taşır.
+Birden fazla değer için aynı filtre adını tekrarlayın.
+Ürün ve hesap adları korunur. Arama metni tarayıcı geçmişinde görünür.
+Görev içeriği ve erişim anahtarları adrese eklenmez.
+
+TaskX yalnız GET isteklerine yanıt verir. POST ve PUT işlemi yoktur.
+Tarayıcı ek verileri gerektiğinde `/sections/overview.json` ve `/sections/queues.json` üzerinden alır.
+`version` değeri o sayfanın verilerini seçer.
+Özel ağ erişimi korunur. Sayfa, arama motorlarından içeriği dizine eklememelerini ister.
+
 ### Saatlik ölçümler
 
 TaskX, Plane'de tamamlanan her görevi bir kez sayar. Yeniden açılan görev son hesaptan çıkar.

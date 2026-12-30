@@ -70,7 +70,13 @@ TaskX görevleri yalnız okur. Ekranı ve sayıları birlikte denetleyin.
 - Ortak görev verisini bir kez yükleyin.
 - Ek verileri yalnız açık sekmede gerekince yükleyin.
 - Geç yanıt odağı, filtreleri veya seçili sekmeyi değiştirmesin.
-- JavaScript kapalıyken `/?gorunum=genel` ve `/?gorunum=kuyruk` bağlantılarını deneyin.
+- JavaScript kapalıyken `/?view=overview&format=basic` ve `/?view=queues&format=basic` bağlantılarını deneyin.
+- Her yeni seçimi `urls.js` içinde tanımlayın. Adreste İngilizce adlar kullanın.
+- Ekrandaki Türkçe metni adres anahtarı olarak kullanmayın.
+- Görev kodunu ve ürün adını birlikte doğrulayın.
+- Adresten gelen metni doğrudan HTML içine yazmayın.
+- Kopyalanan adresi boş bir sekmede deneyin. Geri ve ileri düğmelerini de sınayın.
+- Adrese şifre veya erişim anahtarı eklemeyin. Okuma işlemleri GET kullanır.
 - Özel ağ adresini, görevleri ve erişim bilgilerini depoya koymayın.
 
 `sunucu/temporal` klasöründe şu kontrolleri çalıştırın.

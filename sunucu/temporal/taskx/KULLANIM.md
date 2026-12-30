@@ -12,6 +12,20 @@ TaskX görevleri ve kuyrukları gösterir. Buradan görev durumunu değiştireme
 | Sunucu | Kuyruklar | İşleri dağıtan kuyruklar ve kullandıkları hesaplar |
 | Çapraz tablo | Pivot | İki özelliğe göre görev sayıları |
 
+## Aynı ekranı telefonda nasıl açarım?
+
+1. Bilgisayarda bir görev açın.
+2. Tarayıcının adres çubuğundaki bağlantıyı kopyalayın.
+3. Telefonu aynı Tailscale ağına bağlayın.
+4. Bağlantıyı telefondaki tarayıcıda açın.
+
+Bağlantı seçtiğiniz görünümü, filtreleri ve açık görevi taşır.
+TaskX bağlantıyı açtığınız andaki verileri gösterir. Görev sayısı değişebilir.
+Aradığınız sözcükler de adreste görünür. Arama alanına şifre yazmayın.
+
+Örneğin `?view=list&status=blocked` listede engelli görevleri gösterir.
+Tarayıcının “Geri” düğmesiyle önceki seçime dönebilirsiniz.
+
 ## 1. Bugün ne değişti?
 
 1. “Takvim” sekmesinde “Bugün” satırına bakın.
