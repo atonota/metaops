@@ -70,6 +70,7 @@ function monthWeek(start, end) {
   const finalDay = end < last ? end : last;
   const groups = start <= finalDay ? buckets(visible, start, finalDay) : null;
   const dayCells = [];
+  let firstActive = '';
   if (month) {
     for (let i = 0; i < weekday(start); i++) dayCells.push('<div class="gx-bos"></div>');
   }
@@ -77,6 +78,7 @@ function monthWeek(start, end) {
     const n = asDate(key).getUTCDate();
     const name = dayNames[weekday(key)];
     const current = key === today;
+    const dateName = current ? `${n} Bugün, ${labelDate(key)}` : labelDate(key);
     const title = `<span class="gx-gun-no" data-kisa="${current ? '' : ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'][weekday(key)]}"><b>${n}</b><span>${name}</span>${current ? '<em>Bugün</em>' : ''}</span>`;
     if (key > today || !last || key > last) {
       const future = key > today;
@@ -86,17 +88,20 @@ function monthWeek(start, end) {
     }
     const stats = buckets(visible, key);
     const quiet = month && keys.every(k => !stats[k].length);
+    if (!quiet && !firstActive) firstActive = key;
     const desc = quiet ? 'Görev yok' : (month ? mainKeys : keys)
       .map(k => `${metrics[k]} ${stats[k].length}`).join(', ');
     const figures = mainKeys.map(k => metric(stats, k, metrics[k], 'button', key)).join('');
     const preview = month ? '' : `<span class="gx-ek-bilgi">Yeniden açılan ${stats.acilan.length}</span>
       <span class="gx-ek-bilgi">İptal edilen ${stats.iptal.length}</span>`;
     dayCells.push(`<div role="group" data-gun="${key}" class="${quiet ? 'gx-sessiz' : ''}"
-        aria-label="${labelDate(key)}, ${desc}" ${current ? 'aria-current="date"' : ''}>
-      <button type="button" class="gx-gun-ac" data-git="${key}" aria-label="${labelDate(key)}, ${desc}. Günü aç">${title}</button>
+        aria-label="${dateName}, ${desc}" ${current ? 'aria-current="date"' : ''}>
+      <button type="button" class="gx-gun-ac" data-git="${key}" aria-label="${dateName}, ${desc}. Günü aç">${title}</button>
       ${quiet ? '<span class="gx-sifir">Görev yok</span>' : ''}${figures}${preview}</div>`);
   }
   while (dayCells.length % 7 !== 0) dayCells.push('<div class="gx-bos"></div>');
+  const jump = month && firstActive && firstActive > start
+    ? `<button type="button" data-ilk="${firstActive}">${icon('asagi')}Görev olan ilk güne git</button>` : '';
   const days = dayNames.map(name => `<span>${name}</span>`).join('');
   const title = month ? 'Bu ay' : 'Bu hafta';
   const count = month ? 'Ayda' : 'Haftada';
@@ -110,18 +115,20 @@ function monthWeek(start, end) {
   const focusDay = finalDay === last && groups ? buckets(visible, finalDay) : null;
   const shortcut = focusDay ? `<div role="group" id="gx-bugun" aria-label="${labelDate(finalDay)}">
     <button type="button" class="gx-gun-ac" data-git="${finalDay}">
-      ${!data.eski && last === today ? 'Bugün' : 'Son kayıt'}, ${labelDate(last, 'short')}
+      <span>${!data.eski && last === today ? 'Bugün' : 'Son kayıt'}</span>
+      <span>${labelDate(last, 'short')}</span>
     </button>
     <div class="gx-gunluk">${mainKeys.map(k => metric(focusDay, k, metrics[k], 'button', finalDay)).join('')}</div>
-    ${icon('sonra')}</div>` : '';
+    </div>` : '';
   return `${summary}${shortcut}
-    <p class="gx-aciklama">Kalan sayısı önceki günlerden gelen açık görevleri de içerir. TaskX aynı dönemde biten her görevi bir kez sayar.</p>
+    <div class="gx-gun-baslik"><h3>Günler</h3>${jump}</div>
     <div class="gx-takvim ${month ? 'gx-ay' : 'gx-hafta'}">
       <div class="gx-gun-adlari" aria-hidden="true">${days}</div>
       <div class="gx-gunler">${dayCells.join('')}</div>
     </div>
     ${groups ? productBreakdown(start, finalDay) : ''}
     <details class="gx-yardim"><summary>Görevler nasıl sayılır? ${icon('asagi')}</summary>
+      <p>Kalan sayısı önceki günlerden gelen açık görevleri de içerir.</p>
       <p>TaskX her gün için Türkiye saatini kullanır. ${observed ? 'Son görev kaydı ' + esc(observed) + '.' : ''}</p>
       <p>Her grupta aynı Plane görevi bir kez sayılır. Dönem toplamı günlük sayıların toplamından farklı olabilir.</p>
       <p>Kalan sayısı yalnız o anda açık görevleri içerir. TaskX iptalleri bitenlere eklemez.</p>
@@ -154,7 +161,8 @@ function dayView() {
     : `Gün sonunda ${current} açık görev vardı.`;
   return `<div class="gx-ozet" role="group" aria-label="Günün hareketleri">${totals}</div>
     <p class="gx-aciklama">Önceki günün sonunda ${previous} açık görev vardı. ${label} <strong>${difference}</strong></p>
-    <p class="gx-aciklama">Bir görev aynı gün birkaç kez açılıp kapanabilir. Her grupta bir kez sayılır. Yalnız açık görevler kalana girer.</p>
+    <details class="gx-yardim"><summary>Görevler nasıl sayılır? ${icon('asagi')}</summary>
+      <p>Bir görev aynı gün birkaç kez açılıp kapanabilir. Her grupta bir kez sayılır. Yalnız açık görevler kalana girer.</p></details>
     ${productBreakdown(state.day, state.day)}
     <button type="button" id="gx-don">${icon('once')}${state.from === 'hafta' ? 'Haftaya dön' : 'Aya dön'}</button>
     <h3>${metrics[state.group]} görevler (${rows.length})</h3>
