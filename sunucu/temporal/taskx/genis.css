@@ -66,7 +66,10 @@
     #gx .gx-sira:not(:focus-within) { display: none; }
     #gx .gx-tablo { overflow: auto; background: var(--yuzey-kart); }
     #gx .gx-tablo table { display: table; border-collapse: collapse; width: 100%; text-align: left; }
-    #gx .gx-tablo thead { --gx-sira-ayrac: ""; display: table-header-group; }
+    #gx .gx-tablo thead {
+      --gx-sira-ayrac: ""; display: table-header-group;
+      interactivity: auto; pointer-events: auto; opacity: 1;
+    }
     #gx .gx-tablo tbody { display: table-row-group; }
     #gx .gx-tablo tr { display: table-row; }
     #gx .gx-tablo td, #gx .gx-tablo th { display: table-cell; vertical-align: top; }
@@ -100,7 +103,10 @@
     #gx .gx-arac { flex-wrap: nowrap; gap: var(--bosluk-1); }
     #gx #gx-arama { flex: 1 2 var(--gx-genis-arama); min-width: var(--gx-arama); max-width: var(--gx-genis-arama); }
     /* Seçim sayıları büyüyünce önce arama alanı daralır. */
-    #gx #gx-filtreler { display: flex; flex-wrap: nowrap; flex: 1 0 auto; width: auto; order: 0; }
+    #gx #gx-filtreler {
+      display: flex; flex-wrap: nowrap; flex: 1 0 auto; width: auto; order: 0;
+      interactivity: auto; pointer-events: auto; opacity: 1;
+    }
     #gx-filtreler details { position: relative; flex: 1 1 auto; min-width: min-content; }
     #gx-filtreler details + details { --gx-filtre-ayrac: ""; }
     #gx-filtreler summary { justify-content: center; gap: var(--bosluk-1); }

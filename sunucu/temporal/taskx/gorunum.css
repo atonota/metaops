@@ -33,7 +33,7 @@
   --gx-filtre-satir: max(var(--boy-dokunma), 2.75rem);
   --gx-filtre-ust-kose: calc(var(--gx-kose) * 2); --gx-filtre-kayma: .75rem;
   --gx-ayrac-boy: clamp(18px, var(--gx-ikon), 20px); --gx-ayrac-opaklik: .33;
-  --gx-sira-alan: 8.75rem; --gx-sira-vurgu: 2.5; --gx-sira-uzaklik: .2em;
+  --gx-sira-vurgu: 2.5; --gx-sira-uzaklik: .2em;
 }
 main:has(#gx) {
   max-width: var(--gx-genislik);

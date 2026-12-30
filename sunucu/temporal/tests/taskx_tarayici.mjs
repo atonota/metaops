@@ -571,13 +571,19 @@ export async function denetle(page, kaydet = async () => {}) {
   const headings = loc('#gx-liste [data-sirala]');
   assert.equal(await headings.count(), 6);
   assert.equal(await headings.locator('svg:visible').count(), 6);
-  if (!await loc(sort).isVisible()) {
-    const styles = await headings.evaluateAll(buttons => buttons.map(b => ({
-      radius:getComputedStyle(b).borderRadius,
-      alpha:Number(getComputedStyle(b,'::before').opacity),
-    })));
-    assert.ok(styles.every(s => s.radius === '0px'));
-    assert.ok(styles.slice(1).every(s => s.alpha === .33));
+  const styles = await headings.evaluateAll(buttons => buttons.map(b => {
+    const divider = getComputedStyle(b, '::before');
+    return {
+      radius: getComputedStyle(b).borderRadius,
+      left: b.getBoundingClientRect().left,
+      hasDivider: !['none', 'normal'].includes(divider.content),
+      alpha: Number(divider.opacity),
+    };
+  }));
+  for (const item of styles) {
+    assert.equal(item.radius, '0px');
+    assert.equal(item.hasDivider, item.left > styles[0].left + 1, 'Yalnız sütunların arasında ayraç olmalı.');
+    if (item.hasDivider) assert.equal(item.alpha, .33);
   }
   await gorunum('siralama');
   await tap('#gx-liste [data-sirala="proje"]');
@@ -891,7 +897,12 @@ export async function filtre(page, url, save = async () => {}) {
   const tasks = [...new Map(data.gorevler.map(t => [JSON.stringify([t.proje,t.kimlik]),t])).values()];
   const group = key => loc('[data-filtre="' + key + '"]');
   const open = async key => {
-    if (!await group(key).isVisible()) await activate(loc('#gx-ac'));
+    // Kapanış sürerken grup görünse bile artık etkileşim almaz.
+    const toggle = loc('#gx-ac');
+    if (await toggle.isVisible()) {
+      if (await toggle.getAttribute('aria-expanded') === 'false') await activate(toggle);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    }
     await activate(group(key).locator('summary'));
     await group(key).locator('[data-filtre-panel]').waitFor();
   };

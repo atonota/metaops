@@ -45,14 +45,39 @@
 }
 #gx .gx-sayfalar button { padding-inline: var(--bosluk-1); border-radius: 0; }
 .gx-sayfalar span { text-align: center; flex: 1 0 var(--gx-alan); }
-.gx-tablo { min-width: 0; width: 100%; }
+.gx-tablo { container: gx-siralama / inline-size; min-width: 0; width: 100%; }
 .gx-tablo table, .gx-tablo th, .gx-tablo td { display: block; min-width: 0; }
 .gx-tablo thead { display: none; }
 .gx-liste-baslik:has([aria-expanded=true]) + .gx-tablo thead,
 .gx-tablo thead:focus-within { display: block; margin-bottom: var(--bosluk-1); }
+/* Kapanan grubu hemen odak ve tıklama dışına alabilen tarayıcılarda geçiş yap. */
+@supports (interactivity: inert) and (transition-behavior: allow-discrete) {
+  #gx-filtreler, .gx-tablo thead {
+    transition: opacity var(--gx-hareket), display allow-discrete var(--gx-hareket);
+  }
+  :where(#gx-menu:not(.gx-acik, .gx-tek-filtre)) #gx-filtreler,
+  :where(.gx-liste-baslik:not(:has([aria-expanded=true]))) + .gx-tablo thead:not(:focus-within) {
+    interactivity: inert; pointer-events: none; opacity: 0;
+  }
+  @starting-style {
+    #gx-filtreler, .gx-tablo thead { opacity: 0; }
+  }
+}
 .gx-tablo thead tr {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--gx-sira-alan)), 1fr));
+  display: grid; grid-template-columns: repeat(var(--gx-sira-sutun, 1), minmax(0, 1fr));
   background-color: var(--gx-kume);
+}
+/* Altı başlığı eşit satırlara böl. Her satırın ilk başlığı ayraçsız kalır. */
+@container gx-siralama (17.5rem <= width < 26.25rem) {
+  .gx-tablo thead tr { --gx-sira-sutun: 2; }
+  .gx-tablo th:nth-child(even) { --gx-sira-ayrac: ""; }
+}
+@container gx-siralama (26.25rem <= width < 52.5rem) {
+  .gx-tablo thead tr { --gx-sira-sutun: 3; }
+  .gx-tablo th:not(:nth-child(3n+1)) { --gx-sira-ayrac: ""; }
+}
+@container gx-siralama (min-width: 52.5rem) {
+  .gx-tablo thead tr { --gx-sira-sutun: 6; --gx-sira-ayrac: ""; }
 }
 .gx-tablo th { padding: 0; }
 #gx .gx-tablo th button {
