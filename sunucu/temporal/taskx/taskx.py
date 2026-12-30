@@ -1474,7 +1474,7 @@ def _durum_listesi(sayilar, duzey, notlu=False, eksik=False):
     p = []
     for grup, toplam, ic in _gruplu(sayilar, GOREV_DURUMLARI):
         p.append('<div class="grup" style="%s">%s' % (_basamak(ic), _grup_basligi(grup, toplam, duzey)))
-        if notlu and toplam and grup[2]:
+        if (notlu or eksik) and toplam and grup[2]:
             p.append('<p class="soluk grup-not">%s</p>' % _e(
                 "Okuyamadığımız görevler de bu grupta olabilir." if eksik else grup[2]))
         if ic:
@@ -1849,7 +1849,7 @@ def _github_notu(neden):
             'yanlış olabilir. Neden: %s</p>' % _e(neden))
 
 
-def _saatlik_gecmis(saatler):
+def _saatlik_gecmis(saatler, takip=False):
     """Each row is a full clock hour. The rolling totals can include a partial hour."""
     gunler = {}
     for saat in saatler:
@@ -1860,23 +1860,29 @@ def _saatlik_gecmis(saatler):
         gunler.setdefault(an.date(), []).append(
             '<div><dt><time datetime="%s">%s</time> ile %s arası</dt><dd>%d görev</dd></div>'
             % (an.isoformat(), an.strftime("%H:%M"), (an + timedelta(hours=1)).strftime("%H:%M"), saat["adet"]))
+    aciklama = ""
+    if takip:
+        aciklama = ('<p class="soluk">Saatlik geçmiş yalnız hâlâ bitmiş görünen görevleri sayar. '
+                    'Takvim sonradan açılan görevleri bitiş gününde de gösterir.</p>')
     if not gunler:
-        return '<p class="soluk">Saatlik geçmiş yok.</p>'
+        return '<p class="soluk">Saatlik geçmiş yok.</p>' + aciklama
+    kaydirma = ' tabindex="0" role="region" aria-label="Saatlik geçmiş"' if takip else ""
+    duzey = 3 if takip else 4
+    gecmis = "".join(
+        f'<div><h{duzey}>{gun_yaz(gun)}</h{duzey}><dl>{"".join(satirlar)}</dl></div>'
+        for gun, satirlar in gunler.items())
     return (
         '<details class="hiz-gecmisi"><summary><span class="odak-ad">Saatlik geçmiş</span>'
-        '<span class="ok">%s</span></summary>'
-        '<p class="soluk">Liste yalnızca tamamlanan saatleri gösterir.</p>'
-        '<div class="hiz-gunler">%s</div></details>'
-        % (ikon("caret-down"), "".join(
-            '<div><h4>%s</h4><dl>%s</dl></div>' % (gun_yaz(gun), "".join(satirlar))
-            for gun, satirlar in gunler.items())))
+        f'<span class="ok">{ikon("caret-down")}</span></summary>'
+        f'<p class="soluk">Liste yalnızca tamamlanan saatleri gösterir.</p>{aciklama}'
+        f'<div class="hiz-gunler"{kaydirma}>{gecmis}</div></details>')
 
 
-def _hiz_ozeti(hiz):
+def _hiz_ozeti(hiz, takip=False):
     """Use the measured main count and Plane windows, never PR or hourly row totals."""
     an = _zaman_oku(hiz.get("an")) if hiz else None
     if an is None:
-        return '<p class="soluk" role="status">TaskX bu kez ölçüm alamadı.</p>'
+        return "", '<p class="soluk" role="status">TaskX bu kez ölçüm alamadı.</p>'
     zaman = 'Türkiye saatiyle ölçüm zamanı <time datetime="%s">%s</time>' % (an.isoformat(), tarih_yaz(an))
     uyari = ""
     if hiz.get("eski"):
@@ -1887,38 +1893,60 @@ def _hiz_ozeti(hiz):
     if fark:
         degisim = "Bu sayı %d %s %d oldu." % (abs(fark), "artarak" if fark > 0 else "azalarak", hiz["ana_dal"])
     ortalama = ("%.2f" % (hiz["son_gun"] / 24)).rstrip("0").rstrip(".").replace(".", ",")
-    return (
-        '<div class="hiz">%s'
-        '<p>Başlangıçta %d görevin kodu ana daldaydı. %s</p>'
-        '<h3>Plane’de biten görevler</h3>'
-        '<dl class="sureler">'
-        '<div><dt>Son 60 dakika</dt><dd>%d görev</dd></div>'
-        '<div><dt>Son 24 saat</dt><dd>%d görev</dd></div>'
-        '<div><dt>Son 24 saatte saatlik ortalama</dt><dd>%s görev</dd></div></dl>'
-        '%s%s</div>'
-        % (uyari, hiz["baslangic"], degisim, hiz["son_saat"], hiz["son_gun"], ortalama,
-           "" if uyari else '<p class="soluk">%s</p>' % zaman, _saatlik_gecmis(hiz["saatler"])))
+    ana_dal = f'<p>Başlangıçta {hiz["baslangic"]} görevin kodu ana daldaydı. {degisim}</p>'
+    if takip and uyari:
+        ana_dal += f'<p class="soluk">Son başarılı ölçüm gösteriliyor. {zaman}</p>'
+    baslik = "" if takip else "<h3>Plane’de biten görevler</h3>"
+    olcum = "" if uyari else f'<p class="soluk">{zaman}</p>'
+    return ana_dal, (
+        f'{uyari}{baslik}<dl class="sureler">'
+        f'<div><dt>Son 60 dakika</dt><dd>{hiz["son_saat"]} görev</dd></div>'
+        f'<div><dt>Son 24 saat</dt><dd>{hiz["son_gun"]} görev</dd></div>'
+        f'<div><dt>Son 24 saatte saatlik ortalama</dt><dd>{ortalama} görev</dd></div></dl>'
+        f'{olcum}{_saatlik_gecmis(hiz["saatler"], takip)}')
 
 
 def _toplam_karti(ozet):
-    baslik = "Kodun ana dala geçişi" if ozet.get("hareket") is not None else "Toplam ilerleme"
-    p = ['<section class="ilerleme toplam" aria-labelledby="toplam-baslik">'
-         '<h2 id="toplam-baslik">%s%s</h2><div>' % (ikon("chart-donut"), baslik)]
+    takip = ozet.get("hareket") is not None
+    baslik = "Kodun ana dala geçişi" if takip else "Toplam ilerleme"
+    p = []
     notlar = _okunamayan_notu(ozet["projeler"]) + _github_notu(ozet.get("github_hatasi"))
     okundu = all(pr["plane_okundu"] for pr in ozet["projeler"])
-    hiz = _hiz_ozeti(ozet["hiz"]) if "hiz" in ozet else ""
+    if "hiz" in ozet:
+        degisim, hiz = _hiz_ozeti(ozet["hiz"], takip)
+        notlar += degisim
+        if takip:
+            p.append('<section class="hiz" aria-labelledby="gx-hiz-baslik">'
+                     f'<h2 id="gx-hiz-baslik">Plane’de biten görevler</h2>{hiz}</section>')
+        else:
+            notlar += f'<div class="hiz">{hiz}</div>'
+    p.append('<section class="ilerleme toplam" aria-labelledby="toplam-baslik">'
+             f'<h2 id="toplam-baslik">{ikon("chart-donut")}{baslik}</h2><div class="gx-kod-ozeti">')
     if not ozet["toplam"]:
-        p.append("<p><b>%s</b></p>%s</div></section>" % (_toplam_yok(okundu, "Henüz görev yok."), notlar + hiz))
+        p.append(f'<p><b>{_toplam_yok(okundu, "Henüz görev yok.")}</b></p>{notlar}</div></section>')
         return "".join(p)
-    p.append(
-        "<p><b>%s</b></p>"
-        '<p class="soluk">Ana dal, ürünün asıl kodunun durduğu yerdir. PR, kodu ana dala ekleme isteğidir. '
-        "PR birleşince kod ana dala girer.</p>%s%s</div>%s"
-        '<p class="soluk">Bu toplam %s görevlerini sayar. idpass için yayına hazırlık maddeleri bu toplama girmez.</p>'
-        "</section>"
-        % (_e(_ana_dal_cumlesi(ozet["sayilar"], ozet["toplam"], ozet["yuzde"], okundu)),
-           notlar + hiz, _serit(ozet["sayilar"]),
-           _durum_listesi(ozet["sayilar"], 3, notlu=True, eksik=not okundu or bool(ozet.get("github_hatasi"))), _e(_urun_adlari())))
+    sayilar = ozet["sayilar"]
+    eksik = not okundu or bool(ozet.get("github_hatasi"))
+    ana_dal = _ana_dal_cumlesi(sayilar, ozet["toplam"], ozet["yuzde"], okundu)
+    p.append(f'<p><b>{_e(ana_dal)}</b></p>{notlar}</div>')
+    tanim = ('<p class="soluk">Ana dal, ürünün asıl kodunun durduğu yerdir. '
+             'PR, kodu ana dala ekleme isteğidir. PR birleşince kod ana dala girer.</p>')
+    kapsam = (f'<p class="soluk">Bu toplam {_e(_urun_adlari())} görevlerini sayar. '
+              'idpass için yayına hazırlık maddeleri bu toplama girmez.</p>')
+    p.append(kapsam if takip else tanim)
+    p.append(_serit(sayilar))
+    p.append(_durum_listesi(sayilar, 3, notlu=not takip, eksik=eksik))
+    if takip:
+        p.append('<details class="gx-kod-notlari"><summary><span class="odak-ad">Görevler nasıl sayılıyor?</span>'
+                 f'<span class="ok">{ikon("caret-down")}</span></summary>')
+    p.append(tanim if takip else kapsam)
+    if takip:
+        p.append('<dl>')
+        for durum in (*GOREV_DURUMLARI, IPTAL_DURUMU):
+            if sayilar.get(durum[0]):
+                p.append(f'<div><dt>{_e(durum[1])}</dt><dd>{_e(durum[4])}</dd></div>')
+        p.append('</dl></details>')
+    p.append('</section>')
     return "".join(p)
 
 
@@ -2065,16 +2093,25 @@ def plane_sayfa(ozet, simdi):
         ana_sayfa, p = p, []
     p.append(_toplam_karti(ozet))
     if takip:
-        if "hiz" in ozet:
-            p.append('<p class="soluk">Saatlik geçmiş yalnız hâlâ bitmiş görünen görevleri sayar. '
-                     'Takvim sonradan açılan görevleri bitiş gününde de gösterir.</p>')
         toplam, p = "".join(p), []
     kuyruklar = []
     ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)
     for sira, pr in enumerate(ozet["projeler"]):
         ad = _e(pr["ad"])
         p.append('<section class="proje" aria-labelledby="proje-%s">' % ad)
-        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (ad, ikon("cpu"), ad, _e(pr["aciklama"])))
+        if takip:
+            if not pr["plane_okundu"]:
+                durum = "Plane verisi eksik."
+            elif pr.get("yayin"):
+                durum = f'Yayına hazırlık için {len(pr["yayin"])} madde'
+            else:
+                durum = f'{pr["toplam"]} geliştirme görevi'
+            p.append('<details class="gx-urun-detay"><summary class="kart-ozeti">'
+                     f'<h2 id="proje-{ad}">{ikon("cpu")}<span class="odak-ad">{ad}</span></h2>'
+                     f'<span class="soluk">{_e(pr["aciklama"])}</span><span>{_e(durum)}</span>'
+                     f'<span class="ok">{ikon("caret-down")}</span></summary>')
+        else:
+            p.append(f'<h2 id="proje-{ad}">{ikon("cpu")}{ad}</h2><p class="soluk">{_e(pr["aciklama"])}</p>')
         if pr["ad"] == "idpass" and not pr["plane_okundu"]:
             p.append('<p role="status">Yayın maddeleri şu an okunamıyor.%s</p>' % (
                 " Aşağıdaki sayı yalnız önceki görevleri kapsar." if pr["toplam"] else ""))
@@ -2088,6 +2125,7 @@ def plane_sayfa(ozet, simdi):
             p.append(_urun_gorevleri(pr, simdi, 3, pr["ad"] == ipucu))
         kuyruk = _kuyruk_bolumu(pr["kuyruk"], aciklama=not takip and sira == 0, baslik=not takip)
         if takip:
+            p.append("</details>")
             kuyruklar.append(
                 '<section class="proje" data-urun="%s"><h2>%s</h2>%s</section>' % (ad, ad, kuyruk)
             )
@@ -2163,7 +2201,7 @@ CSS += """
 .hiz-gecmisi > summary:active { color: var(--koyu-lavanta); }
 .hiz-gunler { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hiz-gun)), 1fr));
   gap: var(--bosluk-2) var(--bosluk-4); margin-top: var(--bosluk-2); }
-.hiz-gunler h4 { margin: 0 0 var(--bosluk-1); }
+.hiz-gunler h3, .hiz-gunler h4 { margin: 0 0 var(--bosluk-1); }
 .hiz-gunler dl { margin: 0; font-variant-numeric: tabular-nums; }
 .hiz-gunler dl > div { display: flex; flex-wrap: wrap; justify-content: space-between;
   gap: 0 var(--bosluk-1); padding-block: var(--bosluk-1); }

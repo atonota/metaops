@@ -154,15 +154,21 @@ function laneFor(t) {
   return ['engelli', 'kapandi', 'bilinmiyor', 'gereksiz'].includes(t.durum) ? 'engel' : 'suruyor';
 }
 
+function attentionLabel(rows) {
+  if (!rows.length) return 'Engel yok';
+  return rows.every(t => t.durum === 'engelli') ? 'Engel var' : 'Kontrol gerekli';
+}
+
 let boardRows;
 function board() {
   const back = state.fromOverview
     ? `<button type="button" data-ilgi-don>${icon('once')}Genel bakışa dön</button>` : '';
   const heading = `<div class="gx-pano-baslik"><h2>Kanban</h2>${back}</div>`;
   if (!visible.length) return heading;
-  const cols = {sirada: 'Sırada', suruyor: 'Sürüyor', engel: 'İlgi bekliyor', bitti: 'Bitti', iptal: 'İptal edildi'};
+  const cols = {sirada: 'Sırada', suruyor: 'Sürüyor', engel: '', bitti: 'Bitti', iptal: 'İptal edildi'};
   const groups = Object.fromEntries(Object.keys(cols).map(k => [k, []]));
   for (const t of visible) groups[laneFor(t)].push(t);
+  cols.engel = attentionLabel(groups.engel);
   boardRows = groups;
   const current = Object.hasOwn(cols, state.lane) ? state.lane
     : Object.keys(cols).find(key => groups[key].length) || 'sirada';
@@ -186,27 +192,36 @@ function board() {
 
 function overview() {
   const todayRows = last && visible.length && buckets(visible, last);
-  const attention = visible.filter(t => laneFor(t) === 'engel').length;
-  const action = visible.length ? `<button type="button" data-ilgi="${attention}"
-    aria-label="İlgi bekliyor, ${attention} görev. Kanban’da aç">
-    ${icon('engel')}İlgi bekliyor <b>${attention}</b> ${icon('ilerle')}</button>` : '';
+  const attention = visible.filter(t => laneFor(t) === 'engel');
+  const label = attentionLabel(attention);
+  const action = visible.length ? `<button type="button" data-ilgi="${attention.length}"
+    aria-label="${label}, ${attention.length} görev. Kanban’da aç">
+    ${icon('engel')}${label} <b>${attention.length}</b> ${icon('ilerle')}</button>` : '';
   const summary = todayRows ? mainKeys.map(k => metric(todayRows, k)).join('') : '';
   const filtered = state.query || Object.keys(filters).some(k => k !== 'proje' && state.selected[k]?.length);
   el('gx-toplam').hidden = Boolean(filtered || state.selected.proje?.length);
   el('gx-urunler').hidden = Boolean(filtered);
   if (!filtered) loadSection('genel');
   applyProducts('genel');
-  const products = options.proje.filter(name => included('proje', name)).map(name => {
+  const productNames = [...new Set([...(data.urunler || []), ...options.proje])];
+  const products = productNames.filter(name => included('proje', name)).map(name => {
     const rows = visible.filter(t => t.proje === name);
     if (!rows.length) return '';
-    const remaining = last ? buckets(rows, last).kalan.length : 'Bilinmiyor';
+    const remaining = last ? `${buckets(rows, last).kalan.length} açık` : 'Açık görev sayısı bilinmiyor';
     return `<button type="button" data-urun-listesi="${esc(name)}"><strong>${esc(name)}</strong>
-      <span>${rows.length} görev</span><span>${remaining} açık</span>${icon('sonra')}</button>`;
+      <span>${rows.length} görev</span><b>${remaining}</b>${icon('sonra')}</button>`;
   }).join('');
-  el('gx-dagilim').innerHTML = `<div class="gx-genel-baslik">
-      <h2>${!data.eski && last === today ? 'Bugün Plane’de' : 'Son Plane kaydı'}</h2>${action}
-    </div>
-    ${summary ? `<div class="gx-ozet">${summary}</div>` : ''}
-    <div class="gx-urun-listesi">${products}</div>
+  el('gx-dagilim').innerHTML = `
+    <section class="gx-gunluk-ozeti" aria-labelledby="gx-gunluk-baslik">
+      <div class="gx-genel-baslik">
+        <h2 id="gx-gunluk-baslik">${!data.eski && last === today ? 'Bugün Plane’de' : 'Son Plane kaydı'}</h2>
+        ${action}
+      </div>
+      ${summary ? `<div class="gx-ozet">${summary}</div>` : ''}
+    </section>
+    ${products ? `<section class="gx-urun-ozeti" aria-labelledby="gx-urun-baslik">
+      <h2 id="gx-urun-baslik">Ürüne göre açık görevler</h2>
+      <div class="gx-urun-listesi">${products}</div>
+    </section>` : ''}
     ${filtered ? '<p class="gx-aciklama">Tüm ürün ayrıntılarını görmek için görev filtrelerini temizleyin.</p>' : ''}`;
 }
