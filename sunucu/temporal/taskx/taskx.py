@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I
+import hareket as takvim_hareketi
 import hiz
 
 TR = timezone(timedelta(hours=3))  # Türkiye has no daylight saving time.
@@ -375,10 +376,14 @@ YENILEME_JS = """
   }
   setInterval(function () {
     if (dur || document.hidden) return;
-    if (document.querySelector('details[open], dialog[open]')) return;
+    var acik = document.querySelectorAll('details[open], dialog[open]');
+    for (var i = 0; i < acik.length; i++) {
+      if (!acik[i].closest('[hidden], details:not([open])') && acik[i].getClientRects().length) return;
+    }
     if (document.documentElement.hasAttribute('data-klavye')) return;
     var etkin = document.activeElement;
-    if (etkin && etkin !== document.body && etkin !== dugme) return;
+    if (etkin && etkin !== document.body && etkin !== dugme &&
+        !etkin.matches('#gx [role=tab], #gx details:not([open]) > summary')) return;
     location.reload();
   }, 60000);
 })();
@@ -758,7 +763,19 @@ FAVICON = "data:image/svg+xml," + urllib.parse.quote(
 )
 
 
-def _iskelet(govde, grafik_veri=None):
+def _gorunum_dosyasi(ad):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), ad), encoding="utf-8") as dosya:
+        return dosya.read()
+
+
+# All four parts share one private scope and one CSP hash.
+GORUNUM_JS = "(function () {\n" + "\n".join(
+    _gorunum_dosyasi(ad) for ad in ("gorunum.js", "takvim.js", "gorevler.js", "gezinme.js")
+) + "\n})();"
+GORUNUM_CSS = _gorunum_dosyasi("gorunum.css") + _gorunum_dosyasi("duzen.css")
+
+
+def _iskelet(govde, grafik_veri=None, *, takip=False):
     grafik = ""
     if grafik_veri is not None:
         grafik = (
@@ -766,6 +783,8 @@ def _iskelet(govde, grafik_veri=None):
             '<script src="/static/echarts.min.js" defer></script><script>%s</script>'
             % (json_gom(grafik_veri), GRAFIK_JS)
         )
+    if takip:
+        grafik += "<script>%s</script>" % GORUNUM_JS
     return (
         '<!doctype html><html lang="tr"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -776,7 +795,8 @@ def _iskelet(govde, grafik_veri=None):
         '<div class="cekme" id="cekme" role="status" aria-live="polite">%s<span>Yenilemek için çekin</span></div>'
         "<main>%s</main>"
         "<script>%s</script><script>%s</script><script>%s</script><script>%s</script>%s</body></html>"
-        % (FAVICON, CSS, ikon("arrow-clockwise"), govde, KLAVYE_JS, YENILEME_JS, CEKME_JS, LISTE_JS, grafik)
+        % (FAVICON, CSS + (GORUNUM_CSS if takip else ""), ikon("arrow-clockwise"), govde,
+           KLAVYE_JS, YENILEME_JS, CEKME_JS, LISTE_JS, grafik)
     )
 
 
@@ -1158,7 +1178,9 @@ GOREV_DURUMLARI = (
     ("gereksiz", "PR bulunamadı", "gri", "recycle", "Görev bitti görünüyor ama PR'ını bulamadık.", "bakilacak"),
     ("bilinmiyor", "Durum doğrulanamadı", "kum", "list-checks", "Plane okunamadı.", "bakilacak"),
 )
-DURUM_BILGISI = {d[0]: d for d in GOREV_DURUMLARI}
+# A cancellation is a separate outcome, never progress or an unresolved task.
+IPTAL_DURUMU = ("iptal", "İptal edildi", "gul", "x-circle", "Plane’de iptal edilen görevler bitenlere girmez.", "iptal")
+DURUM_BILGISI = {d[0]: d for d in (*GOREV_DURUMLARI, IPTAL_DURUMU)}
 KAPALI_NEDENI = {
     "COMPLETED": "Son kuyruk çalışması tamamlandı.",
     "TERMINATED": "Kuyruk elle kapatıldı.",
@@ -1265,6 +1287,8 @@ def gorev_durumu(plane_durum, plane_okundu, calisiyor, pr_kod):
     # A worker can still be finishing after GitHub has confirmed delivery.
     if pr_kod == "birlesti":
         return "ana_dal"
+    if plane_durum == "Cancelled":
+        return "iptal"
     if calisiyor:
         return "calisiyor"
     if not plane_okundu:
@@ -1366,7 +1390,11 @@ def ilerleme_topla(onayli, plane, kuyruklar, prler, sureler=None):
 def _gruplu(sayilar, durumlar):
     """[(group, group total, states with their counts)] in the shared display order."""
     sonuc = []
-    for grup in DURUM_GRUPLARI:
+    gruplar = DURUM_GRUPLARI
+    if sayilar.get("iptal"):
+        gruplar += (("iptal", "İptal edilenler", ""),)
+        durumlar += (IPTAL_DURUMU,)
+    for grup in gruplar:
         ic = [(d, sayilar[d[0]]) for d in durumlar if d[5] == grup[0] and sayilar.get(d[0])]
         sonuc.append((grup, sum(n for _, n in ic), ic))
     return sonuc
@@ -1585,8 +1613,7 @@ def _kuyruk_bolumu(kuyruk, aciklama):
 
 
 # ---- Calendar ---------------------------------------------------------------
-# Every day shows the tasks finished in Plane and the task PRs opened, merged
-# and closed on GitHub. Days follow Türkiye time.
+# All calendar counts refer to distinct Plane tasks. Days follow Türkiye time.
 
 GUN_KISA = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 # Key, list title, colour, icon, legend label.
@@ -1729,7 +1756,10 @@ DURUM_BILGISI.update({d[0]: d for d in YAYIN_DURUMLARI if d[0] not in DURUM_BILG
 
 def _yayin_maddesi(item, active, pull):
     state = item.get("durum")
-    if state == "Done":
+    if state == "Cancelled":
+        status = "iptal"
+        active = None
+    elif state == "Done":
         status = "kabul"
         active = None
     elif active:
@@ -1864,24 +1894,98 @@ def _toplam_karti(ozet):
     return "".join(p)
 
 
-def plane_sayfa(ozet, simdi):
-    p = [
-        '<header class="ust"><div><h1 class="marka">' + LOGO + '</h1>'
-        '<p class="soluk">Bu sayfa %s görevlerinin ilerlemesini gösterir. '
-        'Görev listesi Plane\'den, kuyruk bilgisi Temporal\'dan, PR bilgisi GitHub\'dan gelir.</p></div>'
-        '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler. '
-        'Bir bölüm açıkken sayfa yenilenmez.</p>'
+def _aylik_ozet(hareket):
+    """Gün sonunda hâlâ açık olan kayıtları aralıklardan say. Betiksiz görünüm."""
+    from datetime import date
+
+    tarih = hareket.get("son_gun") or (None if hareket.get("eski") else hareket["bugun"])
+    if not tarih:
+        return '<p class="gx-uyari">Henüz görev kaydı yok.</p>'
+    bugun = date.fromisoformat(tarih)
+    gun = bugun.replace(day=1)
+    gorunen = hareket["gorevler"]
+    p = ['<h2>%s %s</h2>' % (AYLAR[gun.month - 1], gun.year)]
+    if hareket.get("uyari"):
+        p.append('<p class="gx-uyari">%s</p>' % _e(hareket["uyari"]))
+    if any(not g.get("eklenen") for g in gorunen):
+        p.append('<p class="gx-uyari">Bazı görevlerin eklenme tarihi yok. Sayılar bilinen kayıtları gösterir.</p>')
+    if not gorunen:
+        return "".join(p) + "<p>Bu ay için görev verisi yok.</p>"
+    p.append("<p>Kalan sayısı, önceki günlerden gelen açık görevleri de içerir.</p>")
+    while gun <= bugun:
+        tarih = gun.isoformat()
+        eklenen = sum(g.get("eklenen") == tarih for g in gorunen)
+        biten = sum(tarih in g["biten"] for g in gorunen)
+        kalan = sum(any(a <= tarih and (not b or tarih < b) for a, b in g["araliklar"]) for g in gorunen)
+        p.append(
+            '<div class="gx-ozet"><b>%s</b><span data-olcu="eklenen">Eklenen +%d</span>'
+            '<span data-olcu="biten">Biten −%d</span><span data-olcu="kalan">Kalan %d</span></div>'
+            % (gun_yaz(gun), eklenen, biten, kalan)
+        )
+        gun += timedelta(days=1)
+    return "".join(p)
+
+
+def _takip_basligi(simdi):
+    return (
+        '<div id="gx"><header class="gx-ust">'
+        '<h1 class="marka">%s</h1><div class="gx-zaman">'
+        '<span>Son okuma <time datetime="%s">%s</time></span>'
         '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
-        "<span>Otomatik yenilemeyi durdur</span></button></div></header>"
-        % (_e(_urun_adlari()), ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle"))
-    ]
+        '<span>Otomatik yenilemeyi durdur</span></button></div></header>'
+        '<div id="gx-menu" hidden></div><div id="gx-bilgi" role="status"></div>'
+        % (LOGO, simdi.isoformat(), tarih_yaz(simdi), ikon("pause-circle"))
+    )
+
+
+def _takip_verisi(hareket):
+    gorevler = []
+    for g in hareket["gorevler"]:
+        url = g.get("pr_url") or ""
+        gorevler.append(dict(
+            g, pr_url=url if GITHUB_RE.fullmatch(url) else "",
+            hesap=hesap_adi(g.get("hesap")) if g.get("hesap") else "",
+        ))
+    durumlar = {d[0]: d[1] for d in GOREV_DURUMLARI}
+    durumlar.update(iptal="İptal edildi", kabul="Kabul edildi", inceleme="İncelemede")
+    return json_gom(dict(hareket, gorevler=gorevler, durumlar=durumlar, kodlar=PR_ETIKETI, asamalar=SURE_ASAMALARI))
+
+
+def plane_sayfa(ozet, simdi):
+    hareket = ozet.get("hareket")
+    takip = hareket is not None
+    if takip:
+        p = [_takip_basligi(simdi)]
+    else:
+        p = [
+            '<header class="ust"><div><h1 class="marka">' + LOGO + '</h1>'
+            '<p class="soluk">Bu sayfa %s görevlerinin ilerlemesini gösterir. '
+            'Görev listesi Plane\'den, kuyruk bilgisi Temporal\'dan, PR bilgisi GitHub\'dan gelir.</p></div>'
+            '<div><p class="soluk zaman">%sSon okuma: %s. Sayfa her dakika kendini yeniler. '
+            'Bir bölüm açıkken sayfa yenilenmez.</p>'
+            '<button type="button" class="dugme" id="yenileme" aria-pressed="false" hidden>%s'
+            "<span>Otomatik yenilemeyi durdur</span></button></div></header>"
+            % (_e(_urun_adlari()), ikon("clock"), _e(tarih_yaz(simdi)), ikon("pause-circle"))
+        ]
     for hata in ozet.get("hatalar") or []:
         p.append('<div class="bant pastel-gul" role="status">%s<p>%s</p></div>' % (ikon("warning-circle"), _e(hata)))
+    if takip:
+        p.append(
+            '<div id="gx-takvim">%s</div><div id="gx-kanban" hidden></div><div id="gx-liste" hidden></div>'
+            '<div id="gx-genel"><div id="gx-dagilim"></div><div id="gx-toplam">' % _aylik_ozet(hareket)
+        )
     p.append(_toplam_karti(ozet))
-    ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)  # the hint is written once
+    if takip:
+        if "hiz" in ozet:
+            p.append('<p class="soluk">Saatlik geçmiş yalnız hâlâ bitmiş görünen görevleri sayar. '
+                     'Takvim sonradan açılan görevleri bitiş gününde de gösterir.</p>')
+        p.append('</div><div id="gx-urunler">')
+    kuyruklar = []
+    ipucu = next((pr["ad"] for pr in ozet["projeler"] if pr["toplam"]), None)
     for sira, pr in enumerate(ozet["projeler"]):
-        p.append('<section class="proje" aria-labelledby="proje-%s">' % pr["ad"])
-        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (pr["ad"], ikon("cpu"), _e(pr["ad"]), _e(pr["aciklama"])))
+        ad = _e(pr["ad"])
+        p.append('<section class="proje" aria-labelledby="proje-%s">' % ad)
+        p.append('<h2 id="proje-%s">%s%s</h2><p class="soluk">%s</p>' % (ad, ikon("cpu"), ad, _e(pr["aciklama"])))
         if pr["ad"] == "idpass" and not pr["plane_okundu"]:
             p.append('<p role="status">Yayın maddeleri şu an okunamıyor.%s</p>' % (
                 " Aşağıdaki sayı yalnız önceki görevleri kapsar." if pr["toplam"] else ""))
@@ -1893,9 +1997,15 @@ def plane_sayfa(ozet, simdi):
                 _urun_gorevleri(pr, simdi, 4, pr["ad"] == ipucu)))
         elif not pr.get("yayin"):
             p.append(_urun_gorevleri(pr, simdi, 3, pr["ad"] == ipucu))
-        p.append(_kuyruk_bolumu(pr["kuyruk"], aciklama=sira == 0))
+        kuyruk = _kuyruk_bolumu(pr["kuyruk"], aciklama=not takip and sira == 0)
+        if takip:
+            kuyruklar.append(
+                '<section class="proje" data-urun="%s"><h2>%s</h2>%s</section>' % (ad, ad, kuyruk)
+            )
+        else:
+            p.append(kuyruk)
         p.append("</section>")
-    if ozet.get("takvim"):
+    if not takip and ozet.get("takvim"):
         basliklar = {g["kimlik"]: g["baslik"] for pr in ozet["projeler"] for g in pr["gorevler"]}
         for pr in ozet["projeler"]:
             for g in pr.get("yayin", []):
@@ -1905,7 +2015,15 @@ def plane_sayfa(ozet, simdi):
         '<p class="soluk" style="margin-top: var(--bosluk-4)">Arşivdeki görevlerin kodu ana daldadır. '
         "Bu yüzden arşivdeki görevler “Ana dalda” sayılır.</p>"
     )
-    return _iskelet("".join(p))
+    if takip:
+        p.append(
+            '</div></div><div id="gx-kuyruk"><h2>Kuyruklar ve hesaplar</h2>'
+            '<p>Kuyruk, görevleri çalışan hesaplara dağıtır. Burada yalnız ürün filtresi geçerlidir.</p>'
+            '<div class="gx-kuyruklar">%s</div></div>'
+            '<script type="application/json" id="gx-veri">%s</script></div>'
+            % ("".join(kuyruklar), _takip_verisi(hareket))
+        )
+    return _iskelet("".join(p), takip=takip)
 
 
 CSS += """
@@ -2042,7 +2160,7 @@ GITHUB_SURE = 300
 CSP = (
     "default-src 'none'; script-src 'self' %s; style-src 'unsafe-inline'; img-src data:; font-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS, LISTE_JS))
+    % " ".join("'%s'" % betik_ozeti(b) for b in (KLAVYE_JS, GRAFIK_JS, YENILEME_JS, CEKME_JS, LISTE_JS, GORUNUM_JS))
 )
 KUYRUK_ZAMAN_ASIMI = 10
 
@@ -2334,25 +2452,43 @@ def plane_govdesi(simdi):
     arsiv = _arsiv()
     olaylar = bitis_olaylari(plane, arsiv)
     ozet["takvim"] = takvim_verisi(olaylar, simdi)
+    if kaynak := os.environ.get("TQ_HAREKET"):
+        veri = takvim_hareketi.oku(kaynak, simdi)
+        if veri:
+            ozet["hareket"] = takvim_hareketi.birlestir(ozet, veri, simdi, SEVIYE_ADI)
+        if not ozet.get("hareket"):
+            ozet["hatalar"].append(
+                "Görev geçmişi okunamadı. Takvim yalnız hâlen bitmiş görevleri gösteriyor."
+            )
     if yol := os.environ.get("TQ_HIZ_DB"):
         olcum_ekle(ozet, yol, simdi, plane, arsiv, olaylar, hatalar or not onayli, gh_hata)
     return plane_sayfa(ozet, simdi)
 
 
+def _takvim_kaydi():
+    try:
+        kayit = os.stat(os.environ["TQ_HAREKET"])
+        return kayit.st_ino, kayit.st_mtime_ns
+    except (KeyError, OSError):
+        return None
+
+
 class Sayfa:
     def __init__(self):
-        self.son = (0, None)
+        self.son = (0, None, None)
         self.kilit = threading.Lock()
 
     def al(self, yenile=False):
-        zaman, govde = self.son
-        if not yenile and govde is not None and time.monotonic() - zaman < 130:
+        zaman, govde, takvim = self.son
+        if (not yenile and govde is not None and time.monotonic() - zaman < 130
+                and takvim == _takvim_kaydi()):
             return govde
         with self.kilit:
-            if not yenile and self.son[0] != zaman:
+            kayit = _takvim_kaydi()
+            if not yenile and self.son[0] != zaman and self.son[2] == kayit:
                 return self.son[1]
             govde = plane_govdesi(datetime.now(TR))
-            self.son = (time.monotonic(), govde)
+            self.son = (time.monotonic(), govde, kayit)
             return govde
 
     def izle(self):
