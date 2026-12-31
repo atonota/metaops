@@ -10,6 +10,7 @@ no network. No Temporal import here.
 
 import html
 import json
+import logging
 import os
 import re
 import subprocess
@@ -18,7 +19,7 @@ import urllib.error
 import urllib.request
 
 import onayli
-from kilit import ayir, kilit, paylar
+from kilit import ayir, kilit, okuma_sirasi, paylar
 import urun
 
 KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
@@ -108,10 +109,24 @@ def sonuc_html(sonuc, hesap):
     return aciklama_html("\n".join(satirlar))
 
 
-def http_istek(taban, anahtar, zaman_asimi=60, deneme=5):
+class TaramaBekliyor(Exception):
+    """A scan request was throttled or could not start before the deadline."""
+
+
+def http_istek(taban, anahtar, zaman_asimi=60, deneme=5, *, tarama=False):
     """Returns call(method, path, body) for the Plane API with the given key."""
 
+    deadline = time.monotonic() + 180 if tarama else None
+
     def cagir(yontem, yol, govde=None):
+        if tarama and yontem == "GET":
+            # Budget paginated lists. Never sleep inside the claim lock
+            # for the final issue check.
+            bekle = okuma_sirasi() if "?" in yol else 0
+            if time.monotonic() + bekle >= deadline:
+                raise TaramaBekliyor
+            if bekle:
+                time.sleep(bekle)
         veri = None if govde is None else json.dumps(govde).encode()
         for i in range(deneme):
             istek = urllib.request.Request(taban.rstrip("/") + yol, data=veri, method=yontem,
@@ -121,6 +136,8 @@ def http_istek(taban, anahtar, zaman_asimi=60, deneme=5):
                     govde_metin = cevap.read()
                     return json.loads(govde_metin) if govde_metin else {}
             except urllib.error.HTTPError as hata:
+                if hata.code == 429 and tarama:
+                    raise TaramaBekliyor from hata
                 # Plane limits each key per minute. Wait as long as Plane asks, then try again.
                 if hata.code == 429 and i < deneme - 1:
                     time.sleep(min(int(hata.headers.get("Retry-After") or 10), 60))
@@ -266,6 +283,15 @@ class Proje:
     def yorum(self, plane_id, icerik_html):
         self.istek("POST", "%s/issues/%s/comments/" % (self.yol, plane_id), {"comment_html": icerik_html})
 
+    def _kapanis_yorumu(self, plane_id, metin):
+        # A second scan may follow a successful comment and a rejected PATCH.
+        if os.environ.get("TQ_KILIT"):
+            notes = _hepsi(self.istek, f"{self.yol}/issues/{plane_id}/comments/")
+            if any(not row.get("deleted_at") and row.get("created_by") == self.bot()
+                   and html_metin(row.get("comment_html")) == metin for row in notes):
+                return
+        self.yorum(plane_id, aciklama_html(metin))
+
     def baglanti(self, plane_id, url, baslik):
         # Plane rejects a repeated address, and a task that ran again keeps its PR link.
         yol = "%s/issues/%s/links/" % (self.yol, plane_id)
@@ -327,9 +353,9 @@ class Proje:
                 continue
             yeni = BITTI if "MERGED" in prlar else ENGELLI
             if yeni == ENGELLI:
-                self.yorum(is_["id"], aciklama_html(
+                self._kapanis_yorumu(is_["id"],
                     "PR birleşmeden kapandı. İşin kodu ana dalda olmayabilir.\n"
-                    "Kodu ana dalda arayın. Kod varsa işi “Done” yapın. Kod yoksa işi “Todo” yapın."))
+                    "Kodu ana dalda arayın. Kod varsa işi “Done” yapın. Kod yoksa işi “Todo” yapın.")
             self.durum_yap(is_["id"], yeni)
             is_["state"] = d[yeni]
 
@@ -385,7 +411,13 @@ class Proje:
             not_ = "Ajan işe başladı. Hesap: %s" % hesap
             if not onayli_mi(gorev):
                 not_ += "\nBu görev onaylı ilk listede yok ya da Plane'de değiştirilmiş."
-            self.yorum(is_["id"], aciklama_html(not_))
+            try:
+                self.yorum(is_["id"], aciklama_html(not_))
+            except TaramaBekliyor:
+                # The confirmed state change owns the task. Do not orphan it
+                # or claim another one because of a rate-limited audit note.
+                logging.getLogger(__name__).warning(
+                    "Plane 429: %s için başlangıç yorumu yazılamadı.", gorev["kimlik"])
             return {"plane_id": is_["id"], "gorev": gorev}
         return None
 

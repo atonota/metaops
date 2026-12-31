@@ -13,17 +13,22 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 import kuyruk
 import plane
 
 
-def _proje(proje_adi, *, sureli=False):
+def _proje(proje_adi, *, sureli=False, tarama=False):
     beklenen = os.environ.get("TQ_PLANE_PROJE")
     if proje_adi not in plane.URUNLER or proje_adi != beklenen:
         raise ValueError("Bu işçi yalnız %s projesinden iş alır." % beklenen)
     if sureli:
         return plane.ortamdan(proje_adi, istek=_sureli_istek())
+    if tarama and os.environ.get("TQ_KILIT"):
+        key = plane.anahtar_oku(os.environ["TQ_PLANE_ANAHTAR"])
+        call = plane.http_istek(os.environ["TQ_PLANE_URL"], key, zaman_asimi=30, tarama=True)
+        return plane.ortamdan(proje_adi, istek=call)
     return plane.ortamdan(proje_adi)
 
 
@@ -98,10 +103,13 @@ def plane_gorev_al(proje_adi, hesap, yayin=None):
                 activity.logger.warning("Plane bağlantısı kesildi. idpass listeyi yeniden okuyacak.")
                 return None
             raise
-    proje = _proje(proje_adi)
-    if proje_adi == "corecore" and os.environ.get("TQ_KILIT"):
-        proje.pay_acik = _pay_acik
-    return proje.gorev_al(hesap)
+    try:
+        proje = _proje(proje_adi, tarama=True)
+        if proje_adi == "corecore" and os.environ.get("TQ_KILIT"):
+            proje.pay_acik = _pay_acik
+        return proje.gorev_al(hesap)
+    except plane.TaramaBekliyor as exc:
+        raise ApplicationError("Plane taraması ertelendi.", type="PlaneScanDeferred") from exc
 
 
 def _pay_acik(pay):

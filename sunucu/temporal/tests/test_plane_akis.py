@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "isci"))
 
 from temporalio import activity  # noqa: E402
+from temporalio.exceptions import ApplicationError  # noqa: E402
 from temporalio.testing import WorkflowEnvironment  # noqa: E402
 from temporalio.worker import Worker  # noqa: E402
 
@@ -39,11 +40,14 @@ class SahteDunya:
         self.en_cok = 0
         self.bekle = bekle
         self.shared_file = True
+        self.scan_failures = []
         self.proje = "idpass"
 
     @activity.defn(name="plane_gorev_al")
     async def gorev_al(self, proje, hesap, yayin=None):
         assert proje == self.proje
+        if self.scan_failures:
+            raise ApplicationError("scan", type=self.scan_failures.pop())
         if yayin is not None:
             if set(yayin["active"]) & set(yayin["done"]):
                 raise ValueError("Görev iki kez sayıldı.")
@@ -286,6 +290,51 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
         son = await self.calistir(d, hesaplar=("02", "03", "04"), islem=islem)
         self.assertEqual(son["sayilar"], {"pr": 3})
 
+
+    async def test_tek_seferlik_kuyruk_sinir_sonrasi_tekrar_dener(self):
+        d = SahteDunya(1)
+        d.proje = "corecore"
+        d.scan_failures = ["PlaneScanDeferred"]
+        async with asyncio.timeout(12):
+            son = await self.calistir(d, kalici=False)
+        self.assertEqual(son["sayilar"], {"pr": 1})
+
+    async def test_sinir_sonrasi_yeni_sinyal_olmadan_tek_gorev(self):
+        d = SahteDunya(1)
+        d.proje = "corecore"
+        d.scan_failures = ["PlaneScanDeferred"] * 6
+
+        async def check(h):
+            async with asyncio.timeout(10):
+                for left in range(5, -1, -1):
+                    while len(d.scan_failures) > left:
+                        await asyncio.sleep(0.02)
+                    await self.env.sleep(68)
+                while not d.yazilan:
+                    await asyncio.sleep(0.02)
+                await h.signal("durdur")
+
+        son = await self.calistir(d, islem=check)
+        self.assertEqual(son["sayilar"], {"pr": 1})
+        self.assertIsNone(son["duraklatma_nedeni"])
+        self.assertEqual(len(d.alanlar), 1)
+
+    async def test_elle_durdurma_sinir_beklemesini_keser(self):
+        d = SahteDunya(1)
+        d.proje = "corecore-web"
+        d.scan_failures = ["PlaneScanDeferred"]
+
+        async def check(h):
+            async with asyncio.timeout(10):
+                while d.scan_failures:
+                    await asyncio.sleep(0.02)
+                await h.signal("duraklat")
+                await self.env.sleep(70)
+                self.assertEqual((await h.query("durum"))["duraklatma_nedeni"], "elle")
+                await h.signal("durdur")
+
+        await self.calistir(d, islem=check)
+        self.assertEqual(d.alanlar, [])
 
     async def test_corecore_kuyrugu_bosalinca_kapanmaz(self):
         # The queue must not stop: a task added later is still claimed.

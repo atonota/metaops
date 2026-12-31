@@ -7,17 +7,19 @@ An explicit idpass release capacity enables shared accounts and idle refresh.
 
 import asyncio
 from collections import Counter
+from dataclasses import replace
 from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError
+from temporalio.exceptions import ActivityError, ApplicationError
 
 # Task results that are not failures.
 ISLENEN = ("bol", "pr", "gereksiz", "engel", "kapsam_disi", "yerel")
 # Account problems: the account is closed, the task goes back to "Todo".
 HESAP_SORUNU = ("kota", "giris")
 PLANE_DENEME = RetryPolicy(maximum_attempts=5, initial_interval=timedelta(seconds=5))
+KALICI_TARAMA = replace(PLANE_DENEME, non_retryable_error_types=["PlaneScanDeferred"])
 
 
 def release_capacity(value):
@@ -125,8 +127,20 @@ class PlaneAkisi:
                     args.append({"active": [key for key, _ in self.calisan.values()], "done": done})
                 alinan = await workflow.execute_activity(
                     "plane_gorev_al", args=args,
-                    start_to_close_timeout=timedelta(minutes=5), retry_policy=PLANE_DENEME)
-            except ActivityError:
+                    start_to_close_timeout=timedelta(minutes=5),
+                    retry_policy=KALICI_TARAMA if self.kalici else PLANE_DENEME)
+            except ActivityError as exc:
+                if (self.kalici and isinstance(exc.cause, ApplicationError)
+                        and exc.cause.type == "PlaneScanDeferred"):
+                    # This queue normally wakes only on a Plane event. A
+                    # throttled scan must retry even if no other task changes.
+                    try:
+                        await workflow.wait_condition(
+                            lambda: bool(self.duraklatma_nedeni) or self.durdur_istendi,
+                            timeout=timedelta(seconds=65))
+                    except asyncio.TimeoutError:
+                        pass
+                    return
                 self.duraklatma_nedeni = "plane"
                 return
             if alinan is None:

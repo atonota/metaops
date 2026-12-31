@@ -1,5 +1,7 @@
 import fcntl
+import math
 import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -15,6 +17,30 @@ def kilit(ad):
     with (Path(kok) / (ad + ".lock")).open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
+
+
+def okuma_sirasi():
+    """Reserve a scan slot across the workers sharing the Plane key.
+
+    One slot per 1.5 seconds with eight immediately available after idle
+    time. Leave room in the 60/minute budget for claims and results.
+    Never keep the file lock during sleep or a network call.
+    """
+    yol = Path(os.environ["TQ_KILIT"]) / "plane-okuma"
+    with kilit("plane-okuma"):
+        now = time.time()
+        try:
+            next_slot = float(yol.read_text())
+        except (FileNotFoundError, ValueError):
+            next_slot = now
+        # A clock correction must not block the entire pool indefinitely.
+        if not math.isfinite(next_slot) or next_slot > now + 180:
+            next_slot = now
+        slot = max(now, next_slot)
+        temp = yol.with_suffix(".tmp")
+        temp.write_text(str(slot + 1.5))
+        temp.replace(yol)
+    return max(0.0, slot - 7 * 1.5 - now)
 
 
 def paylar():
