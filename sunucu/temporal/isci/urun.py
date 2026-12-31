@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Read product work without a tracker or a remote service."""
+import os
 import re
 from pathlib import Path, PurePosixPath
 
@@ -108,6 +109,16 @@ HAZIR = {
 ON_DENETIM = Path(__file__).with_name("on-denetim.sh")
 
 
+SDK_KILAVUZ = "apps/platform_core/platform_core/sdk/README.md"
+
+
+def ortak_okuma(baslik, metin):
+    # Reference-only tasks must leave the shared SDK guide untouched.
+    hedef = baslik + "\n" + re.sub(r"^Referans:.*$", "", metin, flags=re.M)
+    return SDK_KILAVUZ in metin and not re.search(
+        "readme|belge|rehber|kılavuz|doküman|dokuman|documentation", hedef, re.I)
+
+
 def istem(g):
     k = g["kimlik"]
     repo = depo(k)
@@ -121,6 +132,15 @@ def istem(g):
 Görevin davranışı o PR'da tamamsa aynı değişikliği yeniden yazma. TQ_SONUC: GEREKSIZ <o PR'daki uygulama dosyası ve iki test adı> yaz.
 Görev o PR'daki koda dayanıyorsa {dal} dalını origin/{hazir_dal} üzerinden aç. PR açıklamasına "Önce {hazir_pr} birleşmeli." yaz.
 """
+    if os.environ.get("TQ_TEK_GOREV") == "1":
+        plan = """İşi aynı görevde tamamla. Adımları kendi içinde planla ve sırayla sına.
+Alt görev oluşturma. Bölme komutu verme. Aynı dalda küçük kayıtlarla ilerle."""
+        if ortak_okuma(g["baslik"], g.get("aciklama", "")):
+            plan += f"\n{SDK_KILAVUZ} yalnız okuma kaynağıdır. Bu dosyayı değiştirme."
+    else:
+        plan = """Yeni iş 250 satırı aşacaksa kod yazma. Bağımsız sınanabilen 2 ile 6 küçük iş belirle.
+Her parçada davranışı ve testi belirt. Her parça en çok 250 satır olsun.
+Son satıra örnekteki gibi tek satır JSON yaz. TQ_SONUC: BOL ["İlk davranış ve testi","İkinci davranış ve testi"]"""
     return f"""Yalnız {repo} deposunda ürün kodu geliştir. Görev {k} — {g['baslik']}
 Kaynak kodu bu iş dizinindeki doğru depoda aç. Yoksa https://github.com/{repo}.git adresinden al.
 {dal} dalını yeniden kullan veya ana daldan oluştur. Önce aynı dalda açık değişiklik isteği var mı kontrol et.
@@ -128,9 +148,7 @@ Açık istek varsa onu ve denetimlerini incele, düzeltmeyi aynı dala gönder. 
 Kullanıcıya soru sorma, yetki cevabı bekleme. Teknik kararları mevcut kapsamda kendin ver.
 Kod yazmadan önce işi ve testleri planla. Eklenen ve silinen satırları birlikte say.
 Her PR için hedef 250 satırdır. Testleri azaltma. Önce açık PR varsa aynı dalda düzelt.
-Yeni iş 250 satırı aşacaksa kod yazma. Bağımsız sınanabilen 2 ile 6 küçük iş belirle.
-Her parçada davranışı ve testi belirt. Her parça en çok 250 satır olsun.
-Son satıra örnekteki gibi tek satır JSON yaz. TQ_SONUC: BOL ["İlk davranış ve testi","İkinci davranış ve testi"]
+{plan}
 Bölünmüş işte yalnız belirtilen parçayı yap. Alt işi tekrar bölme. Ana işte son bütünlüğü doğrula.
 Ayrılamayan değişiklikte aşım nedenini PR açıklamasına yaz.
 Yeni görev, alt görev, GitHub issue, proje kartı veya başka ajan işi oluşturma. Görev kaynağını ve kuyruğu değiştirme.

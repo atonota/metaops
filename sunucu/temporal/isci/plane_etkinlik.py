@@ -117,7 +117,8 @@ def _pay_acik(pay):
 
     async def sorgu():
         host = urlsplit("//" + os.environ["TQ_TEMPORAL"]).hostname
-        client = await Client.connect(f"{host}:{7232 + (pay or 6)}", namespace="agentix")
+        total = plane.plane_payi()[1]
+        client = await Client.connect(f"{host}:{7232 + (pay or total)}", namespace="agentix")
         h = client.get_workflow_handle("agentix-plane-corecore")
         d = await h.query("durum")
         return not d["duraklatma_nedeni"] and not d.get("durdur_istendi")

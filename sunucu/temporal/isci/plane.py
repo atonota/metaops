@@ -13,13 +13,14 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.request
 
 import onayli
-from kilit import ayir, kilit, okuma_sirasi, paylar
+from kilit import ayir, kilit, okuma_sirasi, paylar, ortak_oku
 import urun
 
 KAYNAK = "agentix-urun"  # external_source of the imported approved tasks
@@ -145,6 +146,10 @@ def http_istek(taban, anahtar, zaman_asimi=60, deneme=5, *, tarama=False):
                 raise
         raise RuntimeError("Plane yanıt vermedi")
 
+    if tarama and os.environ.get("TQ_KILIT") and os.environ.get("TQ_PLANE_PAY", "").endswith("/9"):
+        import hashlib
+        cagir.scope = hashlib.sha256((taban + "\0" + anahtar).encode()).hexdigest()
+        cagir.since = time.time_ns()
     return cagir
 
 
@@ -158,7 +163,7 @@ def ortamdan(proje_adi, istek=None):
     alan = os.environ.get("TQ_PLANE_ALAN", "agentix")
     if istek is None:
         istek = http_istek(os.environ["TQ_PLANE_URL"], anahtar_oku(os.environ["TQ_PLANE_ANAHTAR"]))
-    projeler = _hepsi(istek, "/api/v1/workspaces/%s/projects/" % alan)
+    projeler = _liste(istek, "/api/v1/workspaces/%s/projects/" % alan)
     # Plane allows no "-" in a project name, so a project is also found by its identifier (CW).
     onek = URUNLER.get(proje_adi, ("",))[0]
     for p in projeler:
@@ -212,6 +217,28 @@ class PrDurumlari:
 pr_durumlari = PrDurumlari()
 
 
+def ortak_pr(depo_dal):
+    """Use the repository's own task branch. Never interpret an error as an empty list."""
+    repo, branch = depo_dal
+    if repo not in {r for _, r in URUNLER.values()} or not re.fullmatch(r"task/[a-z]+-p[0-9]+", branch):
+        raise ValueError("Geçersiz görev dalı.")
+
+    def read():
+        rows = _gh_json("api", f"repos/{repo}/pulls?state=all&head=atonota:{branch}&per_page=100",
+                        "--jq", "map({state,merged_at})")
+        if not isinstance(rows, list) or len(rows) >= 100:
+            raise TaramaBekliyor
+        states = []
+        for row in rows:
+            if row.get("state") not in ("open", "closed") or "merged_at" not in row:
+                raise TaramaBekliyor
+            states.append("MERGED" if row["merged_at"] else row["state"].upper())
+        return ["OPEN"] if "OPEN" in states else states
+
+    # A cached blocker can postpone a claim. Never reuse absence to release one.
+    return ortak_oku("pr:" + repo + ":" + branch, read, 60, cacheable=lambda rows: rows == ["OPEN"])[1]
+
+
 def on_sartlar(metin):
     """Task ids that must be merged before this task starts."""
     satir = re.search(r"^BAŞLAMA ŞARTI:.*$", metin, re.M)
@@ -221,6 +248,30 @@ def on_sartlar(metin):
 def dosyalar(metin):
     satir = re.search(r"^Referans:(.*)$", metin, re.M)
     return {d.strip().rstrip(".") for d in satir[1].split(",") if "/" in d} if satir else set()
+
+
+def yazilacak(baslik, metin):
+    yollar = dosyalar(metin)
+    if urun.ortak_okuma(baslik, metin):
+        yollar.discard(urun.SDK_KILAVUZ)
+    return yollar
+
+
+def kaynak_var():
+    """Keep capacity for Plane, Temporal and CI. Only defer unclaimed work."""
+    if os.environ.get("TQ_TEST_HAVUZU") != "1":
+        return True
+    with open("/proc/meminfo", encoding="ascii") as f:
+        free_kib = next(int(s.split()[1]) for s in f if s.startswith("MemAvailable:"))
+    disk = shutil.disk_usage(os.environ["TQ_CALISMA_KOK"])
+    return free_kib >= 16 * 1024**2 and disk.free >= 40 * 1024**3
+
+
+def _liste(istek, yol):
+    scope = getattr(istek, "scope", None)
+    if isinstance(scope, str):
+        return ortak_oku(scope + yol, lambda: _hepsi(istek, yol), 120)[1]
+    return _hepsi(istek, yol)
 
 
 def _hepsi(istek, yol):
@@ -263,7 +314,7 @@ class Proje:
 
     def durumlar(self):
         if self._durumlar is None:
-            self._durumlar = {d["name"]: d["id"] for d in _hepsi(self.istek, self.yol + "/states/")}
+            self._durumlar = {d["name"]: d["id"] for d in _liste(self.istek, self.yol + "/states/")}
         return self._durumlar
 
     def bot(self):
@@ -275,7 +326,7 @@ class Proje:
         return _hepsi(self.istek, self.yol + "/issues/")
 
     def etiketler(self):
-        return {e["id"]: e["name"] for e in _hepsi(self.istek, self.yol + "/labels/")}
+        return {e["id"]: e["name"] for e in _liste(self.istek, self.yol + "/labels/")}
 
     def durum_yap(self, plane_id, durum_adi):
         self.istek("PATCH", "%s/issues/%s/" % (self.yol, plane_id), {"state": self.durumlar()[durum_adi]})
@@ -339,6 +390,8 @@ class Proje:
         if not all(self._birlesti(k, isler) for k in on_sartlar(metin)):
             return True
         bakilan = dosyalar(metin) if os.environ.get("TQ_PLANE_DOSYA") == "1" else set()
+        if bakilan and os.environ.get("TQ_TEK_GOREV") == "1":
+            bakilan = yazilacak(is_["name"], metin)
         return bool(bakilan) and self._dosya_tutan(isler, bakilan)
 
     def birlesenleri_bitir(self, isler):
@@ -369,8 +422,15 @@ class Proje:
         pay, bolen = plane_payi()
         todo = self.durumlar()[ALINACAK]
         basla = time.time_ns()
-        yardim = paylar() if self.ad == "corecore" and bolen == 6 else set()
-        hepsi = self.isler()
+        yardim = paylar() if self.ad == "corecore" and bolen in (6, 9) else set()
+        scope = getattr(self.istek, "scope", None)
+        if isinstance(scope, str) and self.ad == "corecore":
+            # Only join a read that overlapped this scan. Keep its original timestamp
+            # for file locks. A fresh GET inside the issue lock still guards every claim.
+            basla, hepsi = ortak_oku(scope + self.yol + "/issues/", self.isler, 45, self.istek.since)
+            self._prlar = ortak_pr
+        else:
+            hepsi = self.isler()
         numarali = {int(i["sequence_id"]): i for i in hepsi}
         self._pr_bellek = {}
         self.birlesenleri_bitir(numarali)
@@ -396,10 +456,14 @@ class Proje:
                 gorev["baslik"] = ("Alt işler tamamlandı. Bütünlüğü doğrula. " + gorev["baslik"])[:255]
             if os.environ.get("TQ_KILIT"):
                 yollar = dosyalar(gorev["aciklama"]) if os.environ.get("TQ_PLANE_DOSYA") == "1" else set()
+                if yollar and os.environ.get("TQ_TEK_GOREV") == "1":
+                    yollar = yazilacak(gorev["baslik"], gorev["aciklama"])
                 with ayir(gorev["kimlik"], yollar, basla) as uygun:
                     kaynak = int(is_["sequence_id"]) % bolen
                     if not uygun or (kaynak != pay and (kaynak not in paylar() or not self.pay_acik(kaynak))):
                         continue
+                    if not kaynak_var():
+                        raise TaramaBekliyor("Sunucunun boş belleği veya disk alanı azaldı.")
                     simdi = self.istek("GET", f"{self.yol}/issues/{is_['id']}/")
                     if (simdi["id"] != is_["id"] or simdi["state"] != todo
                             or simdi["updated_at"] != is_["updated_at"] or simdi.get("archived_at")
@@ -482,6 +546,12 @@ class Proje:
         tur = sonuc.get("tur", "hata")
         if tur == "bol":
             with kilit("plan-" + plane_id):
+                if os.environ.get("TQ_TEK_GOREV") == "1":
+                    current = self.istek("GET", f"{self.yol}/issues/{plane_id}/")
+                    if current["state"] == self.durumlar()[CALISIYOR]:
+                        self._kapanis_yorumu(plane_id, "Ajan bölme istedi. Yeni görev açılmadı.")
+                        self.durum_yap(plane_id, ENGELLI)
+                    return
                 return self.alt_isler(plane_id, sonuc.get("ayrinti"))
         if tur == "pr" and str(sonuc.get("ayrinti", "")).startswith("https://github.com/"):
             self.baglanti(plane_id, sonuc["ayrinti"], "PR")

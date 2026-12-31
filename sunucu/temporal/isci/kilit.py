@@ -43,6 +43,30 @@ def okuma_sirasi():
     return max(0.0, slot - 7 * 1.5 - now)
 
 
+def ortak_oku(key, fetch, ttl, since=0, *, cacheable=bool):
+    """Coalesce overlapping reads. Return the start time of the original snapshot."""
+    import hashlib
+    import json
+    import tempfile
+
+    name = "scan-" + hashlib.sha256(key.encode()).hexdigest()
+    path = Path(os.environ["TQ_KILIT"]) / name
+    with kilit(name):
+        now = time.time_ns()
+        try:
+            start, end, rows = json.loads(path.read_bytes())
+            if 0 < start <= end <= now and end >= since and now - end < ttl * 10**9:
+                return start, rows
+        except (OSError, ValueError, TypeError):
+            pass
+        rows = fetch()
+        if rows is not None and cacheable(rows):
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+                f.write(json.dumps([now, time.time_ns(), rows], ensure_ascii=False).encode())
+            os.replace(f.name, path)
+        return now, rows
+
+
 def paylar():
     import json
     import time
@@ -55,7 +79,8 @@ def paylar():
             if not 0 <= time.time() - os.fstat(f.fileno()).st_mtime < 150:
                 return set()
             ids = json.load(f)
-        if isinstance(ids, list) and all(type(x) is int and 0 <= x <= 5 for x in ids):
+        limit = 9 if os.environ.get("TQ_PLANE_PAY", "").endswith("/9") else 6
+        if isinstance(ids, list) and all(type(x) is int and 0 <= x < limit for x in ids):
             return set(ids)
     except (OSError, ValueError):
         pass
