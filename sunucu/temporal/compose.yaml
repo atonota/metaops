@@ -47,6 +47,13 @@ services:
         [{"proje": "idpass", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
         {"proje": "corecore", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
         {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL3_PORT:-7235}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL4_PORT:-7236}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL5_PORT:-7237}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL6_PORT:-7238}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL7_PORT:-7239}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL8_PORT:-7240}", "akis": "agentix-plane-corecore"},
+        {"proje": "corecore", "adres": "${TEMPORAL_IP}:${TEMPORAL9_PORT:-7241}", "akis": "agentix-plane-corecore"},
         {"proje": "corecore-web", "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"}]
       TQ_PLANE_URL: http://${TEMPORAL_IP}:${PLANE_PORT:-8791}
       TQ_PLANE_ANAHTAR: /veri/plane.anahtar
@@ -66,7 +73,7 @@ services:
     restart: unless-stopped
 
   # Plane webhook alıcısı. Plane'de bir görev açılınca ya da değişince Plane bu servise haber verir.
-  # Servis Plane'in imzasını denetler ve iki corecore kuyruğuna "yenile" sinyali gönderir.
+  # Servis Plane'in imzasını denetler ve dokuz corecore kuyruğuna "yenile" sinyali gönderir.
   # Zamanlayıcı ve yoklama yoktur. Servis yalnız Plane'in isteğine yanıt verir.
   # gizli/plane-webhook.sir Plane'in webhook sırrıdır. Dosya depoya girmez.
   # Plane özel ağ adresine yalnız WEBHOOK_ALLOWED_IPS izin verirse gönderir. Ayrıntı README.md dosyasındadır.
@@ -79,6 +86,13 @@ services:
         [{"proje_kimligi": "${IDPASS_PROJE_KIMLIGI:?IDPASS_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-idpass"},
         {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-corecore"},
         {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL2_PORT:-7234}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL3_PORT:-7235}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL4_PORT:-7236}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL5_PORT:-7237}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL6_PORT:-7238}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL7_PORT:-7239}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL8_PORT:-7240}", "akis": "agentix-plane-corecore"},
+        {"proje_kimligi": "${CORECORE_PROJE_KIMLIGI:?CORECORE_PROJE_KIMLIGI gerekli}", "adres": "${TEMPORAL_IP}:${TEMPORAL9_PORT:-7241}", "akis": "agentix-plane-corecore"},
         {"proje_kimligi": "${CORECORE_WEB_PROJE_KIMLIGI:?CORECORE_WEB_PROJE_KIMLIGI gerekli}", "adres": "temporal:7233", "akis": "agentix-plane-corecore-web"}]
     volumes:
       - ./gizli/plane-webhook.sir:/veri/plane-webhook.sir:ro

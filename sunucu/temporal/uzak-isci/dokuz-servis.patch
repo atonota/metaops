@@ -1,0 +1,75 @@
+--- a/isci/takip.py
++++ b/isci/takip.py
+@@ -188,5 +188,5 @@
+     for ad in plane.URUNLER:
+         try:
+-            portlar = range(7233, 7239) if ad == "corecore" else [7233]
++            portlar = range(7233, 7242) if ad == "corecore" else [7233]
+             sonuc = await asyncio.gather(*(asyncio.wait_for(sorgu(ad, n), 15) for n in portlar),
+                                          return_exceptions=True)
+@@ -196,5 +196,5 @@
+                 print("eksik", ad, len(kuyruklar), flush=True)
+             if ad == "corecore" and uygula:
+-                acik = [(n + 1) % 6 for n, q in enumerate(sonuc)
++                acik = [(n + 1) % 9 for n, q in enumerate(sonuc)
+                         if isinstance(q, dict) and not q.get("duraklatma_nedeni") and not q.get("durdur_istendi")
+                         and Path(f"/hazir/t{n+1}-corecore").is_file()]
+--- a/besleyici/besle.py
++++ b/besleyici/besle.py
+@@ -19,7 +19,7 @@
+ ONCELIK = ("urgent", "high", "medium", "low", "none")
+ # ürün -> (işçi payı sayısı, pay başına hedef "Todo" sayısı)
+-URUN_AYAR = {"corecore": (6, 2), "corecore-web": (1, 3), "idpass": (1, 2)}
++URUN_AYAR = {"corecore": (9, 9), "corecore-web": (1, 3), "idpass": (1, 2)}
+ # ürün -> süren ve birleşme bekleyen işlerin en çok sayısı. Birleşme ve CI hızını aşan besleme PR yığar.
+-IS_SINIRI = {"corecore": 18, "corecore-web": 8, "idpass": 4}
++IS_SINIRI = {"corecore": 81, "corecore-web": 8, "idpass": 4}
+ AKTIF = ("In Progress", "Birleşme bekliyor")
+ EN_COK = 12  # bir çalışmada alınan en çok görev
+@@ -51,5 +51,6 @@
+
+
+-def sec(isler, durum_adi, onek, bitenler, bagimlilik, beklet, on_sart, bolen, hedef, en_cok=EN_COK, sinir=None):
++def sec(isler, durum_adi, onek, bitenler, bagimlilik, beklet, on_sart, bolen, hedef,
++        en_cok=EN_COK, sinir=None, bos_yol=None):
+     """Alınacak görevleri döndürür. Saf işlevdir, ağa çıkmaz.
+
+@@ -65,4 +66,6 @@
+
+     def sartlar_tamam(i):
++        if bos_yol and not bos_yol(i):
++            return False
+         kod = kod_yap(onek, i)
+         return all(k in bitenler for k in [*on_sart(i), *bagimlilik.get(kod, [])])
+@@ -138,6 +141,17 @@
+             metin = plane.html_metin(i.get("description_html"))
+             return [*plane.on_sartlar(metin), *zincir_sartlari(metin, kod_yap(onek, i))]
++        # Conflict-blocked Todo items cannot fill an available development slot.
++        bos_yol = None
++        if ad == "corecore":
++            busy = set()
++            for item in isler:
++                if durum_adi.get(item["state"]) in AKTIF:
++                    busy.update(plane.dosyalar(plane.html_metin(item.get("description_html"))))
++            def bos_yol(i, locked=busy):
++                paths = plane.yazilacak(i["name"], plane.html_metin(i.get("description_html")))
++                return not locked.intersection(paths)
++
+         secilen = sec(isler, durum_adi, onek, bitenler, bagimlilik, beklet, on_sart, bolen, hedef,
+-                      sinir=IS_SINIRI.get(ad))
++                      sinir=IS_SINIRI.get(ad), bos_yol=bos_yol)
+         sayi = lambda d: sum(1 for i in isler if durum_adi.get(i.get("state")) == d)
+         print("%s: Backlog %d, Todo %d, süren ve birleşme bekleyen %d (sınır %s), alınacak %d" % (
+--- a/besleyici/test_besle.py
++++ b/besleyici/test_besle.py
+@@ -15,4 +15,10 @@
+
+ class Secim(unittest.TestCase):
++    def test_kilitli_gorev_bos_yeri_doldurmaz(self):
++        group = [is_(1, "t"), is_(2), is_(3)]
++        selected = besle.sec(group, D, "CC", set(), {}, set(), lambda _: [], 1, 1,
++                             bos_yol=lambda i: i["sequence_id"] == 3)
++        self.assertEqual(selected, [group[2]])
++
+     def test_hedefe_kadar_alir_oncelik_sonra_numara(self):
+         isler = [is_(5), is_(3, oncelik="low"), is_(9, oncelik="urgent"), is_(4)]

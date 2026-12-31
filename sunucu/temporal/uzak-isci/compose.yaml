@@ -29,6 +29,8 @@ x-ortam: &ortam
   LC_ALL: C.UTF-8
   TQ_CALISMA_KOK: /is
   TQ_KILIT: /kilit
+  TQ_TEK_GOREV: "1"
+  TQ_TEST_HAVUZU: "1"
   TQ_PAYLAR: /sure/paylar.json
   TQ_PLANE_URL: http://${B3D_IP:?B3D_IP gerekli}:8791
   TQ_PLANE_ANAHTAR: /gizli/plane.anahtar
@@ -47,7 +49,7 @@ services:
   t1-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7233", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "1/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7233", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "1/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t1-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
   t1-corecore-web:
     <<: [*koruma, *isci]
@@ -60,28 +62,43 @@ services:
   t2-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7234", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "2/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7234", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "2/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t2-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
   t3-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7235", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "3/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7235", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "3/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t3-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
   t4-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7236", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "4/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7236", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "4/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t4-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
   t5-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7237", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "5/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7237", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "5/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t5-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
   t6-corecore:
     <<: [*koruma, *isci]
     profiles: [isci]
-    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7238", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "0/6", TQ_PLANE_DOSYA: "1"}
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7238", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "6/9", TQ_PLANE_DOSYA: "1"}
     volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t6-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
+  t7-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7239", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "7/9", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t7-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
+  t8-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7240", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "8/9", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t8-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
+  t9-corecore:
+    <<: [*koruma, *isci]
+    profiles: [isci]
+    environment: {<<: *ortam, TQ_TEMPORAL: "${B3D_IP}:7241", TQ_PLANE_PROJE: corecore, TQ_PLANE_PAY: "0/9", TQ_PLANE_DOSYA: "1"}
+    volumes: ["${KOK:-/srv/kuyruk-isci}/ev:/ev", "${KOK:-/srv/kuyruk-isci}/is/t9-corecore:/is", "${KOK:-/srv/kuyruk-isci}/gizli:/gizli:ro", "${KOK:-/srv/kuyruk-isci}/kilit:/kilit", "${KOK:-/srv/kuyruk-isci}/sure:/sure:ro"]
 
 networks:
   isci: {}
