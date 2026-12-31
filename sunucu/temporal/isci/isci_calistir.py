@@ -21,6 +21,7 @@ import akis
 import etkinlik
 import plane_akis
 import plane_etkinlik
+import degisiklik_testi
 
 NAMESPACE = os.environ.get("TQ_NAMESPACE", "agentix")
 GOREV_KUYRUGU = "agentix-urun-isleri-v2"
@@ -61,6 +62,16 @@ async def main():
             max_concurrent_activities=size,
         )
         print("İşçi çalışıyor: %s %s %s" % (adres, NAMESPACE, kuyruk), flush=True)
+        if proje == "corecore" and os.environ.get("TQ_TEST_HAVUZU") == "1":
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as test_pool:
+                tests = Worker(
+                    client, task_queue=kuyruk + "-test",
+                    activities=[degisiklik_testi.degisiklik_sina],
+                    activity_executor=test_pool, max_concurrent_activities=5,
+                )
+                async with tests:
+                    await worker.run()
+                return
         await worker.run()
 
 

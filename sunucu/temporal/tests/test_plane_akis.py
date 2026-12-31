@@ -138,6 +138,44 @@ class PlaneAkisTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.env.shutdown()
 
+    async def test_dokuz_ajan_ve_bes_test_isciyi_asmaz(self):
+        gate, release = asyncio.Event(), asyncio.Event()
+        d = SahteDunya(18, bekle=gate)
+        d.proje = "corecore"
+        d.plan = {k: [{"tur": "pr", "surum": "a" * 40}] for k in d.todo}
+        active, peak, tested = 0, 0, []
+
+        @activity.defn(name="degisiklik_sina")
+        async def test(kimlik: str, sha: str) -> dict:
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await release.wait()
+            tested.append(kimlik)
+            active -= 1
+            return {"durum": "pass"}
+
+        async def start(h):
+            while d.esanli < 9:
+                await asyncio.sleep(.02)
+            self.assertEqual((await h.query("durum"))["kapasite"], 9)
+            gate.set()
+            while len(d.alanlar) < 18 or active != 5:
+                await asyncio.sleep(.02)
+            self.assertFalse(tested)
+            release.set()
+            while len(d.yazilan) < 18:
+                await asyncio.sleep(.02)
+            await h.signal("durdur")
+
+        async with asyncio.timeout(25), Worker(
+            self.env.client, task_queue=KUYRUK + "-test", activities=[test], max_concurrent_activities=5
+        ):
+            son = await self.calistir(d, islem=start, ekip=True)
+        self.assertEqual((d.en_cok, peak, len(set(tested))), (9, 5, 18))
+        self.assertTrue(all(v["ek_test"]["durum"] == "pass" for v in son["sonuclar"].values()))
+        self.assertEqual(son["test_kapasitesi"], 5)
+
     async def calistir(self, dunya, hesaplar=("02", "03"), sinir=5, islem=None, yayin=False, **options):
         async with Worker(self.env.client, task_queue=KUYRUK, workflows=[plane_akis.PlaneAkisi],
                           activities=[dunya.gorev_al, dunya.ajan_calistir, dunya.sonuc_yaz]):

@@ -35,6 +35,8 @@ class PlaneAkisi:
         self.proje = None
         self.hesaplar = []
         self.kapasite = None
+        self.ekip = False
+        self.testler = {}
         self.calisan = {}  # (account, slot) -> (task id, asyncio.Task)
         self.basladi = {}
         self.sonuclar = {}
@@ -56,6 +58,10 @@ class PlaneAkisi:
         # There is no timer, so this is not a polling loop.
         self.kalici = girdi.get("kalici", self.proje != "idpass")
         self.hesaplar = list(girdi["hesaplar"])
+        if girdi.get("ekip"):
+            self.ekip_kur()
+            self.dolu = set(girdi.get("exhausted", []))
+            self.ardisik_hata = girdi.get("errors", 0)
         if self.yayin and "kapasite" in girdi:
             self.kapasite = release_capacity(girdi["kapasite"])
             self.sonuclar = girdi.get("previous", {})
@@ -81,9 +87,12 @@ class PlaneAkisi:
                 except asyncio.TimeoutError:
                     self.kaynak_bos = False
             else:
-                if (self.kalici and self.kaynak_bos and not self.calisan
+                if (self.kalici and self.kaynak_bos and not self.calisan and not self.testler
                         and workflow.info().is_continue_as_new_suggested()):
-                    workflow.continue_as_new(dict(girdi, hesaplar=self.hesaplar))
+                    yeni = dict(girdi, hesaplar=self.hesaplar)
+                    if self.ekip:
+                        yeni.update(ekip=True, exhausted=sorted(self.dolu), errors=self.ardisik_hata)
+                    workflow.continue_as_new(yeni)
                 await workflow.wait_condition(self._uyanmali)
         return self.durum()
 
@@ -91,15 +100,21 @@ class PlaneAkisi:
         if not self.hesaplar:
             return []
         n = len(self.hesaplar)
+        if self.ekip:
+            free = [(h, i) for i in range(9) for h in self.hesaplar
+                    if h not in self.dolu and (h, i) not in self.calisan]
+            return free[:max(0, 9 - len(self.calisan))]
         slots = [(self.hesaplar[i % n], i // n) for i in range(self.kapasite or n)]
         free = [s for s in slots if s not in self.calisan and s[0] not in self.dolu]
         return free[:max(0, self.kapasite - len(self.calisan))] if self.kapasite else free
 
     def _bitmeli(self):
-        return not self.calisan and (self.durdur_istendi
+        return not self.testler and not self.calisan and (self.durdur_istendi
                                      or (self.kaynak_bos and not self.kapasite and not self.kalici))
 
     def _uyanmali(self):
+        if any(t.done() for t in self.testler):
+            return True
         if any(t.done() for _, t in self.calisan.values()):
             return True
         if self._bitmeli():
@@ -111,7 +126,7 @@ class PlaneAkisi:
         # One claim at a time, so two accounts never get the same Plane item.
         for slot in self._bos_hesaplar():
             h = slot[0]
-            if self.kapasite:
+            if self.kapasite or self.ekip:
                 self._bitenleri_isle()
                 if slot not in self._bos_hesaplar():
                     continue
@@ -175,6 +190,15 @@ class PlaneAkisi:
         return dict(sonuc, plane_id=alinan["plane_id"])
 
     def _bitenleri_isle(self):
+        for test, (key, sha) in list(self.testler.items()):
+            if test.done():
+                del self.testler[test]
+                try:
+                    checks = test.result()
+                except ActivityError:
+                    checks = {"durum": "not_run"}
+                if self.sonuclar.get(key, {}).get("surum") == sha:
+                    self.sonuclar[key]["ek_test"] = checks
         for slot, (kimlik, t) in list(self.calisan.items()):
             if not t.done():
                 continue
@@ -190,6 +214,14 @@ class PlaneAkisi:
                 self.kaynak_bos = False  # the task is back in "Todo"
                 continue
             self.sonuclar[kimlik] = dict(sonuc, hesap=hesap, bitti=workflow.now().isoformat())
+            if self.ekip and sonuc["tur"] == "pr" and sonuc.get("surum"):
+                # Advisory only. Release the coding slot before waiting for the checks.
+                test = workflow.start_activity(
+                    "degisiklik_sina", args=[kimlik, sonuc["surum"]],
+                    task_queue=workflow.info().task_queue + "-test",
+                    schedule_to_close_timeout=timedelta(seconds=90),
+                    retry_policy=RetryPolicy(maximum_attempts=1))
+                self.testler[test] = (kimlik, sonuc["surum"])
             if sonuc["tur"] == "yerel":
                 self._engeli_koru("teslim")
             if sonuc["tur"] in ISLENEN:
@@ -207,6 +239,12 @@ class PlaneAkisi:
             self.duraklatma_nedeni = neden
         elif self.duraklatma_nedeni == "elle" and self.bakim_engeli is None:
             self.bakim_engeli = neden
+
+    @workflow.signal
+    def ekip_kur(self):
+        # Explicit history event. Never change the scheduling of a previous run on replay.
+        if self.proje == "corecore" and not self.yayin:
+            self.ekip = True
 
     @workflow.signal
     def duraklat(self):
@@ -259,7 +297,8 @@ class PlaneAkisi:
         return {
             "proje": self.proje,
             "kaynak": "plane",
-            "kapasite": self.kapasite or len(self.hesaplar),
+            "kapasite": 9 if self.ekip else self.kapasite or len(self.hesaplar),
+            "test_kapasitesi": 5 if self.ekip else 0,
             "toplam": self.alinan,
             "cikarilan": 0,
             "bekleyen": 0,
